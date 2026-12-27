@@ -219,12 +219,10 @@ describe('validation is charged as schema × data, before it runs (fourteenth re
     expect({
       message: r.error?.message,
       op: (r.error as any)?.op,
-      fuelUsed: r.fuelUsed,
-    }).toEqual({
-      message: 'Out of Fuel',
-      op: 'vm.run',
-      fuelUsed: 0,
-    })
+    }).toEqual({ message: 'Out of Fuel', op: 'vm.run' })
+    // what was done is what is billed: the schema was read, and nothing checked
+    expect(r.fuelUsed).toBeGreaterThan(1)
+    expect(r.fuelUsed).toBeLessThan(20)
 
     expect(performance.now() - t).toBeLessThan(200)
   })

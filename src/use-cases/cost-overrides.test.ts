@@ -13,8 +13,9 @@ describe('Cost Overrides', () => {
     const result = await vm.run(ast, {}, { fuel: 1000 })
 
     // Default varSet cost is 0.1, return is 0.1, seq is 0.1
-    // Total: 0.1 (seq) + 0.1 (varSet) + 0.1 (varSet) + 0.1 (return) = 0.4
-    expect(result.fuelUsed).toBeCloseTo(0.4, 1)
+    // Total: 0.1 (seq) + 0.1 (varSet) + 0.1 (varSet) + 0.1 (return) = 0.4, and 0.06 for what the
+    // steps read and keep and the two names returned
+    expect(result.fuelUsed).toBeCloseTo(0.46, 1)
   })
 
   it('should apply static cost overrides', async () => {
@@ -37,7 +38,7 @@ describe('Cost Overrides', () => {
     )
 
     // seq (0.1) + varSet (10) + varSet (10) + return (0.1) = 20.2
-    expect(result.fuelUsed).toBeCloseTo(20.2, 1)
+    expect(result.fuelUsed).toBeCloseTo(20.26, 1)
   })
 
   it('should apply dynamic cost overrides', async () => {
@@ -148,6 +149,6 @@ describe('Cost Overrides', () => {
     )
 
     // seq (0.1) + varSet (0.1 default) + storeGet (100 override) + return (0.1) = 100.3
-    expect(result.fuelUsed).toBeCloseTo(100.3, 1)
+    expect(result.fuelUsed).toBeCloseTo(100.37, 1)
   })
 })

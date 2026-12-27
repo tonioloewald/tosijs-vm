@@ -564,10 +564,9 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
     let validationFuel = 0
     let checkedInput: unknown
     // what reading the schema takes is paid as it is read, and covered by the estimate below
-    const reading = schemaReader(
-      { current: Math.max(0, startFuel - admissionFuel) },
-      'vm.run'
-    )
+    const toRead = Math.max(0, startFuel - admissionFuel)
+    const readingPurse = { current: toRead }
+    const reading = schemaReader(readingPurse, 'vm.run')
     if (inputSchema)
       try {
         const admitted = admitGuestSchemaShape(inputSchema, 'vm.run', reading)
@@ -650,11 +649,17 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
       return {
         result: refused,
         error: refused,
-        // What the check took, if it began: it said 0 whatever the check had read, so a host's
-        // accounting did not see the work.
-        fuelUsed: checked
-          ? Math.min(startFuel, admissionFuel + validationFuel)
-          : 0,
+        // What the check took, or, if it never began, what reading the schema did: a host that
+        // bills by this saw nothing of the work.
+        fuelUsed: Math.min(
+          startFuel,
+          admissionFuel +
+            (checked
+              ? validationFuel
+              : Number.isFinite(toRead)
+              ? toRead - readingPurse.current
+              : 0)
+        ),
         // No step ran, so the trace is empty rather than absent when tracing is on —
         // the same value `ctx.trace` carried at this point, which is now created below.
         trace: admitted.trace ? [] : undefined,
@@ -855,6 +860,7 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
     const outputSchema = (ast as any).outputSchema
     if (outputSchema !== undefined && !ctx.error) {
       let failure: AgentError | undefined
+      let readCost = 0
       try {
         const left = ctx.fuel.current
         const reading = schemaReader(ctx.fuel, 'vm.run')
@@ -863,7 +869,9 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
           'vm.run',
           reading
         )
-        ctx.fuel.current = left // covered by the estimate below, like the check's own steps
+        // covered by the estimate below, like the check's own steps, once that is paid
+        if (Number.isFinite(left)) readCost = left - ctx.fuel.current
+        ctx.fuel.current = left
         const ceiling = Math.min(
           MAX_VALIDATION_PATHS,
           Math.floor(MAX_VALIDATION_STEPS / Math.max(1, nodes))
@@ -883,6 +891,7 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
             'vm.run'
           )
         ctx.fuel.current -= nodes * paths * VALIDATION_FUEL_PER_STEP
+        readCost = 0
         const work = stepsPaidFrom(ctx.fuel, nodes * paths, 'vm.run')
         work(reading.steps)
         if (!checkSchema(ctx.output, schema, undefined, work))
@@ -895,6 +904,7 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
         failure = e
       }
       if (failure) {
+        ctx.fuel.current = Math.max(0, ctx.fuel.current - readCost)
         ctx.error = failure
         ctx.output = failure
       }
@@ -1022,7 +1032,8 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
     return {
       result: ctx.output,
       error: ctx.error,
-      fuelUsed: startFuel - ctx.fuel.current,
+      // never more than was given: the step that ends a run may have asked for more
+      fuelUsed: Math.min(startFuel, startFuel - ctx.fuel.current),
       trace,
       warnings: allWarnings.length > 0 ? [...allWarnings] : undefined,
     }

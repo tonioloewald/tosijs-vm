@@ -19,4 +19,8 @@ Programs you have stored keep running: both versions of the format are read as b
   To write your own, `admitTools` and `admitResponseFormat` check what a program hands a model.
 - **An atom's own schemas are checked by the VM**, and a check of its input or result is paid for from the
   run's fuel. A schema may use only the keywords the VM checks; `defineAtom` refuses another by name.
+- **A version 1 `return` pays for the names it lists**, 0.003 fuel each, and what it copies counts
+  against `maxHeapBytes`.
+- **A run refused while its `inputSchema` is being read reports the fuel that took** in `fuelUsed`, which
+  was 0. And `fuelUsed` is never more than the run was given.
 - **Failures are not reported to TJS's flight recorder.** `run` returns them.

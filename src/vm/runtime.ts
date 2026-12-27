@@ -4449,7 +4449,7 @@ function refuseSchema(w: SchemaWalk, why: string): never {
   throw new AgentError(
     `This schema is not available in AsyncJS (${
       w.trail.join('') || 'the schema'
-    }: ${why}). Guest schemas may use only the validation keywords the VM admits; to check text against a pattern, use string methods or a pattern atom (tjs-lang/pattern) in the agent's body.`,
+    }: ${why}). Guest schemas may use only the validation keywords the VM admits; to check text against a pattern, use string methods or a pattern atom (tosijs-vm/pattern) in the agent's body.`,
     w.op
   )
 }
@@ -5183,7 +5183,7 @@ function toCheck(
   x: unknown,
   op: string,
   example = true
-): { schema: unknown; work: SchemaWork } {
+): { schema: unknown; work: SchemaWork; paths: number } {
   const pay = schemaReader(ctx.fuel, op)
   const before = ctx.fuel?.current
   const shape = admitGuestSchemaShape(
@@ -5191,26 +5191,44 @@ function toCheck(
     op,
     pay
   )
-  // paid as it was read; now given back, and counted against the estimate instead
+  // Paid as it was read. Now given back, and counted against the estimate instead, which covers
+  // it only if it is itself paid: a check refused as too large had its schema read for nothing.
+  const read = before === undefined ? 0 : before - ctx.fuel.current
   if (before !== undefined) ctx.fuel.current = before
-  const work = stepsPaidFrom(
-    ctx.fuel,
-    chargeValidation(ctx, shape, data, op),
-    op
-  )
+  let estimate: number
+  try {
+    estimate = chargeValidation(ctx, shape, data, op)
+  } catch (e) {
+    if (read > 0) ctx.fuel.current = Math.max(0, ctx.fuel.current - read)
+    throw e
+  }
+  const work = stepsPaidFrom(ctx.fuel, estimate, op)
   work(pay.steps)
-  return { schema: shape.schema, work }
+  return {
+    schema: shape.schema,
+    work,
+    paths: estimate / Math.max(1, shape.nodes),
+  }
 }
 
-/** The one way the VM strips a value to a schema: `filter`, and a v1 `return` schema. */
+/**
+ * The one way the VM strips a value to a schema: `filter`, and a v1 `return` schema.
+ *
+ * The stripped copy is a tree: a value that shares its parts is copied once for each place it
+ * appears. `filter` has admitted that already (its bound in the method table, which charges for
+ * it); a `return` passes what each value copied may take, and nothing is charged for it, so a
+ * stored program costs what it did.
+ */
 function stripCharged(
   ctx: RuntimeContext,
   data: unknown,
   x: unknown,
   op: string,
-  example = true
+  example = true,
+  bytesPerValue = 0
 ): Stripped {
-  const { schema, work } = toCheck(ctx, data, x, op, example)
+  const { schema, work, paths } = toCheck(ctx, data, x, op, example)
+  admitBytes(ctx, paths * bytesPerValue, op)
   return stripToSchema(data, schema, setGuestKey, work)
 }
 
@@ -6116,7 +6134,14 @@ export function allocate(ctx: RuntimeContext, bytes: number, op: string): void {
     ctx.fuel.current -= bytes * FUEL_PER_ALLOCATED_BYTE
     if (ctx.fuel.current <= 0) throw new AgentError('Out of Fuel', op)
   }
+  admitBytes(ctx, bytes, op)
+}
+
+/** The memory half of {@link allocate}: `bytes` admitted against the ceiling, charging nothing. */
+function admitBytes(ctx: RuntimeContext, bytes: number, op: string): void {
+  if (!(bytes > 0)) return
   const cap = ctx.maxHeapBytes ?? MAX_HEAP_BYTES
+  if (bytes > cap) throw heapLimitError(bytes, cap, op)
   const account = ctx.heapAccount
   if (account.bytes + account.transient + bytes > cap) {
     const live = reconcileHeap(ctx, [], op)
@@ -8222,6 +8247,12 @@ const result = compute()
 return { result }  // Returns { result: <computed value> }
 ```
 */
+/** Fuel for each name a version 1 `return` reads: 300 ns on Node, the slower of the two. */
+const RETURNED_NAME_FUEL = 0.003
+
+/** What one value copied takes: 12 bytes on Node, measured over eight million of them. */
+const COPIED_VALUE_BYTES = 16
+
 export const ret = defineAtom(
   'return',
   s.any,
@@ -8265,7 +8296,14 @@ export const ret = defineAtom(
     // Legacy style: extract from state based on schema keys
     let res: any = {}
     if (step.schema?.properties) {
-      for (const key of Object.keys(step.schema.properties)) {
+      const names = Object.keys(step.schema.properties)
+      // each is looked up in scope and written, whether or not the schema is then checked
+      if (
+        ctx.fuel &&
+        (ctx.fuel.current -= names.length * RETURNED_NAME_FUEL) <= 0
+      )
+        throw new AgentError('Out of Fuel', 'return')
+      for (const key of names) {
         // A BINDING's value, never an inherited one: `ctx.state['toString']` read
         // Object.prototype's method into the result.
         setGuestKey(res, key, ownValue(ownerOf(ctx, key), key))
@@ -8274,7 +8312,14 @@ export const ret = defineAtom(
       // If schema has nested structure, filter to strip extra properties
       // This makes return types act as projections
       if (step.filter !== false) {
-        const stripped = stripCharged(ctx, res, step.schema, 'return', false)
+        const stripped = stripCharged(
+          ctx,
+          res,
+          step.schema,
+          'return',
+          false,
+          COPIED_VALUE_BYTES
+        )
         if (stripped.ok) res = stripped.value
         // If filter fails, keep original result (validation already passed above)
       }
