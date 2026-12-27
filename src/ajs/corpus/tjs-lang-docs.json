@@ -1,0 +1,758 @@
+[
+  {
+    "from": "DOCS-AJS.md",
+    "source": "function repoSummary({ owner = 'tonioloewald', repo = 'tjs-lang' }) {\n  let r = httpFetch({ url: `https://api.github.com/repos/${owner}/${repo}` })\n  return { name: r.full_name, stars: r.stargazers_count, language: r.language }\n}"
+  },
+  {
+    "from": "DOCS-AJS.md",
+    "source": "function researchAgent({ topic = 'sandboxing' }) {\n  let search = httpFetch({\n    url: `https://api.github.com/search/repositories?q=${encodeURIComponent(topic)}&per_page=5`,\n  })\n  let names = search.items.map((repo) => repo.full_name)\n  let summary = llmPredict({\n    prompt: `In two sentences, what do these projects about ${topic} have in common? ${names.join(', ')}`,\n  })\n  return { topic, names, summary }\n}"
+  },
+  {
+    "from": "DOCS-AJS.md",
+    "source": "function applyDiscounts({ cart = { total: 120 }, userTier = 'gold' }) {\n  let discount = 0\n\n  if (userTier === 'gold') {\n    discount = 0.2\n  } else if (userTier === 'silver') {\n    discount = 0.1\n  }\n\n  if (cart.total > 100) {\n    discount = discount + 0.05\n  }\n\n  return {\n    originalTotal: cart.total,\n    discount,\n    finalTotal: cart.total * (1 - discount),\n  }\n}"
+  },
+  {
+    "from": "DOCS-AJS.md",
+    "source": "function routeRequest({\n  request = { path: '/api/users/42' },\n  config = {\n    rules: [\n      { prefix: '/api/', backend: 'api-pool', timeout: 5000 },\n      { prefix: '/static/', backend: 'cdn', timeout: 1000 },\n    ],\n    defaultBackend: 'web-pool',\n  },\n}) {\n  for (let rule of config.rules) {\n    if (request.path.startsWith(rule.prefix)) {\n      return { backend: rule.backend, timeout: rule.timeout }\n    }\n  }\n  return { backend: config.defaultBackend, timeout: 30000 }\n}"
+  },
+  {
+    "from": "DOCS-AJS.md",
+    "source": "function applyTransform(item, transform) {\n  if (transform == 'double') {\n    return item * 2\n  }\n  return item\n}\n\nfunction processDataBatch({ items = [1, 2, 3], transform = 'double' }) {\n  let results = []\n  for (let item of items) {\n    let processed = applyTransform(item, transform)\n    results.push(processed)\n  }\n  return { processed: results.length, results }\n}"
+  },
+  {
+    "from": "DOCS-AJS.md",
+    "source": "function tour({ name = 'Ada', items = [{ name: 'a', qty: 2 }, { name: 'b', qty: 0 }], limit = 3 }) {\n  // Variables\n  let count = 0\n  const greeting = `Hello, ${name}!`\n\n  // Conditionals, ternary, logical operators\n  const size = items.length > limit ? 'big' : 'small'\n  const label = name || 'anonymous'\n  const note = items[0].note ?? 'none' // member reads are already null-safe; no ?. needed\n\n  // for...of and while (there is no C-style for)\n  let names = []\n  for (const item of items) {\n    if (item.qty > 0) {\n      names.push(item.name)\n    }\n  }\n  while (count < limit) {\n    count += 1\n  }\n\n  // Object and array literals, spread. To change a member, build a new object.\n  // An array spread takes an array; anything else (a string included) is refused.\n  const defaults = { color: 'red', size }\n  const merged = { ...defaults, size: 'medium' }\n  const all = [...names, 'z']\n\n  // Arrow functions, passed straight to map / filter / find / reduce\n  const total = items.reduce((sum, item) => sum + item.qty, 0)\n\n  // try / catch (see Errors)\n  let parsed = null\n  try {\n    parsed = JSON.parse('{ not json')\n  } catch (err) {\n    parsed = { failed: true }\n  }\n\n  return { greeting, size, label, note, names, count, merged, all, total, parsed }\n}"
+  },
+  {
+    "from": "DOCS-AJS.md",
+    "source": "function loops({ xs = [1, 5, 9, 2] }) {\n  // Walk indices: while with a counter\n  let i = 0\n  let labelled = []\n  while (i < xs.length) {\n    labelled.push(`${i}:${xs[i]}`)\n    i += 1\n  }\n\n  // Stop early: put the stop condition in the while\n  let j = 0\n  let found = null\n  while (found == null && j < xs.length) {\n    if (xs[j] > 4) {\n      found = xs[j]\n    }\n    j += 1\n  }\n\n  // Skip an item: an if around the body\n  let small = []\n  for (const x of xs) {\n    if (x < 5) {\n      small.push(x)\n    }\n  }\n\n  return { labelled, found, small }\n}"
+  },
+  {
+    "from": "DOCS-AJS.md",
+    "source": "function double(x) {\n  return x * 2\n}\n\nfunction addOne(x) {\n  const d = double(x) // helpers can call earlier helpers\n  return d + 1\n}\n\nfunction main({ n = 3 }) {\n  const a = double(n)\n  const b = addOne(n)\n  return { a, b } // only the entry must return an object\n}"
+  },
+  {
+    "from": "DOCS-AJS.md",
+    "source": "function f({ x = null }) {\n  let y = x.foo.bar // undefined, not a TypeError\n  return { missing: y === undefined }\n}"
+  },
+  {
+    "from": "DOCS-AJS.md",
+    "source": "function equality() {\n  return {\n    noCoercion: '1' == 1, // false\n    nullish: null == undefined, // true\n    notStructural: [1, 2] == [1, 2], // false: distinct arrays\n    nan: NaN == NaN, // true\n  }\n}"
+  },
+  {
+    "from": "DOCS-AJS.md",
+    "source": "function operators({ tags = ['a', 'b'] }) {\n  // 'tags: ' + tags would be an error: '+' needs a string, number, boolean or null, not an array.\n  return { joined: 'tags: ' + tags.join(','), json: JSON.stringify({ tags }) }\n}"
+  },
+  {
+    "from": "DOCS-AJS.md",
+    "source": "function parts({ text = 'order 10-20, ref 7' }) {\n  let pieces = text.split(', ')\n  let dashed = pieces[0].replaceAll('-', ' to ')\n  let hasRef = text.includes('ref ')\n  let at = text.indexOf('ref ')\n  let ref = at == -1 ? '' : text.slice(at + 4)\n  return { pieces, dashed, hasRef, ref }\n}"
+  },
+  {
+    "from": "DOCS-AJS.md",
+    "source": "function add({ a = 2, b = 3 }) {\n  return { sum: a + b }\n}"
+  },
+  {
+    "from": "DOCS-AJS.md",
+    "source": "function score({ n = 12 }): { score: 0, label: 'low' | 'high' } {\n  return { score: n, label: n > 10 ? 'high' : 'low' }\n}"
+  },
+  {
+    "from": "DOCS-AJS.md",
+    "source": "function maths() {\n  return {\n    abs: Math.abs(-5), // 5\n    floor: Math.floor(3.7), // 3\n    sqrt: Math.sqrt(16), // 4\n    max: Math.max(1, 2, 3), // 3\n    round: Math.round(2.5), // 3\n    roll: Math.floor(Math.random() * 6) + 1, // 1 to 6\n  }\n}"
+  },
+  {
+    "from": "DOCS-AJS.md",
+    "source": "function statics() {\n  return {\n    parsed: JSON.parse('{\"a\": 1}'), // { a: 1 }\n    text: JSON.stringify({ a: 1 }), // '{\"a\":1}'\n    isArray: Array.isArray([1, 2]), // true\n    chars: Array.from('abc'), // ['a', 'b', 'c']\n    of: Array.of(1, 2, 3), // [1, 2, 3]\n    keys: Object.keys({ a: 1 }), // ['a']\n    values: Object.values({ a: 1 }), // [1]\n    entries: Object.entries({ a: 1 }), // [['a', 1]]\n    fromEntries: Object.fromEntries([['a', 1]]), // { a: 1 }\n    assigned: Object.assign({}, { a: 1 }, { b: 2 }), // a new object: { a: 1, b: 2 }\n    letter: String.fromCharCode(65), // 'A'\n    isNaN: Number.isNaN(NaN), // true\n    finite: Number.isFinite(100), // true\n    int: Number.parseInt('42'), // 42\n    float: Number.parseFloat('3.14'), // 3.14\n  }\n}"
+  },
+  {
+    "from": "DOCS-AJS.md",
+    "source": "function sets() {\n  const tags = Set(['a', 'b', 'b']) // ['a', 'b']\n  tags.add('c') // in place\n  tags.remove('a')\n  return {\n    tags, // ['b', 'c']\n    has: tags.has('b'), // true\n    size: tags.size, // 2\n    union: tags.union(['d']), // a new set: ['b', 'c', 'd']\n    both: tags.intersection(['b', 'x']), // ['b']\n    diff: tags.diff(['b']), // ['c']\n  }\n}"
+  },
+  {
+    "from": "DOCS-AJS.md",
+    "source": "function dates() {\n  const d = Date('2024-01-15T10:00:00Z')\n  const next = d.add({ days: 1 }) // a new date; also years, months, hours, minutes, seconds, ms\n  return {\n    year: d.year, // 2024\n    month: d.month, // 1\n    days: next.diff(d, 'days'), // 1 (also 'seconds', 'minutes', 'hours'; default ms)\n    before: d.isBefore(next), // true (also isAfter)\n    day: d.format('YYYY-MM-DD'), // '2024-01-15', in UTC\n    iso: d.value, // '2024-01-15T10:00:00.000Z'\n    now: Date.now(), // a timestamp\n  }\n}"
+  },
+  {
+    "from": "DOCS-AJS.md",
+    "source": "function validate({ input = { email: 'a@b.co', age: 30, role: 'user' } }) {\n  let user = Schema.object({\n    email: Schema.email,\n    age: { type: 'integer', minimum: 0, maximum: 150 }, // constraints are plain keywords\n    nickname: { type: ['string', 'null'] },\n    role: Schema.enum(['admin', 'user', 'guest']),\n  })\n  let ok = Schema.isValid(input, user)\n\n  // For a model's structured output, from an example\n  let format = Schema.response('person', { name: '', age: 0 })\n  return { ok, format }\n}"
+  },
+  {
+    "from": "DOCS-AJS.md",
+    "source": "function checkCode({ input = { code: 'AB-12' } }) {\n  let ok = Schema.isValid(input, { code: '' })\n  let code = input.code\n  let shaped =\n    code.length == 5 && code.charAt(2) == '-' && code == code.toUpperCase()\n  return { ok: ok && shaped }\n}"
+  },
+  {
+    "from": "DOCS-AJS.md",
+    "source": "function safeDivide({ a = 10, b = 0 }) {\n  try {\n    if (b == 0) {\n      Error('Division by zero')\n    }\n    return { result: a / b }\n  } catch (err) {\n    return { error: err }\n  }\n}"
+  },
+  {
+    "from": "DOCS-AJS.md",
+    "source": "function parseAll({ items = ['1', 'x', '3', '{\"a\":4}'] }) {\n  let results = []\n  let errors = []\n  for (const item of items) {\n    try {\n      let value = JSON.parse(item)\n      results.push(value)\n    } catch (err) {\n      errors.push({ item, error: err })\n    }\n  }\n  return { results, errors, ok: errors.length == 0 }\n}"
+  },
+  {
+    "from": "DOCS-AJS.md",
+    "source": "function blocked() {\n  try {\n    httpFetch({ url: 'https://example.com/' })\n  } catch (err) {\n    return { caught: err } // 'Fetch blocked: …'\n  }\n  return { fetched: true }\n}"
+  },
+  {
+    "from": "DOCS-AJS.md",
+    "source": "function badInput({ port = 8080 }) {\n  try {\n    httpFetch({ url: port }) // url must be a string; port is a number\n  } catch (err) {\n    return { caught: err } // never reached\n  }\n  return { after: true } // never reached either\n}"
+  },
+  {
+    "from": "TJS-FOR-TS.md",
+    "source": "function shortlist({\n  products = [\n    { name: 'kettle', price: 40, rating: 4.6 },\n    { name: 'toaster', price: 25, rating: 3.9 },\n    { name: 'blender', price: 90, rating: 4.8 },\n  ],\n  budget = 50,\n}) {\n  let affordable = products.filter((p) => p.price <= budget)\n  let names = affordable.map((p) => p.name)\n  return { count: affordable.length, names }\n}"
+  },
+  {
+    "from": "docs/vm-budgets.md",
+    "source": "function tagLine({ tags = ['red', 'green'] }) {\n  let refused = ''\n  try {\n    const attempt = 'tags: ' + tags // refused: tags is an array\n  } catch (err) {\n    refused = err\n  }\n  return { refused, line: 'tags: ' + tags.join(', ') }\n}"
+  },
+  {
+    "from": "docs/vm-budgets.md",
+    "source": "function stars({ count = 3 }) {\n  const ok = '*'.repeat(count)\n  let asText = ''\n  let extra = ''\n  try {\n    const bad = '*'.repeat(count.toString())\n  } catch (err) {\n    asText = err\n  }\n  try {\n    const bad = 'stars'.slice(0, 1, 2)\n  } catch (err) {\n    extra = err\n  }\n  return { ok, asText, extra }\n}"
+  },
+  {
+    "from": "docs/vm-budgets.md",
+    "source": "function wide({ depth = 6 }) {\n  let row = ['abcdefghij', 'abcdefghij', 'abcdefghij', 'abcdefghij']\n  let i = 0\n  while (i < depth) {\n    row = [row, row, row, row, row, row, row, row, row, row]\n    i = i + 1\n  }\n  try {\n    return { depth, joined: row.join(',').length }\n  } catch (err) {\n    return { depth, refused: err }\n  }\n}"
+  },
+  {
+    "from": "guides/ajs-atoms.md",
+    "source": "function stamp({ name = 'Ada' }) {\n  let id = uuid()\n  let digest = hash({ value: name })\n  let n = random({ min: 1, max: 7, format: 'integer' })\n  return { id, digest, n }\n}"
+  },
+  {
+    "from": "guides/ajs-atoms.md",
+    "source": "function safeDivide({ a = 10, b = 0 }) {\n  try {\n    if (b == 0) {\n      Error('division by zero')\n    }\n    return { value: a / b }\n  } catch (e) {\n    return { failed: e, at: errorOp }\n  }\n}"
+  },
+  {
+    "from": "guides/ajs-atoms.md",
+    "source": "function totals({ prices = [12, 5, 30] }) {\n  let big = prices.filter((p) => p > 10)\n  let doubled = prices.map((p) => p * 2)\n  let sum = prices.reduce((acc, p) => acc + p, 0)\n  let first = prices.find((p) => p > 20)\n  return { big, doubled, sum, first }\n}"
+  },
+  {
+    "from": "guides/ajs-atoms.md",
+    "source": "function greet({ name = 'Ann', tmpl = 'Hi {{name}}, welcome back, {{name}}!' }) {\n  let fromData = template({ tmpl, vars: { name } })\n  let literal = `Hi ${name}`\n  return { fromData, literal }\n}"
+  },
+  {
+    "from": "guides/ajs-atoms.md",
+    "source": "function remember() {\n  storeSet({ key: 'user:1', value: { name: 'Ann' } })\n  let user = storeGet({ key: 'user:1' })\n  let missing = storeGet({ key: 'user:2' })\n  return { user, missing }\n}"
+  },
+  {
+    "from": "guides/ajs-atoms.md",
+    "source": "function repo({ owner = 'tonioloewald', name = 'tjs-lang' }) {\n  let r = httpFetch({ url: `https://api.github.com/repos/${owner}/${name}` })\n  return { name: r.full_name, language: r.language }\n}"
+  },
+  {
+    "from": "guides/ajs-atoms.md",
+    "source": "function ids() {\n  let id = uuid()\n  let code = random({ format: 'base36', length: 6 })\n  let die = random({ min: 1, max: 7, format: 'integer' })\n  let sha1 = hash({ value: 'abc', algorithm: 'SHA-1' })\n  return { id, code, die, sha1 }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-calling-atoms.md",
+    "source": "function stamp({ name = 'Ada' }) {\n  let id = uuid()\n  let digest = hash({ value: name })\n  return { name, id, digest }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-calling-atoms.md",
+    "source": "function pick({ s = 'abc123' }) {\n  let label = template({ tmpl: 'item {{s}}', vars: { s } })\n  let id = uuid()\n  if (s.includes('1')) {\n    return { label, id, kind: 'code' }\n  }\n  return { label, id, kind: 'word' }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-calling-atoms.md",
+    "source": "function repo({ owner = 'tonioloewald', name = 'tjs-lang' }) {\n  let r = httpFetch({ url: `https://api.github.com/repos/${owner}/${name}` })\n  if (r.full_name == null) {\n    return { error: r.message ?? 'unexpected response' }\n  }\n  return { name: r.full_name, language: r.language, stars: r.stargazers_count }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-calling-atoms.md",
+    "source": "function follow({ owner = 'tonioloewald', name = 'xinjs' }) {\n  let r = httpFetch({ url: `https://api.github.com/repos/${owner}/${name}` })\n  if (r.redirect != true) {\n    return { redirected: false, name: r.full_name }\n  }\n  if (r.location == null) {\n    return { redirected: true, followed: false, status: r.status }\n  }\n  let moved = httpFetch({ url: r.location })\n  return { redirected: true, followed: true, name: moved.full_name }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-calling-atoms.md",
+    "source": "function elsewhere() {\n  let page = httpFetch({ url: 'https://example.com/' })\n  return { page }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-calling-atoms.md",
+    "source": "function steps({ n = 41 }) {\n  let x = n + 1\n  consoleLog({ message: `x is ${x}` })\n  if (x > 40) {\n    consoleWarn({ message: 'x is large' })\n  }\n  return { x }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-contracts.md",
+    "source": "function quote({ item: 'kettle', price: 40.0, qty = 1 }) {\n  return { line: item + ' x' + qty, total: price * qty }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-contracts.md",
+    "source": "function pay({ hours: 40, rate: 25.0 }) {\n  return { wage: hours * rate }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-contracts.md",
+    "source": "function retry({ attempts: +0, level: 'low' | 'high' }) {\n  return { attempts, level }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-contracts.md",
+    "source": "function half({ n: number }) {\n  return { half: n / 2 }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-contracts.md",
+    "source": "function hello() {\n  return { message: 'hello' }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-contracts.md",
+    "source": "function five() {\n  return 5\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-contracts.md",
+    "source": "function score({ n = 12 }): { score: 0, label: 'low' | 'high' } {\n  return { score: n, label: n > 10 ? 'high' : 'medium' }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-contracts.md",
+    "source": "function check({ text = 'hello' }): { ok: true, note: '' | undefined } {\n  if (text.length > 3) {\n    return { ok: true }\n  }\n  return { ok: false, note: 'too short' }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-contracts.md",
+    "source": "function shout(text): '' {\n  return 5\n}\n\nfunction main() {\n  let got = shout('hi')\n  return { got }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-contracts.md",
+    "source": "function checkUser({ input }) {\n  let user = Schema.object({\n    email: Schema.email,\n    age: { type: 'integer', minimum: 0, maximum: 150 },\n    nickname: { type: ['string', 'null'] },\n    role: Schema.enum(['admin', 'user', 'guest']),\n  })\n  return { ok: Schema.isValid(input, user) }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-contracts.md",
+    "source": "function checkPerson({ input }) {\n  return {\n    ok: Schema.isValid(input, { name: '', age: 0 }),\n    shape: Schema.fromExample({ name: '', age: 0 }),\n  }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-contracts.md",
+    "source": "function checkCode({ input }) {\n  let ok = Schema.isValid(input, { code: '' })\n  if (!ok) return { ok: false }\n  let code = input.code\n  let shaped =\n    code.length == 5 && code.charAt(2) == '-' && code == code.toUpperCase()\n  return { ok: shaped }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-contracts.md",
+    "source": "function clean({ reply }) {\n  let person = filter(reply, { name: '', age: 0 })\n  return { person }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-contracts.md",
+    "source": "function clean({ reply }) {\n  try {\n    let person = filter(reply, { name: '', age: 0 })\n    return { person }\n  } catch (e) {\n    return { person: null, problem: e }\n  }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-contracts.md",
+    "source": "function format() {\n  return { format: Schema.response('person', { name: '', age: 0 }) }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-contracts.md",
+    "source": "function report({ city = 'Oslo' }): { city: '', summary: '' } {\n  let forecast = { city, summary: 'Cold and clear' }\n  return { city, summary: forecast.sumary }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-control-flow.md",
+    "source": "function quote({ weightKg = 3.5, country = 'DE', member = false, coupon = '' }) {\n  let rate = 0\n  if (country == 'DE') {\n    rate = 4.9\n  } else if (country == 'FR' || country == 'NL') {\n    rate = 7.5\n  } else {\n    rate = 15\n  }\n\n  const heavy = weightKg > 5\n  const surcharge = heavy ? 6 : 0\n  const freeShipping = member && !heavy\n  const code = coupon || 'none'\n  const total = freeShipping ? 0 : rate + surcharge\n  return { rate, surcharge, freeShipping, code, total }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-control-flow.md",
+    "source": "function rateFor({ country = 'FR' }) {\n  const rates = { DE: 4.9, FR: 7.5, NL: 7.5 }\n  let rate = 15\n  if (Object.keys(rates).includes(country)) {\n    rate = rates[country]\n  }\n  return { rate }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-control-flow.md",
+    "source": "function cartTotal({ prices = [4, 10, 6] }) {\n  let total = 0\n  for (const price of prices) {\n    total = total + price\n  }\n  return { total }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-control-flow.md",
+    "source": "function stockValue({ stock = { apple: 3, pear: 0, plum: 5 }, price = 2 }) {\n  let value = 0\n  const empty = []\n  for (const name of Object.keys(stock)) {\n    value = value + stock[name] * price\n    if (stock[name] == 0) {\n      empty.push(name)\n    }\n  }\n  return { value, empty }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-control-flow.md",
+    "source": "function numbered({ lines = ['buy milk', 'call Ada', 'ship it'] }) {\n  let i = 0\n  const out = []\n  while (i < lines.length) {\n    out.push(`${i + 1}. ${lines[i]}`)\n    i = i + 1\n  }\n  return { out }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-control-flow.md",
+    "source": "function firstLarge({ orders = [12, 40, 7, 95], limit = 30 }) {\n  let at = -1\n  let i = 0\n  while (at == -1 && i < orders.length) {\n    if (orders[i] > limit) {\n      at = i\n    }\n    i = i + 1\n  }\n  return { at, examined: i }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-control-flow.md",
+    "source": "function paidTotal({\n  invoices = [\n    { amount: 50, paid: true },\n    { amount: 20, paid: false },\n    { amount: 30, paid: true },\n  ],\n}) {\n  let total = 0\n  for (const inv of invoices) {\n    if (inv.paid) {\n      total = total + inv.amount\n    }\n  }\n  return { total }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-control-flow.md",
+    "source": "function routeRequest({\n  path = '/api/users/42',\n  rules = [\n    { prefix: '/api/', backend: 'api-pool' },\n    { prefix: '/static/', backend: 'cdn' },\n  ],\n}) {\n  for (const rule of rules) {\n    if (path.startsWith(rule.prefix)) {\n      return { backend: rule.backend }\n    }\n  }\n  return { backend: 'web-pool' }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-control-flow.md",
+    "source": "function invoice({\n  lines = [\n    { sku: 'pen', qty: 3, unit: 2 },\n    { sku: 'pad', qty: 0, unit: 5 },\n    { sku: 'ink', qty: 1, unit: 12 },\n  ],\n  taxRate = 0.25,\n}) {\n  const billed = lines.filter((line) => line.qty > 0)\n  const amounts = billed.map((line) => line.qty * line.unit * (1 + taxRate))\n  const total = amounts.reduce((sum, a) => sum + a, 0)\n  const ink = lines.find((line) => line.sku == 'ink')\n  const missing = lines.find((line) => line.sku == 'tape')\n  return { count: billed.length, amounts, total, inkQty: ink.qty, missing }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-control-flow.md",
+    "source": "function nameDigests({ names = ['report.pdf', 'notes.txt'] }) {\n  const digests = names.map((name) => hash({ value: name }))\n  return { digests }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-control-flow.md",
+    "source": "function checks({ scores = [72, 88, 95] }) {\n  const high = scores.find((s) => s > 90)\n  const anyHigh = high != null\n  const failing = scores.filter((s) => s < 50)\n  const allPass = failing.length == 0\n  return { anyHigh, allPass }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-control-flow.md",
+    "source": "function applyTransform(item, transform) {\n  if (transform == 'double') {\n    return item * 2\n  }\n  if (transform == 'negate') {\n    return -item\n  }\n  return item\n}\n\nfunction summarize(values) {\n  const total = values.reduce((sum, v) => sum + v, 0)\n  return [total, values.length]\n}\n\nfunction processBatch({ items = [1, 2, 3], transform = 'double' }) {\n  const results = []\n  for (const item of items) {\n    const processed = applyTransform(item, transform)\n    results.push(processed)\n  }\n  const stats = summarize(results)\n  return { results, total: stats[0], count: stats[1] }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-control-flow.md",
+    "source": "function refund(order) {\n  return { action: 'refund', amount: order.total }\n}\n\nfunction reship(order) {\n  return { action: 'reship', items: order.items.length }\n}\n\nfunction handleComplaint({ kind = 'damaged', order = { total: 30, items: ['mug', 'plate'] } }) {\n  let outcome = { action: 'escalate' }\n  if (kind == 'lost') {\n    outcome = refund(order)\n  } else if (kind == 'damaged') {\n    outcome = reship(order)\n  }\n  return outcome\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-control-flow.md",
+    "source": "function fact(n) {\n  if (n <= 1) {\n    return 1\n  }\n  const rest = fact(n - 1)\n  return n * rest\n}\n\nfunction factorial({ n = 5 }) {\n  const value = fact(n)\n  return { value }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-errors.md",
+    "source": "function safeDivide({ a = 10, b = 0 }) {\n  try {\n    if (b == 0) {\n      Error('Division by zero')\n    }\n    let quotient = a / b\n    return { quotient }\n  } catch (err) {\n    return { error: err }\n  }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-errors.md",
+    "source": "function checkAge({ age = -3 }) {\n  try {\n    if (age < 0) {\n      Error(`age must not be negative, got ${age}`)\n    }\n    return { ok: true }\n  } catch (err) {\n    return { caught: err, kind: typeof err, noObject: err.message === undefined }\n  }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-errors.md",
+    "source": "function isJson({ text = '{\"a\": 1' }) {\n  try {\n    JSON.parse(text)\n    return { json: true }\n  } catch {\n    return { json: false }\n  }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-errors.md",
+    "source": "function loadConfig({ text = '{\"retries\": 3' }) {\n  let config = null\n  try {\n    config = JSON.parse(text)\n  } catch (err) {\n    Error('config is not valid JSON: ' + err)\n  }\n  return { config }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-errors.md",
+    "source": "function withCleanup({ text = 'not json' }) {\n  let log = []\n  let value = null\n  try {\n    value = JSON.parse(text)\n    log.push('parsed')\n  } catch (err) {\n    log.push('parse failed')\n  } finally {\n    log.push('cleanup')\n  }\n  return { value, log }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-errors.md",
+    "source": "function overruled() {\n  try {\n    return { from: 'try' }\n  } finally {\n    return { from: 'finally' }\n  }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-errors.md",
+    "source": "function double(n) {\n  if (n < 0) {\n    Error('negative input: ' + n)\n  }\n  return n * 2\n}\n\nfunction doubleAll({ xs = [1, -2, 3] }) {\n  let doubled = []\n  let errors = []\n  for (const x of xs) {\n    try {\n      const y = double(x)\n      doubled.push(y)\n    } catch (err) {\n      errors.push(err)\n    }\n  }\n  return { doubled, errors }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-errors.md",
+    "source": "function tryFetch({ url = 'https://example.com/' }) {\n  try {\n    const page = httpFetch({ url })\n    return { page }\n  } catch (err) {\n    return { failed: err }\n  }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-errors.md",
+    "source": "function addToList({ items = [1, 2] }) {\n  try {\n    const label = items + 1\n    return { label }\n  } catch (err) {\n    return { failed: err }\n  }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-errors.md",
+    "source": "function fetchWithRetry({ url = 'https://example.com/', maxAttempts = 3 }) {\n  let attempts = 0\n  let page = null\n  let lastError = null\n  while (attempts < maxAttempts && page === null) {\n    attempts++\n    try {\n      page = httpFetch({ url })\n    } catch (err) {\n      lastError = err\n    }\n  }\n  if (page === null) {\n    return { ok: false, attempts, error: lastError }\n  }\n  return { ok: true, attempts }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-errors.md",
+    "source": "function badCall({ port = 8080 }) {\n  try {\n    const page = httpFetch({ url: port })\n    return { page }\n  } catch (err) {\n    return { caught: err }\n  }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-first-agent.md",
+    "source": "function greet({ name = 'World' }) {\n  let message = `Hello, ${name}!`\n  return { message }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-first-agent.md",
+    "source": "function shortlist({ items = [\n  { name: 'kettle', price: 40 },\n  { name: 'toaster', price: 25 },\n  { name: 'blender', price: 90 },\n], maxPrice = 50 }) {\n  let affordable = items.filter((item) => item.price <= maxPrice)\n  let names = affordable.map((item) => item.name)\n  let total = affordable.reduce((sum, item) => sum + item.price, 0)\n  return { names, total }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-first-agent.md",
+    "source": "function stars({}) {\n  let repo = httpFetch({ url: 'https://api.github.com/repos/tonioloewald/tjs-lang' })\n  return { stars: repo.stargazers_count }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-limits.md",
+    "source": "function countTo({ limit = 1000000 }) {\n  let counter = 0\n  let i = 0\n  while (i < limit) {\n    counter = counter + 1\n    i = i + 1\n  }\n  return { counter }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-limits.md",
+    "source": "function stubborn({ limit = 1000000 }) {\n  let i = 0\n  try {\n    while (i < limit) {\n      i = i + 1\n    }\n  } catch (err) {\n    return { caught: err, reached: i }\n  }\n  return { reached: i }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-limits.md",
+    "source": "function huge({ size = 100000000 }) {\n  try {\n    const s = 'x'.repeat(size)\n    return { length: s.length }\n  } catch (err) {\n    return { refused: err }\n  }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-limits.md",
+    "source": "function churn({ rounds = 10 }) {\n  let s = ''\n  let i = 0\n  while (i < rounds) {\n    s = 'x'.repeat(5000000)\n    i = i + 1\n  }\n  return { rounds, length: s.length }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-limits.md",
+    "source": "function hoard({ rounds = 10 }) {\n  let kept = []\n  let i = 0\n  while (i < rounds) {\n    kept.push('x'.repeat(5000000))\n    i = i + 1\n  }\n  return { rounds, kept: kept.length }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-limits.md",
+    "source": "function wide({ depth = 4 }) {\n  let t = ['xxxxxxxxxx']\n  let i = 0\n  while (i < depth) {\n    t = [t, t, t, t, t, t, t, t, t, t]\n    i = i + 1\n  }\n  const text = JSON.stringify(t)\n  return { printed: text.length }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-limits.md",
+    "source": "function save({ length = 3000000 }) {\n  const big = 'x'.repeat(length)\n  try {\n    storeSet({ key: 'big', value: big })\n  } catch (err) {\n    return { caught: err }\n  }\n  return { saved: true }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-limits.md",
+    "source": "function totalPrice({ items = [{ price: 3 }, { price: 4 }, { price: 5 }], max = 2 }) {\n  const MAX = 100\n  const batch = items.slice(0, Math.min(max, MAX))\n  let total = 0\n  let i = 0\n  while (i < batch.length) {\n    total = total + batch[i].price\n    i = i + 1\n  }\n  return { total, counted: batch.length, skipped: items.length - batch.length }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-sandbox.md",
+    "source": "function reach({ url = 'http://169.254.169.254/latest/meta-data/' }) {\n  try {\n    let page = httpFetch({ url })\n    return { page }\n  } catch (err) {\n    return { blocked: err }\n  }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-sandbox.md",
+    "source": "function stubborn() {\n  try {\n    let i = 0\n    while (true) {\n      i = i + 1\n    }\n  } catch (err) {\n    return { caught: err }\n  }\n  return { finished: true }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-sandbox.md",
+    "source": "function glue({ items = [1, 2, 3] }) {\n  try {\n    return { text: 'items: ' + items }\n  } catch (err) {\n    return { refused: err }\n  }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-sandbox.md",
+    "source": "function evil({ n = 40 }) {\n  let input = 'a'.repeat(n) + 'b'\n  let found = input.indexOf('(a+)+$')\n  let pieces = input.split('a+')\n  return { found, pieces: pieces.length }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-sandbox.md",
+    "source": "function shaped({ code = 'AB-12' }) {\n  try {\n    let ok = Schema.isValid(code, { type: 'string', pattern: '^[A-Z]' })\n    return { ok }\n  } catch (err) {\n    return { refused: err }\n  }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-sandbox.md",
+    "source": "function poke({ key = '__proto__' }) {\n  let target = { name: 'guest' }\n  try {\n    let found = target[key]\n    return { found }\n  } catch (err) {\n    return { refused: err }\n  }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-values.md",
+    "source": "function values() {\n  const count = 3\n  const price = 2.5\n  const name = 'Ada'\n  const active = true\n  const nothing = null\n  const tags = ['new', 'sale']\n  const item = { name, price, tags }\n  const unique = Set(['a', 'b', 'a'])\n  const when = Date('2024-01-15T10:00:00Z')\n  return { count, price, name, active, nothing, tags, item, unique, when }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-values.md",
+    "source": "function explicit({ tags = ['a', 'b'], scores = [3, 9, 4], order = { id: 7, total: 12 } }) {\n  return {\n    joined: 'tags: ' + tags.join(','), // 'tags: a,b'\n    listed: `tags: ${tags.join(', ')}`, // 'tags: a, b'\n    json: 'order ' + JSON.stringify(order), // 'order {\"id\":7,\"total\":12}'\n    count: 'tags: ' + tags.length, // 'tags: 2'\n    biggest: Math.max(scores[0], scores[1], scores[2]), // 9\n  }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-values.md",
+    "source": "function counters() {\n  let total = 10\n  total += 5\n  total *= 2\n  total -= 6\n  let visits = 0\n  visits++\n  visits++\n  let note = 'outer'\n  if (total > 20) {\n    let note = 'inner' // a different variable, alive only inside these braces\n    total = total + 1\n  }\n  return { total, visits, note }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-values.md",
+    "source": "function update() {\n  let user = { name: 'Ada', role: 'user' }\n  const promoted = { ...user, role: 'admin' }\n  let scores = [3, 5, 8]\n  scores = scores.with(0, 4) // replace item 0\n  const tags = ['a']\n  tags.push('b') // in place\n  const more = [...tags, 'c']\n  const merged = Object.assign(user, { team: 'core' })\n  return { user, promoted, scores, tags, more, merged }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-values.md",
+    "source": "function arithmetic({ a = 7, b = 2 }) {\n  return {\n    sum: a + b, // 9\n    quotient: a / b, // 3.5\n    remainder: a % b, // 1\n    power: a ** b, // 49\n    bigger: a > b, // true\n    joined: 'item ' + a, // 'item 7'\n    alphabetical: 'apple' < 'banana', // true\n  }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-values.md",
+    "source": "function equality() {\n  const a = { id: 1 }\n  const b = a\n  return {\n    noCoercion: '1' == 1, // false\n    nullish: null == undefined, // true\n    nan: NaN == NaN, // true\n    sameObject: a == b, // true: the same object\n    notStructural: [1, 2] == [1, 2], // false: two distinct arrays\n    sameContents: JSON.stringify(a) == JSON.stringify({ id: 1 }), // true\n  }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-values.md",
+    "source": "function logic({ name = '', count = 0 }) {\n  return {\n    orFallback: name || 'anonymous', // 'anonymous': '' is falsy\n    nullishFallback: name ?? 'anonymous', // '': only null and undefined fall through\n    zeroKept: count ?? 10, // 0\n    status: count > 0 ? 'some' : 'none', // 'none'\n    both: count > 0 && name != '', // false\n  }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-values.md",
+    "source": "function lookup({ user = { name: 'Ada', address: null }, key = 'name' }) {\n  const city = user.address.city // user.address is null: city is undefined\n  const value = user[key] // computed access with a variable\n  const initial = user.name[0] // an index into a string\n  return { city, value, initial }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-values.md",
+    "source": "function templates({ name = 'Ada', count = 3, done = false }) {\n  const line = `${name} has ${count} items`\n  const flag = `done: ${done}`\n  const asText = `${count}` // the way to turn a number into a string\n  return { line, flag, asText }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-values.md",
+    "source": "function methods({ text = '  Hello World  ', nums = [3, 1, 2] }) {\n  const clean = text.trim()\n  const words = clean.split(' ')\n  const shout = clean.toUpperCase()\n  const padded = '7'.padStart(3, '0')\n  const sorted = nums.toSorted() // a new array; nums is unchanged\n  const has = nums.includes(2)\n  const firstTwo = nums.slice(0, 2)\n  const labels = ['b', 'a', 'c']\n  labels.sort() // in place\n  const backwards = labels.toReversed()\n  return { clean, words, shout, padded, nums, sorted, has, firstTwo, labels, backwards }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-values.md",
+    "source": "function builtins() {\n  return {\n    floor: Math.floor(3.7), // 3\n    biggest: Math.max(4, 9, 2), // 9\n    root: Math.sqrt(16), // 4\n    parsed: JSON.parse('{\"a\": 1}'), // { a: 1 }\n    text: JSON.stringify({ a: [1, 2] }), // '{\"a\":[1,2]}'\n    isList: Array.isArray([1, 2]), // true\n    keys: Object.keys({ a: 1, b: 2 }), // ['a', 'b']\n    pairs: Object.fromEntries([['x', 1]]), // { x: 1 }\n    letter: String.fromCharCode(65), // 'A'\n    int: parseInt('42px'), // 42\n    float: parseFloat('3.5'), // 3.5\n    query: encodeURIComponent('a b&c'), // 'a%20b%26c'\n  }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-values.md",
+    "source": "function sets() {\n  const tags = Set(['a', 'b', 'b']) // ['a', 'b']\n  tags.add('c') // in place\n  tags.remove('a') // remove, not delete\n  const stored = JSON.parse(JSON.stringify(tags)) // back to a plain array\n  const again = Set(stored)\n  return {\n    tags, // ['b', 'c']\n    has: tags.has('b'), // true\n    size: tags.size, // 2\n    first: tags[0], // 'b'\n    diff: tags.diff(['b']), // ['c']: diff, not difference\n    union: tags.union(['d']), // ['b', 'c', 'd']\n    asArray: tags.toArray().join('+'), // 'b+c'\n    againHas: again.has('c'), // true\n  }\n}"
+  },
+  {
+    "from": "guides/ajs-book/ajs-values.md",
+    "source": "function dates() {\n  const d = Date('2024-01-15T10:00:00Z')\n  const later = d.add({ days: 10 }) // a new date; d is unchanged\n  const stored = JSON.parse(JSON.stringify({ d })).d // what a store would give back\n  const restored = Date(stored)\n  return {\n    year: d.year, // 2024\n    month: d.month, // 1: January is 1, not 0\n    day: d.day, // 15, the day of the month\n    weekday: d.dayOfWeek, // 1: Monday (Sunday is 0)\n    hours: d.hours, // 10, in UTC\n    iso: later.value, // '2024-01-25T10:00:00.000Z'\n    days: later.diff(d, 'days'), // 10\n    formatted: later.format('YYYY-MM-DD'), // '2024-01-25'\n    sameMoment: restored.timestamp == d.timestamp, // true\n  }\n}"
+  },
+  {
+    "from": "guides/ajs-capabilities.md",
+    "source": "function visits({ page = '/home' }) {\n  let before = storeGet({ key: page })\n  let count = (before ?? 0) + 1\n  storeSet({ key: page, value: count })\n  return { page, count }\n}"
+  },
+  {
+    "from": "guides/ajs-capabilities.md",
+    "source": "function tryFetch({ url = 'https://not-on-the-list.example/' }) {\n  try {\n    let page = httpFetch({ url })\n    return { page }\n  } catch (err) {\n    return { failed: err }\n  }\n}"
+  },
+  {
+    "from": "guides/ajs-llm-prompt.md",
+    "source": "function double({ x = 3 }): { y: 0 } {\n  return { y: x * 2 }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/ajs-error-handling.md",
+    "source": "function safeDivide({ a = 10, b = 0 }) {\n  try {\n    if (b == 0) {\n      Error('Division by zero!')\n    }\n    let quotient = a / b\n    return { quotient }\n  } catch (err) {\n    return { error: err }\n  }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/ajs-error-handling.md",
+    "source": "function double(n) {\n  if (n < 0) {\n    Error('negative input')\n  }\n  return n * 2\n}\n\nfunction doubleAll({ xs = [1, -2, 3] }) {\n  let doubled = []\n  let skipped = 0\n  for (const x of xs) {\n    try {\n      const y = double(x)\n      doubled.push(y)\n    } catch (err) {\n      skipped = skipped + 1\n    }\n  }\n  return { doubled, skipped }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/ajs-error-handling.md",
+    "source": "function loadConfig({ text = '{\"retries\": 3' }) {\n  let config = null\n  try {\n    config = JSON.parse(text)\n  } catch {\n    Error('config is not valid JSON')\n  }\n  return { config }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/ajs-error-handling.md",
+    "source": "function cleanup({ text = 'not json' }) {\n  let log = []\n  let value = null\n  try {\n    value = JSON.parse(text)\n    log.push('parsed')\n  } catch (err) {\n    log.push('parse failed')\n  } finally {\n    log.push('cleanup runs either way')\n  }\n  return { value, log }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/conditional-logic.md",
+    "source": "function checkAge({ age = 25 }) {\n  if (age >= 18) {\n    let status = 'adult'\n    return { status, canVote: true }\n  } else {\n    let status = 'minor'\n    return { status, canVote: false }\n  }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/conditional-logic.md",
+    "source": "function grade({ score = 72 }) {\n  let letter = 'F'\n  if (score >= 90) {\n    letter = 'A'\n  } else if (score >= 80) {\n    letter = 'B'\n  } else if (score >= 70) {\n    letter = 'C'\n  }\n  const notes = { A: 'excellent', B: 'good', C: 'fair', F: 'see me' }\n  const note = notes[letter]\n  const result = score >= 60 ? 'pass' : 'fail'\n  return { letter, note, result }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/conditional-logic.md",
+    "source": "function route({ text = 'refund my order', tier = 'free' }) {\n  const lower = text.toLowerCase()\n  let queue = 'general'\n  if (lower.includes('refund') || lower.includes('chargeback')) {\n    queue = 'billing'\n  } else if (lower.includes('password')) {\n    queue = 'account'\n  }\n  if (tier == 'enterprise' && queue != 'general') {\n    return { queue, priority: 'high' }\n  }\n  return { queue, priority: 'normal' }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/conditional-logic.md",
+    "source": "function dispatch({ kind = 'refund' }) {\n  const queues = { refund: 'billing', password: 'account' }\n  let queue = 'general'\n  if (Object.keys(queues).includes(kind)) {\n    queue = queues[kind]\n  }\n  return { queue }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/conditional-logic.md",
+    "source": "function pickLimit({ requested = 0 }) {\n  const viaOr = requested || 10\n  const viaNullish = requested ?? 10\n  return { viaOr, viaNullish }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/conditional-logic.md",
+    "source": "function checkAgeFromText({ age = '17' }) {\n  const years = parseInt(age, 10)\n  if (Number.isNaN(years) || `${years}` != age) {\n    return { status: 'unknown', canVote: false }\n  }\n  return { status: years >= 18 ? 'adult' : 'minor', canVote: years >= 18 }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/github-repos.md",
+    "source": "function searchRepos({ query = 'tosijs', perPage = 5 }) {\n  let url =\n    'https://api.github.com/search/repositories?q=' +\n    encodeURIComponent(query) +\n    '&per_page=' +\n    perPage +\n    '&sort=stars'\n  let response = httpFetch({ url })\n  if (response.items == null) {\n    return {\n      total: 0,\n      repos: [],\n      error: response.message ?? 'unexpected response',\n    }\n  }\n  let repos = response.items.map((x) => ({\n    name: x.full_name,\n    stars: x.stargazers_count,\n    description: x.description,\n  }))\n  return { total: response.total_count, repos }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/github-repos.md",
+    "source": "function repoInfo({ owner = 'tonioloewald', repo = 'tjs-lang' }) {\n  let r = httpFetch({\n    url:\n      'https://api.github.com/repos/' +\n      encodeURIComponent(owner) +\n      '/' +\n      encodeURIComponent(repo),\n  })\n  if (r.full_name == null) {\n    return { error: r.message ?? 'not found' }\n  }\n  return {\n    name: r.full_name,\n    stars: r.stargazers_count,\n    language: r.language,\n    openIssues: r.open_issues_count,\n  }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/hello-world.md",
+    "source": "function greet({ name = 'World', tmpl = 'Hello, {{name}}!' }) {\n  let message = template({ tmpl, vars: { name } })\n  return { message }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/hello-world.md",
+    "source": "function greetAll({ names = ['Ada', 'Grace', 'Edsger'] }) {\n  let greeting = `Hello, ${names.join(', ')}!`\n  return { greeting, count: names.length }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/itunes-search.md",
+    "source": "function searchMusic({ query = 'Beatles', limit = 5 }) {\n  let url =\n    'https://itunes.apple.com/search?term=' +\n    encodeURIComponent(query) +\n    '&limit=' +\n    limit +\n    '&media=music'\n  // iTunes labels its JSON `text/javascript`\n  let response = httpFetch({ url, responseType: 'json' })\n  let tracks = response.results.map((x) => ({\n    artist: x.artistName,\n    track: x.trackName,\n    album: x.collectionName,\n  }))\n  return { tracks }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/itunes-search.md",
+    "source": "function searchAlbums({ artist = 'Miles Davis', limit = 5 }) {\n  let url =\n    'https://itunes.apple.com/search?term=' +\n    encodeURIComponent(artist) +\n    '&entity=album&limit=' +\n    limit\n  let response = httpFetch({ url, responseType: 'json' })\n  let albums = response.results.map((x) => ({\n    album: x.collectionName,\n    year: x.releaseDate ? x.releaseDate.slice(0, 4) : null,\n  }))\n  return { count: albums.length, albums }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/itunes-search.md",
+    "source": "function searchMusicSafely({ query = 'Beatles', entity = 'song', limit = 5 }) {\n  let url =\n    'https://itunes.apple.com/search?term=' +\n    encodeURIComponent(query) +\n    '&entity=' +\n    encodeURIComponent(entity) +\n    '&limit=' +\n    limit\n  let response = httpFetch({ url, responseType: 'json' })\n  if (response.errorMessage) {\n    return { tracks: [], error: response.errorMessage }\n  }\n  // neither field: still an empty list, not a failed run\n  let results = response.results ?? []\n  let tracks = results.map((x) => ({\n    artist: x.artistName,\n    track: x.trackName,\n    album: x.collectionName,\n  }))\n  return { tracks }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/json-processing.md",
+    "source": "function jsonRoundTrip({ data = { name: 'Alice', age: 30 } }) {\n  let jsonStr = JSON.stringify(data)\n  let parsed = JSON.parse(jsonStr)\n  let name = parsed.name\n  let city = parsed.address.city ?? 'unknown'\n  return { jsonStr, parsed, name, city }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/json-processing.md",
+    "source": "function readConfig({ raw = '{\"user\":{\"name\":\"Ann\",\"roles\":[\"admin\",\"dev\"]}}' }) {\n  try {\n    let config = JSON.parse(raw)\n    let roles = config.user.roles ?? []\n    return { name: config.user.name, isAdmin: roles.includes('admin') }\n  } catch (err) {\n    return { error: err }\n  }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/json-processing.md",
+    "source": "function readUser({ raw = '{\"name\":\"Ann\",\"score\":97.5,\"token\":\"s3cret\"}' }) {\n  let shape = Schema.object({ name: Schema.string, score: Schema.number })\n  try {\n    let user = filter(JSON.parse(raw), shape)\n    return { user }\n  } catch (err) {\n    return { error: err }\n  }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/json-processing.md",
+    "source": "function readProfile({ raw = '{\"name\":\"Ann\"}' }) {\n  let shape = Schema.object({\n    name: Schema.string,\n    nick: { type: ['string', 'null'] },\n  })\n  try {\n    return { user: filter(JSON.parse(raw), shape) }\n  } catch (err) {\n    return { error: err }\n  }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/llm-api-data.md",
+    "source": "function findCovers({ song = 'Yesterday', artist = 'Beatles' }) {\n  // Search iTunes for the song\n  let term = encodeURIComponent(song + ' ' + artist)\n  let url = `https://itunes.apple.com/search?term=${term}&limit=25&media=music`\n  // iTunes serves JSON as `text/javascript`, so ask for JSON explicitly.\n  let response = httpFetch({ url, responseType: 'json' })\n  let results = response.results || []\n\n  // Nothing found (or the body was not read as JSON): say so, and skip the model.\n  if (results.length == 0) {\n    return { originalArtist: artist, song, covers: [], note: 'no search results' }\n  }\n\n  // One line per track: all the model needs to see\n  let tracks = results.map(\n    (x) => `\"${x.trackName}\" by ${x.artistName} (${x.collectionName || 'single'})`\n  )\n  let trackList = tracks.join('\\n')\n\n  // The shape the answer must come back in, written as an example\n  let schema = Schema.response('cover_versions', {\n    covers: [{ track: '', artist: '', album: '' }],\n  })\n\n  let prompt = `Search results for \"${song}\" by ${artist}:\\n\\n${trackList}\\n\\nList cover versions (tracks NOT by ${artist}).`\n\n  let reply = llmPredict({ prompt, options: { responseFormat: schema } })\n  let parsed = JSON.parse(reply)\n  if (!Array.isArray(parsed.covers)) {\n    return { originalArtist: artist, song, covers: [], note: 'the model did not list covers' }\n  }\n  return { originalArtist: artist, song, covers: parsed.covers }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/llm-api-data.md",
+    "source": "function findCoversCheaply({ song = 'Yesterday', artist = 'Beatles' }) {\n  let term = encodeURIComponent(song)\n  let url = `https://itunes.apple.com/search?term=${term}&limit=25&media=music`\n  let response = httpFetch({ url, responseType: 'json' })\n  let results = response.results || []\n  let others = results.filter((x) => !x.artistName.includes(artist))\n  if (others.length == 0) {\n    return { song, covers: [], note: 'no other artists found; model not asked' }\n  }\n  let lines = others.map((x) => `${x.trackName} by ${x.artistName}`)\n  let schema = Schema.response('cover_versions', {\n    covers: [{ track: '', artist: '' }],\n  })\n  let prompt = `Which of these are covers of \"${song}\" by ${artist}?\\n${lines.join('\\n')}`\n  let reply = llmPredict({ prompt, options: { responseFormat: schema } })\n  let parsed = JSON.parse(reply)\n  if (!Array.isArray(parsed.covers)) {\n    return { song, covers: [], note: 'the model did not list covers' }\n  }\n  return { song, covers: parsed.covers }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/llm-chat.md",
+    "source": "function chat({ message = 'What is the capital of France?' }) {\n  let response = llmPredict({ prompt: message })\n  return { response }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/llm-chat.md",
+    "source": "function answerBriefly({ question = 'Why is the sky blue?', words = 30 }) {\n  let prompt =\n    'Answer in at most ' + words + ' words, for a curious ten-year-old.\\n\\n' +\n    'Question: ' + question\n  let answer = llmPredict({ prompt, options: { temperature: 0.2, maxTokens: 80 } })\n  return { question, answer: answer.trim() }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/llm-chat.md",
+    "source": "function chatSafely({ message = 'What is the capital of France?' }) {\n  try {\n    let response = llmPredict({ prompt: message })\n    return { response, ok: true }\n  } catch (e) {\n    return { response: '', ok: false, problem: e }\n  }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/llm-chat.md",
+    "source": "function tagColour({ text = 'a calm day at the sea' }) {\n  let answer = llmPredict({\n    prompt: 'Reply with one word, red, green or blue: the colour of ' + text,\n  })\n  let colour = answer.trim().toLowerCase()\n  if (!['red', 'green', 'blue'].includes(colour)) {\n    return { colour: null, rejected: answer }\n  }\n  storeSet({ key: 'colour:' + colour, value: text })\n  return { colour }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/llm-structured-output.md",
+    "source": "function extractInfo({\n  text = 'John Smith is a 35-year-old software engineer from San Francisco who loves hiking and photography.',\n}) {\n  let schema = Schema.response('person_info', {\n    name: '',\n    age: 0,\n    occupation: '',\n    location: '',\n    hobbies: [''],\n  })\n  let prompt = 'Extract the person described in this text: ' + text\n  let reply = llmPredict({ prompt, options: { responseFormat: schema } })\n  let person = JSON.parse(reply)\n  return { person }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/llm-structured-output.md",
+    "source": "function extractChecked({ text = 'Ada Lovelace, 36, mathematician, London.' }) {\n  let schema = Schema.response('person', { name: '', age: 0, occupation: '' })\n  let reply = llmPredict({\n    prompt: 'Extract the person described in this text: ' + text,\n    options: { responseFormat: schema, temperature: 0 },\n  })\n  try {\n    let person = JSON.parse(reply)\n    // the inner JSON Schema, not the response-format wrapper\n    if (!Schema.isValid(person, schema.json_schema.schema)) {\n      return { error: 'reply does not match the schema', person }\n    }\n    return { person }\n  } catch (e) {\n    return { error: 'reply is not JSON: ' + e, reply }\n  }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/llm-structured-output.md",
+    "source": "function strictPerson({}) {\n  let schema = Schema.response(\n    'person',\n    Schema.object({ name: '', age: 0, occupation: '' })\n  )\n  let reply = { name: 'Ada Lovelace', age: 36, occupation: 'mathematician', notes: 'x' }\n  return { ok: Schema.isValid(reply, schema.json_schema.schema) }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/llm-structured-output.md",
+    "source": "function classify({ ticket = 'The app crashes every time I open the settings page.' }) {\n  let schema = Schema.response('triage', {\n    category: Schema.enum(['bug', 'billing', 'feature', 'other']),\n    urgent: false,\n    summary: '',\n  })\n  let reply = llmPredict({\n    prompt:\n      'Triage this support ticket. Summarize it in one sentence.\\n\\n' + ticket,\n    options: { responseFormat: schema, temperature: 0 },\n  })\n  try {\n    let triage = JSON.parse(reply)\n    if (Schema.isValid(triage, schema.json_schema.schema)) {\n      return { triage }\n    }\n  } catch (e) {}\n  return { triage: { category: 'other', urgent: false, summary: ticket } }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/llm-structured-output.md",
+    "source": "// An agent always takes one object of named inputs; this one needs none.\nfunction priceSchemas({}) {\n  let fromExample = Schema.response('item', { name: '', price: 0.0 })\n  let explicit = Schema.response('item', { name: '', price: Schema.number })\n  return {\n    fromExample: fromExample.json_schema.schema.properties.price,\n    explicit: explicit.json_schema.schema.properties.price,\n  }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/llm-summarizer.md",
+    "source": "function summarize({ source = 'coffee-origins' }) {\n  // The sample documents served by this site\n  let sources = ['coffee-origins', 'ai-history', 'renewable-energy']\n  if (!sources.includes(source)) {\n    return { source, error: 'Unknown source; try one of: ' + sources.join(', ') }\n  }\n  let url = 'https://tjs.tosijs.net/texts/' + source + '.txt'\n  let text = httpFetch({ url })\n\n  let prompt = 'Summarize the following text in 2-3 sentences:\\n\\n' + text\n  let summary = llmPredict({ prompt })\n  return { source, summary }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/llm-summarizer.md",
+    "source": "function summarizeUrl({\n  url = 'https://tjs.tosijs.net/texts/renewable-energy.txt',\n  maxChars = 600,\n}) {\n  let text = httpFetch({ url })\n  let truncated = text.length > maxChars\n  let excerpt = text.slice(0, maxChars)\n  let note = truncated ? ' (the text was cut short)' : ''\n  let prompt = 'Summarize in 3 bullet points' + note + ':\\n\\n' + excerpt\n  let summary = llmPredict({ prompt, options: { temperature: 0.2 } })\n  return { url, truncated, summary }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/llm-summarizer.md",
+    "source": "function summarizeSafely({ url = 'https://tjs.tosijs.net/texts/ai-history.txt' }) {\n  let text = ''\n  try {\n    text = httpFetch({ url })\n  } catch (e) {\n    return { url, error: 'Could not fetch: ' + e }\n  }\n  try {\n    let summary = llmPredict({ prompt: 'Summarize in one sentence:\\n\\n' + text })\n    return { url, summary }\n  } catch (e) {\n    return { url, error: 'The model failed: ' + e }\n  }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/llm-with-tool.md",
+    "source": "// The tool: exact arithmetic, in code the host can read and the VM meters.\nfunction applyOp(acc, op, value) {\n  if (op == '+') {\n    return acc + value\n  }\n  if (op == '-') {\n    return acc - value\n  }\n  if (op == '*') {\n    return acc * value\n  }\n  if (op == '/') {\n    if (value == 0) {\n      Error('division by zero') // ends the run, like a throw; see \"When the tool refuses\"\n    }\n    return acc / value\n  }\n  Error('unknown operator')\n}\n\nfunction mathAssistant({ question = 'What is 23 * 47 + 156?' }) {\n  // 1. The model turns the question into a plan, as data.\n  let calculation = Schema.object({\n    start: Schema.number,\n    steps: Schema.array(\n      Schema.object({\n        op: Schema.enum(['+', '-', '*', '/']),\n        value: Schema.number,\n      })\n    ),\n  })\n  let planPrompt =\n    'Turn this question into a calculation: the first number as start, then each ' +\n    'operation in the order it must be applied (respect precedence).\\nQuestion: ' +\n    question\n  let planText = llmPredict({\n    prompt: planPrompt,\n    options: { responseFormat: Schema.response('calculation', calculation) },\n  })\n  let plan = JSON.parse(planText)\n  if (!Schema.isValid(plan, calculation)) {\n    Error('the model returned a plan in the wrong shape')\n  }\n\n  // 2. The tool does the arithmetic.\n  let result = plan.start\n  for (const step of plan.steps) {\n    result = applyOp(result, step.op, step.value)\n  }\n\n  // 3. The model phrases the answer around a number it did not compute.\n  let answerPrompt =\n    'The user asked: \"' +\n    question +\n    '\"\\nThe exact result is: ' +\n    result +\n    '\\nWrite a brief, friendly answer that states this result.'\n  let answer = llmPredict({ prompt: answerPrompt })\n\n  return { question, plan, result, answer }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/llm-with-tool.md",
+    "source": "function applyOp(acc, op, value) {\n  if (op == '+') {\n    return acc + value\n  }\n  Error('unknown operator')\n}\n\nfunction tryStep({ op = '%' }) {\n  let result = 0\n  try {\n    result = applyOp(1, op, 2)\n  } catch (err) {\n    return { error: err }\n  }\n  return { result }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/loop-filter.md",
+    "source": "function processNumbers({ numbers = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], factor = 2 }) {\n  let evens = numbers.filter((x) => x % 2 == 0)\n  let scaled = evens.map((x) => x * factor)\n  let total = scaled.reduce((acc, x) => acc + x, 0)\n  return { evens, scaled, total }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/loop-filter.md",
+    "source": "function allPassed({ checks = [{ id: 1, ok: true }, { id: 2, ok: true }] }) {\n  let bad = checks.find((c) => !c.ok)\n  if (bad == null) {\n    return { allOk: true }\n  }\n  return { allOk: false, firstBad: bad }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/loop-filter.md",
+    "source": "function sortNumbers({ numbers = [10, 9, 1, 2] }) {\n  let sorted = []\n  for (const x of numbers) {\n    let i = 0\n    while (i < sorted.length && sorted[i] <= x) {\n      i = i + 1\n    }\n    sorted.splice(i, 0, x)\n  }\n  return { sorted, defaultOrder: numbers.toSorted() }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/loop-filter.md",
+    "source": "function firstFailure({\n  checks = [\n    { id: 1, ok: true },\n    { id: 2, ok: false },\n    { id: 3, ok: false },\n  ],\n}) {\n  let found = null\n  let i = 0\n  while (i < checks.length && found == null) {\n    if (!checks[i].ok) {\n      found = checks[i]\n    }\n    i = i + 1\n  }\n  return { found, examined: i }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/loop-filter.md",
+    "source": "function sumEvens({ numbers = [1, 2, 3, 4, 5, 6] }) {\n  let total = 0\n  for (const x of numbers) {\n    if (x % 2 == 0) {\n      total = total + x\n    }\n  }\n  return { total }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/loop-filter.md",
+    "source": "function isEven(x) {\n  return x % 2 == 0\n}\n\nfunction keepEvens({ numbers = [1, 2, 3, 4] }) {\n  let evens = []\n  for (const x of numbers) {\n    const even = isEven(x)\n    if (even) {\n      evens.push(x)\n    }\n  }\n  return { evens }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/math-operations.md",
+    "source": "function calculate({ a = 10, b = 5 }) {\n  let sum = a + b\n  let product = a * b\n  let power = a ** b\n  let sqrt = Math.sqrt(a)\n  let max = Math.max(a, b)\n  let rounded = Math.floor(a / b)\n  return { sum, product, power, sqrt, max, rounded }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/math-operations.md",
+    "source": "function largest({ xs = [3, 1, 2] }) {\n  let big = xs.reduce((m, x) => Math.max(m, x), -Infinity)\n  let refused = ''\n  try {\n    let wrong = Math.max(xs)\n  } catch (err) {\n    refused = err\n  }\n  return { big, refused }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/math-operations.md",
+    "source": "function quote({ price = 19.99, qty = 3, taxRate = 0.08 }) {\n  let subtotal = price * qty\n  let tax = Math.round(subtotal * taxRate * 100) / 100\n  let total = subtotal + tax\n  return { subtotal, tax, total: total.toFixed(2) }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/math-operations.md",
+    "source": "function readCount({ text = '12 apples' }) {\n  let n = parseInt(text, 10)\n  if (Number.isNaN(n)) {\n    return { error: 'not a number' }\n  }\n  return { n, doubled: n * 2 }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/math-operations.md",
+    "source": "function ratio({ a = 10, b = 0 }) {\n  if (b == 0) {\n    return { error: 'b must not be zero' }\n  }\n  return { ratio: a / b }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/multi-agent-pipeline.md",
+    "source": "function collaborativeWriting({ topic = 'the future of renewable energy' }) {\n  // Role 1: researcher. A short, checkable list, not an essay.\n  let researchPrompt =\n    'You are a research agent. Generate 3 key facts or points about: ' +\n    topic +\n    '\\nFormat as a numbered list. Be concise.'\n  let research = llmPredict({ prompt: researchPrompt })\n\n  // Role 2: writer. Works only from the researcher's points.\n  let writerPrompt =\n    'You are a writer agent. Using these research points:\\n\\n' +\n    research +\n    '\\n\\nWrite a short, engaging paragraph (2-3 sentences) about ' +\n    topic +\n    '.\\nMake it informative and accessible.'\n  let article = llmPredict({ prompt: writerPrompt })\n\n  // Role 3: editor. Reviews the draft and rewrites it.\n  let editorPrompt =\n    'You are an editor agent. Review this draft:\\n\\n\"' +\n    article +\n    '\"\\n\\nSuggest one specific improvement. Then provide the improved version.\\nFormat: \"Suggestion: [your suggestion]\\n\\nImproved: [improved text]\"'\n  let edited = llmPredict({ prompt: editorPrompt })\n\n  return {\n    topic,\n    researchPoints: research,\n    firstDraft: article,\n    editorReply: edited,\n  }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/string-processing.md",
+    "source": "function processText({ text = '  Hello World  ' }) {\n  let clean = text.trim()\n  let upper = clean.toUpperCase()\n  let lower = clean.toLowerCase()\n  let words = clean.split(' ')\n  let initials = words[0].slice(0, 1) + words[1].slice(0, 1)\n  return { clean, upper, lower, words, wordCount: words.length, initials }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/string-processing.md",
+    "source": "function textStats({\n  text = 'The quick brown fox jumps over the lazy dog. The dog sleeps.',\n}) {\n  let words = text.toLowerCase().replaceAll('.', '').split(' ')\n  let longest = words.reduce((best, w) => (w.length > best.length ? w : best), '')\n  let unique = Set(words)\n  let slug = words.join('-')\n  return { wordCount: words.length, uniqueWords: unique.size, longest, slug }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/string-processing.md",
+    "source": "function price({ text = 'total: 120usd' }) {\n  let end = text.indexOf('usd')\n  let start = end == -1 ? -1 : text.lastIndexOf(' ', end) + 1\n  let amount = end == -1 ? null : text.slice(start, end)\n  return { amount }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/vision-classification.md",
+    "source": "function classifyImage({ imageUrl = '/photo-1.jpg' }) {\n  // Fetch image as data URL\n  let image = httpFetch({ url: imageUrl, responseType: 'dataUrl' })\n\n  // Example values stand for types: '' means a string, [''] an array of strings\n  let schema = Schema.response('image_classification', {\n    category: '',\n    subject: '',\n    description: '',\n    tags: [''],\n    confidence: '',\n  })\n\n  let result = llmVision({\n    prompt:\n      'Classify this image. Identify the main subject, provide a brief description, and list relevant tags.',\n    images: [image],\n    responseFormat: schema,\n  })\n\n  // Trusts the reply's shape; the variation below checks it\n  let parsed = JSON.parse(result.content)\n  return { imageUrl, classification: parsed }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/vision-classification.md",
+    "source": "function screenImage({ imageUrl = '/photo-1.jpg' }) {\n  let image = httpFetch({ url: imageUrl, responseType: 'dataUrl' })\n  let schema = Schema.response(\n    'screening',\n    Schema.object({\n      category: Schema.enum(['person', 'animal', 'landscape', 'document', 'other']),\n      containsText: Schema.boolean,\n      altText: Schema.string,\n    })\n  )\n  let result = llmVision({\n    prompt: 'Categorize this image and write one sentence of alt text for it.',\n    images: [image],\n    responseFormat: schema,\n  })\n  let screening = JSON.parse(result.content)\n  if (!Schema.isValid(screening, schema.json_schema.schema)) {\n    return { imageUrl, error: 'the model ignored the schema', reply: result.content }\n  }\n  return { imageUrl, screening, needsOcr: screening.containsText }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/vision-ocr.md",
+    "source": "function extractText({ imageUrl = '/photo-2.jpg' }) {\n  // Fetch image as data URL for vision model\n  let image = httpFetch({ url: imageUrl, responseType: 'dataUrl' })\n\n  // Use Schema.response for structured output\n  let schema = Schema.response('ocr_result', {\n    text: '',\n    items: [{ description: '', amount: '' }],\n  })\n\n  let result = llmVision({\n    prompt:\n      'Extract all text from this image. If it is a receipt, list the items and amounts.',\n    images: [image],\n    responseFormat: schema,\n  })\n\n  let parsed = JSON.parse(result.content)\n  return { imageUrl, extracted: parsed }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/weather-api.md",
+    "source": "function getWeather({ lat = 37.7749, lon = -122.4194 }) {\n  let url =\n    'https://api.open-meteo.com/v1/forecast?latitude=' +\n    lat +\n    '&longitude=' +\n    lon +\n    '&current_weather=true'\n  let response = httpFetch({ url })\n  let weather = response.current_weather\n  return { weather }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/weather-api.md",
+    "source": "function forecast({ lat = 37.7749, lon = -122.4194 }) {\n  let url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=3`\n  let response = httpFetch({ url })\n  let daily = response.daily\n  return {\n    days: daily.time,\n    highs: daily.temperature_2m_max,\n    lows: daily.temperature_2m_min,\n  }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/weather-api.md",
+    "source": "function getWeatherChecked({ lat = 999, lon = 0 }) {\n  let url =\n    'https://api.open-meteo.com/v1/forecast?latitude=' +\n    lat +\n    '&longitude=' +\n    lon +\n    '&current_weather=true'\n  let response = httpFetch({ url })\n  if (typeof response === 'string' || response.error) {\n    return { error: response.reason ?? response }\n  }\n  return { weather: response.current_weather }\n}"
+  },
+  {
+    "from": "guides/examples/ajs/weather-api.md",
+    "source": "function tryElsewhere() {\n  try {\n    httpFetch({ url: 'https://example.com/' })\n    return { ok: true }\n  } catch (e) {\n    return { ok: false, error: e }\n  }\n}"
+  },
+  {
+    "from": "guides/patterns.md",
+    "source": "function firstMatch({\n  items = [\n    { name: 'a', matches: false },\n    { name: 'b', matches: true },\n    { name: 'c', matches: true },\n  ],\n}) {\n  // Instead of break: stop when found\n  let found = null\n  let i = 0\n  while (i < items.length && found === null) {\n    if (items[i].matches) {\n      found = items[i]\n    }\n    i++\n  }\n  return { found, examined: i }\n}"
+  },
+  {
+    "from": "guides/patterns.md",
+    "source": "function processSome({\n  items = [\n    { id: 1, shouldProcess: true },\n    { id: 2, shouldProcess: false },\n    { id: 3, shouldProcess: true },\n  ],\n}) {\n  // Instead of continue: only act when the condition holds\n  let processed = []\n  for (const item of items) {\n    if (item.shouldProcess) {\n      processed.push(item.id)\n    }\n  }\n\n  // Or filter first, then loop over what is left\n  const toProcess = items.filter((item) => item.shouldProcess)\n  let ids = []\n  for (const item of toProcess) {\n    ids.push(item.id * 10)\n  }\n  return { processed, ids }\n}"
+  },
+  {
+    "from": "guides/patterns.md",
+    "source": "function handleCreate(data) {\n  return { created: data.id }\n}\n\nfunction handleDelete(data) {\n  return { deleted: data.id }\n}\n\nfunction dispatch({ action = 'delete', data = { id: 7 } }) {\n  let result = null\n  if (action == 'create') {\n    result = handleCreate(data)\n  } else if (action == 'delete') {\n    result = handleDelete(data)\n  } else {\n    result = { error: 'Unknown action' }\n  }\n  return result\n}"
+  },
+  {
+    "from": "guides/patterns.md",
+    "source": "function label({ action = 'update' }) {\n  const labels = { create: 'Created', update: 'Updated', delete: 'Deleted' }\n  const text = labels[action] ?? 'Unknown action'\n  return { text }\n}"
+  },
+  {
+    "from": "guides/patterns.md",
+    "source": "function fetchWithRetry({\n  url = 'https://api.open-meteo.com/v1/forecast?latitude=48.85&longitude=2.35&current_weather=true',\n  maxAttempts = 3,\n}) {\n  let attempts = 0\n  let result = null\n  let lastError = null\n  while (attempts < maxAttempts && result === null) {\n    attempts++\n    try {\n      result = httpFetch({ url })\n    } catch (err) {\n      lastError = err\n    }\n  }\n  if (result === null) {\n    return { ok: false, attempts, error: lastError }\n  }\n  return { ok: true, attempts, weather: result.current_weather }\n}"
+  },
+  {
+    "from": "guides/patterns.md",
+    "source": "function loadData({ url = 'https://example.com/data.json' }) {\n  // Each run on this page starts with an empty store, so the example\n  // writes the \"cached\" copy itself, as an earlier run would have.\n  storeSet({ key: 'data', value: { cached: true } })\n\n  try {\n    const data = httpFetch({ url }) // fails: this page does not allow example.com\n    storeSet({ key: 'data', value: data }) // ...so this is skipped\n    return { data, fromCache: false } // ...and so is this\n  } catch (err) {\n    const cached = storeGet({ key: 'data' })\n    return { data: cached ?? { fallback: true }, fromCache: true, why: err }\n  }\n}"
+  },
+  {
+    "from": "guides/patterns.md",
+    "source": "function answer({ prompt = 'Explain fuel metering in one sentence.' }) {\n  let result = null\n  try {\n    // Model names are whatever your host's llm capability understands;\n    // the host may also ignore them and choose for itself.\n    result = llmPredict({ prompt, options: { model: 'large-model' } })\n  } catch (err) {\n    // Fall back to a smaller model\n    try {\n      result = llmPredict({ prompt, options: { model: 'small-model' } })\n    } catch (err2) {\n      // Fall back to a static response\n      result = \"I'm unable to process your request right now.\"\n    }\n  }\n  return { result }\n}"
+  },
+  {
+    "from": "guides/patterns.md",
+    "source": "function parseAll({ items = ['{\"id\":1}', 'not json', '{\"id\":3}'] }) {\n  const errors = []\n  const results = []\n\n  for (const item of items) {\n    try {\n      const result = JSON.parse(item)\n      results.push(result)\n    } catch (err) {\n      errors.push({ item, error: err })\n      // nothing re-raises it, so the loop goes on\n    }\n  }\n\n  return {\n    results: results,\n    errors: errors,\n    success: errors.length == 0,\n  }\n}"
+  },
+  {
+    "from": "guides/patterns.md",
+    "source": "function lookup({\n  obj = { name: 'Ada', role: 'admin' },\n  key = 'role',\n  items = [10, 20, 30],\n}) {\n  const i = 1\n  const card = { title: `${obj.name} (${obj[key]})`, second: items[i] }\n  return card\n}"
+  },
+  {
+    "from": "guides/patterns.md",
+    "source": "function double(x) {\n  return x * 2\n}\n\nfunction lifted({ n = 4 }) {\n  storeSet({ key: 'base', value: 10 })\n  const base = storeGet({ key: 'base' })\n  const d = double(n)\n  return { v: d + 1, total: base + d }\n}"
+  },
+  {
+    "from": "guides/patterns.md",
+    "source": "function temperatures({ latitudes = [48.85, 35.68] }) {\n  const reports = latitudes.map((lat) =>\n    httpFetch({\n      url: `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=0&current_weather=true`,\n    })\n  )\n  const temps = reports.map((r) => r.current_weather.temperature)\n  return { temps }\n}"
+  },
+  {
+    "from": "guides/patterns.md",
+    "source": "function checks({ xs = [1, 2, 3] }) {\n  const hit = xs.find((x) => x > 2) // instead of xs.some(...)\n  const some = hit != null\n  const failing = xs.filter((x) => x <= 0) // instead of xs.every(...)\n  const every = failing.length == 0\n  return { some, every }\n}"
+  },
+  {
+    "from": "guides/patterns.md",
+    "source": "function sumSquares(n) {\n  let total = 0\n  let i = 1\n  while (i <= n) {\n    total = total + i * i\n    i++\n  }\n  return total\n}\n\nfunction expensive({ n = 200 }) {\n  const key = 'sum-squares-' + n\n  const cached = storeGet({ key })\n  if (cached) {\n    return { value: cached, cached: true }\n  }\n  const value = sumSquares(n)\n  storeSet({ key, value })\n  return { value, cached: false }\n}"
+  },
+  {
+    "from": "guides/sections/ajs-examples.md",
+    "source": "function hello({ name = 'World' }) {\n  return { message: `Hello, ${name}!` }\n}"
+  },
+  {
+    "from": "guides/sections/ajs-llm.md",
+    "source": "function ask(question: 'What is the capital of France?') {\n  let answer = llmPredict({ prompt: question })\n  return { answer }\n}"
+  }
+]

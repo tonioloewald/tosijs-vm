@@ -1,0 +1,22 @@
+# Changelog
+
+## [Unreleased]
+
+The virtual machine from tjs-lang, as a package of its own. It starts from tjs-lang's unreleased 0.15
+work with 0.14.10's schema checks merged in.
+
+### If you use the VM from tjs-lang 0.14
+
+Programs you have stored keep running: both versions of the format are read as before. What differs:
+
+- **Import** `AgentVM` and `defineAtom` from `tosijs-vm/ast`.
+- **A VM has the pure core and your own atoms.** Name ours that reach outside:
+  `new AgentVM({}, { coreAtoms: ['pure', 'httpFetch'] })`, or `coreAtoms: 'all'`.
+- **`vm.run` takes a compiled program, never source.**
+- **No regular expressions.** Search text with string methods, or with `tosijs-vm/pattern`. A stored
+  program that holds one is refused, saying so.
+- **The LM Studio atoms stay in tjs-lang** (`llmPredictBattery`, `llmVision` and the vector store's).
+  To write your own, `admitTools` and `admitResponseFormat` check what a program hands a model.
+- **An atom's own schemas are checked by the VM**, and a check of its input or result is paid for from the
+  run's fuel. A schema may use only the keywords the VM checks; `defineAtom` refuses another by name.
+- **Failures are not reported to TJS's flight recorder.** `run` returns them.

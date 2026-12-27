@@ -1,0 +1,83 @@
+# CLAUDE.md
+
+Guidance for agents (and people) working in this repo. Read `AGENTS.md` for the shared ecosystem
+practices; this file wins where they differ.
+
+## What this is
+
+**tosijs-vm** runs a program someone else wrote, with only what the host hands it. It was the AJS
+virtual machine in [tjs-lang](https://github.com/tonioloewald/tjs-lang), and moved here on 2026-12-27.
+tosijs-schema's computed types and the rest of the ecosystem's security model stand on it, so it has
+one goal, in the owner's words: *"I want AJS, and specifically the AST-executing virtual machine, to be
+rock solid."*
+
+The plan is board card [#5978](https://virta.tosijs.net/?5978): the VM first (this repo), then a small
+parser of our own that reads programs written in a subset of TypeScript, then the projects that use the
+old VM move here.
+
+## Rules that are decided
+
+1. **The VM is correct and safe; the compiler is friendly** (owner, 2026-10-03). The VM runs a program as
+   written and owes nobody a helpful message. Preventing bad code and explaining the fix is the
+   compiler's job. Don't add parameter checks or teaching errors to `src/vm`.
+2. **Time is the host's** (owner, 2026-12-27). The VM promises confinement, right answers, bounded memory
+   and that every run ends. Fuel limits steps, not time. A slow case is an ordinary bug, unless a small
+   default input can stall a run for minutes.
+3. **No dependencies.** tosijs-schema is meant to stand on this package. `ast-entry.test.ts` walks the
+   imports.
+4. **The VM holds no parser, and nothing in the package builds code from text** (no `eval`, no
+   `new Function`). `ast-entry.test.ts` and `eval-no-transpile-execution.test.ts`.
+5. **The stored format is a promise.** A program compiled by any version since `$ajs: 1` keeps its
+   meaning. `src/vm/ast-fixtures` freezes it; a change to what the compiler writes appears there as a
+   diff someone reviews.
+6. **Correct beats fast, and breaking towards correct is fine.** Say BREAKING.
+7. **"It was like that before" is no reason to leave a defect.**
+
+## Working on the VM
+
+`src/vm/runtime.ts` is the security-critical file. Before touching a budget, an atom or a method, read
+[docs/vm-budgets.md](docs/vm-budgets.md). The rules it explains:
+
+- Nothing allocates before it is charged; every byte that outlives its step is charged where it becomes
+  reachable; everything that holds a program's values across nested steps is a root.
+- A value crossing to or from the host is a copy the VM builds from what it read. A getter is never run.
+- Where a program's text goes to code we don't own (the engine's `normalize`, the URL parser), it is
+  bounded by LENGTH and charged the worst measured for that length. Don't replace a limit with a price.
+- A new method, atom, native call, collection or guest-keyed write is on a list some test parses. The
+  test fails until you add it there with the reason it is safe. Don't widen a bound or add an entry to
+  make a test pass without asking what it found.
+
+Each test file's header says what it guards and what it cannot see. Read it before editing the test: if
+one goes red, the change broke a promise, and updating the expectation is almost always the wrong move.
+
+- **A bug gets a failing test first.** Build it from `transpile()` output wherever the compiler can
+  express the program; hand-build only what it can't, and say so in the row.
+- **Both engines.** V8 and JavaScriptCore differ in what is slow and what hashes. A row that measures
+  runs on Bun and in a real `node` against `dist/`, so build first.
+- **A pace is judged with `withinPace`** (`src/vm/pace-verdict.probe.ts`), never by comparing a clock with
+  a ceiling yourself. GitHub's runner is too uneven to judge it; there the rows run and are not judged.
+- **Unfixed weaknesses are not described in public** until a fix is released: not in commits, cards or
+  tests. This repo is public.
+
+## Layout
+
+- `src/vm/`: the VM. `public.ts` is the whole public surface, a written list.
+- `src/ajs/`: the compiler, from source to a program. Its parser (`parser-agent.ts`, `parser-params.ts`,
+  acorn) is tjs-lang's and is being replaced; it isn't exported yet. `corpus/` holds the 189 programs
+  tjs-lang's documentation showed, which the new one is held to.
+- `src/pattern/`: `tosijs-vm/pattern`, text search atoms written on the public surface, as a host's are.
+- `src/builder.ts`: the fluent builder (`vm.Agent`), which writes version 1 programs.
+
+## Commands
+
+```sh
+bun run build               # dist/ast.js, dist/pattern.js, types; dist/test/ for the Node rows. FIRST
+bun test                    # the suite, about 3.5 minutes. Run nothing heavy beside it: some rows are timed
+bun run typecheck
+bun run format              # prettier; format:check only looks
+bun run build:emoji-ranges  # regenerate src/vm/emoji-ranges.ts from the engine's Unicode data
+```
+
+A pre-commit hook runs the typecheck and Prettier. Never bypass it with `--no-verify`.
+
+Work is tracked on the **Virta board**.

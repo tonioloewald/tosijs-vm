@@ -1,0 +1,4 @@
+dist
+src/vm/ast-fixtures
+src/ajs/corpus
+.github/workflows/publish.yml

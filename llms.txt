@@ -1,0 +1,12 @@
+# tosijs-vm
+
+> Runs a program you didn't write: metered, confined to what the host hands it, inputs and result checked. No dependencies.
+
+- [README](README.md): what it promises, the entries, an example
+- [docs/vm-budgets.md](docs/vm-budgets.md): every limit, its default, what happens when it is reached, and how the VM is held to it
+- [CHANGELOG](CHANGELOG.md): what differs from the VM in tjs-lang 0.14
+
+## Entries
+
+- `tosijs-vm/ast`: the VM. `AgentVM`, `defineAtom`, `createProcedureStore` (src/vm/public.ts is the list)
+- `tosijs-vm/pattern`: text search atoms over tosijs-pattern (`patternAtoms`, `patternBuilders`)

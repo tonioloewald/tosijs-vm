@@ -1,0 +1,74 @@
+# tosijs-vm
+
+Runs a program you didn't write. It can reach only what you hand it, it is metered, and what goes
+in and comes out is checked. It has no dependencies, and doesn't need the rest of tosijs.
+
+> **Not released yet.** The virtual machine works, and is tested as hard as we know how. The
+> compiler that will come with it, for programs written in a subset of TypeScript, is being built.
+> Until then, programs are compiled with [tjs-lang](https://www.npmjs.com/package/tjs-lang), where
+> this VM comes from.
+
+```js
+import { AgentVM } from 'tosijs-vm/ast'
+import { transpile } from 'tjs-lang/lang' // for now
+
+const { ast } = transpile(`
+  function total({ rate = 0.5, lines = [{ price: 1.5, qty: 1 }] }) {
+    const net = lines.reduce((sum, line) => sum + line.price * line.qty, 0)
+    return { net, tax: net * rate }
+  }
+`)
+
+const { result, error, fuelUsed } = await new AgentVM().run(
+  ast,
+  { rate: 0.255, lines: [{ price: 20, qty: 2 }] },
+  { fuel: 100 }
+)
+// result: { net: 40, tax: 10.2 }
+```
+
+A compiled program is JSON. Compile it where the source is, store it or send it, and run it
+somewhere that holds no parser.
+
+## What it promises
+
+- **Confinement.** A program has no `fetch`, no storage, no globals and no way to reach your
+  objects. You pass the capabilities it may use, and every value crossing that line is a copy.
+- **Right answers.** What it accepts, it runs as JavaScript would, and it refuses the rest by name.
+- **Bounded memory**, whatever the program does (`maxHeapBytes`, 64 MB by default).
+- **Every run ends.** Fuel limits the steps a program takes.
+
+**Fuel limits steps, not time.** Run other people's programs where you can end them: a worker, a
+process, or a function its platform stops at a time limit. [docs/vm-budgets.md](docs/vm-budgets.md)
+has every limit, its default and what it means.
+
+## Entries
+
+| Import | What it has |
+| --- | --- |
+| `tosijs-vm/ast` | The VM: `AgentVM`, `defineAtom`, and what a host or an atom author needs |
+| `tosijs-vm/pattern` | Text search for programs, over [tosijs-pattern](https://www.npmjs.com/package/tosijs-pattern) (install it too). There are no regular expressions |
+| `tosijs-vm` | `Eval`, `SafeFunction` and `transpile`. Not in this version |
+
+## Giving a program something to do
+
+```js
+import { AgentVM, defineAtom } from 'tosijs-vm/ast'
+
+const lookup = defineAtom(
+  'lookup',
+  { type: 'object', properties: { sku: { type: 'string' } }, required: ['sku'] },
+  { type: 'object', properties: { price: { type: 'number' } }, required: ['price'] },
+  async ({ sku }) => ({ price: await priceOf(sku) }),
+  { effects: 'io' }
+)
+
+const vm = new AgentVM({ lookup })
+```
+
+A new VM has the pure core and your atoms. Ours that reach outside, such as `httpFetch`, are there
+only if you name them: `new AgentVM({}, { coreAtoms: ['pure', 'httpFetch'] })`.
+
+## Licence
+
+Code: Apache-2.0. Documentation: CC0 ([LICENSE-CONTENT](LICENSE-CONTENT)).
