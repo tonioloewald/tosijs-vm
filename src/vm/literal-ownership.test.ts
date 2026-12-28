@@ -22,6 +22,10 @@ import { s } from 'tosijs-schema'
 import { transpile } from '../ajs/core'
 import { AgentVM, defineAtom } from './ast'
 import { createProcedureStore, type ProcedureStore } from './procedure-store'
+import { PACE_TAG, withinPace } from './pace-verdict.probe'
+
+/** What a unit of fuel may buy, in microseconds of the host. */
+const US_PER_FUEL = 100
 
 const run = (src: string, args: Record<string, unknown> = {}, opts = {}) =>
   new AgentVM({}, { coreAtoms: 'all' }).run(transpile(src).ast, args, {
@@ -117,13 +121,14 @@ describe('a host atom cannot change a guest Set: it receives a copy (0.14.5, M1)
 })
 
 describe('what a run costs is what fuel says (R1)', () => {
-  it('fresh wrappers over one large array cost what fuel says', async () => {
+  it(`fresh wrappers over one large array cost what fuel says${PACE_TAG}`, async () => {
     const big = Array.from({ length: 300_000 }, (_, i) => i)
-    // The quickest of three: a busy machine is not the price (1,531 ms once on GitHub's runner,
-    // under the dogfood lane's load). A run that freezes the array is slow every time.
-    let quickest = Infinity
+    // The best of three: a busy machine is not the price. A run that freezes the array is slow
+    // every time. It was held to 1.5 s, which GitHub's runner took once with nothing wrong.
+    let usPerFuel = Infinity
+    let readings = 0
     const errors: unknown[] = []
-    for (let reading = 0; reading < 3 && quickest >= 1500; reading++) {
+    do {
       const t = performance.now()
       const r = await run(
         `function f(input: { big: [0] }) {
@@ -138,13 +143,17 @@ describe('what a run costs is what fuel says (R1)', () => {
         { input: { big } },
         { argsMaxBytes: 8 * 1024 * 1024 }
       )
-      quickest = Math.min(quickest, performance.now() - t)
+      const us = (performance.now() - t) * 1000
+      usPerFuel = Math.min(usPerFuel, us / r.fuelUsed)
       if (r.error) errors.push(r.error.message)
-    }
+    } while (++readings < 3 && !withinPace(usPerFuel, US_PER_FUEL))
     // checked once, so that the number of checks doesn't depend on the clock
     expect(errors).toEqual([])
-    // Measured: well under 100ms. With each evaluation freezing the array: about 3s.
-    expect(quickest).toBeLessThan(1500)
+    // Measured: 11. With each evaluation freezing the array, and not charged for it: over 150.
+    expect({
+      usPerFuel,
+      ok: withinPace(usPerFuel, US_PER_FUEL),
+    }).toMatchObject({ ok: true })
   })
 
   it('what a host store returns is not frozen (re-review 2, F1)', async () => {
