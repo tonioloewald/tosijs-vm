@@ -5477,42 +5477,6 @@ export const FUEL_PER_ALLOCATED_BYTE = STRING_FUEL_PER_CHAR / 2
 export const WALK_SLOT_FUEL = 0.0015
 export const WALK_CONTAINER_FUEL = 0.003
 
-/** Fuel cost per element for array allocation operations */
-const ARRAY_FUEL_PER_ELEMENT = 0.001
-
-/**
- * O(1) size hint for a value — the operand "width" an atom's work scales with.
- *
- * Deliberately shallow: reading `.length` / `Object.keys().length` is cheap, and a
- * metering function whose own cost scales with the input is the bug it exists to
- * prevent. Deep structure is charged when the atom's *result* is measured
- * (`chargeForSize` below), so a deep operand still pays on the way out.
- */
-function sizeHint(v: any): number {
-  if (typeof v === 'string') return v.length
-  if (Array.isArray(v)) return v.length
-  if (v && typeof v === 'object') return Object.keys(v).length
-  return 0
-}
-
-/**
- * Charge fuel proportional to the size of an atom's operand or result, and fail
- * closed when the budget is gone.
- *
- * **This is the `==` bug class generalized.** A flat `cost:` charges the same fuel
- * for one element as for two million, so any atom whose work scales with operand
- * SIZE is a fuel-bypass: measured before this existed, `jsonStringify` of a
- * 2,000,000-element array cost 1.2 fuel and completed under a 10-fuel budget.
- * Fuel that doesn't track work isn't a budget, it's decoration.
- *
- * Cost model: strings by character, arrays/objects by element/key — the same
- * constants `methodCall` already uses for allocating expression methods, so the
- * expression and atom paths meter identically (they diverged, which is how this
- * survived: `JSON.stringify` in an *expression* charged, the `jsonStringify`
- * *atom* did not).
- *
- * @returns false if fuel is exhausted (caller must stop; ctx.error is set).
- */
 /**
  * Hard ceiling on the bytes a single run may hold live in guest scope.
  *
@@ -5529,9 +5493,7 @@ const MAX_HEAP_BYTES = 64 * 1024 * 1024 // 64MB
 /**
  * Fuel charged per node visited while measuring a value's retained size.
  *
- * Matched to ARRAY_FUEL_PER_ELEMENT: walking a structure to measure it is the same order
- * of work as walking it to copy it, and the two must be priced alike or the cheaper one
- * becomes the bypass.
+ * Walking a structure to measure it is the same order of work as walking it to copy it.
  */
 const HEAP_WALK_FUEL_PER_NODE = 0.001
 
@@ -5548,10 +5510,9 @@ const PRINT_UNITS_PER_LEVEL = 0.01
 /**
  * A guest schema's admission and its copy, beyond the walk of the arguments: fuel for each
  * schema copied on its own (a member of a union or a tuple is copied by itself, at about half a
- * microsecond on Node), and for each node of a schema `filter` compiles and strips against.
+ * microsecond on Node).
  */
 const SCHEMA_COPY_FUEL = 0.003
-const FILTER_SCHEMA_NODE_FUEL = 0.004
 function chargeSchemaCopy(ctx: RuntimeContext, fuel: number, op: string): void {
   if ((ctx.fuel.current -= fuel) <= 0) throw new AgentError('Out of Fuel', op)
 }
@@ -5560,7 +5521,7 @@ function chargeSchemaCopy(ctx: RuntimeContext, fuel: number, op: string): void {
  * Bounded, cycle-safe byte estimate for a guest value.
  *
  * Stops as soon as it exceeds `cap`: **the estimator must never become the cost it is
- * trying to measure** (the same discipline as `sizeHint`). That sentence was already
+ * trying to measure**. That sentence was already
  * written here, and the code did not honour it — see `trackHeapWrite`, which called this
  * on every bind with `cap` set to the ABSOLUTE 64MB ceiling, so the early exit could only
  * fire for values that were about to abort the run anyway.
@@ -6390,15 +6351,10 @@ function setStateVar(
   return true
 }
 
-function chargeForSize(ctx: RuntimeContext, value: any, op: string): boolean {
+/** Charge for reading every character of `text`; false, with `ctx.error` set, if the fuel is gone. */
+function chargeForText(ctx: RuntimeContext, text: string, op: string): boolean {
   if (!ctx.fuel) return true
-  const n = sizeHint(value)
-  if (n > 0) {
-    ctx.fuel.current -=
-      typeof value === 'string'
-        ? n * STRING_FUEL_PER_CHAR
-        : n * ARRAY_FUEL_PER_ELEMENT
-  }
+  ctx.fuel.current -= text.length * STRING_FUEL_PER_CHAR
   if (ctx.fuel.current <= 0) {
     ctx.error = new AgentError('Out of Fuel', op)
     return false
@@ -11014,7 +10970,7 @@ export const hash = defineAtom(
     const str = stringifyInput(ctx, resolveValue(value, ctx), 'hash')
     // The digest reads every byte, so charge for it. Flat-charged, `hash` cost 1.2 fuel for
     // 1KB and for 1MB alike.
-    if (!chargeForSize(ctx, str, 'hash')) return undefined
+    if (!chargeForText(ctx, str, 'hash')) return undefined
     return digestHex(str, algo)
   },
   { docs: 'Hash a value', cost: 1 }

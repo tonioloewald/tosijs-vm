@@ -52,7 +52,7 @@ const MIN_DEFAULT_RUN_TIMEOUT_MS = 60_000
 
 /**
  * Argument bytes one unit of fuel pays for — the rate binding the same data costs
- * (`ARRAY_FUEL_PER_ELEMENT`/`HEAP_WALK_FUEL_PER_NODE` = 0.001 fuel per ~8-byte node). The
+ * (`HEAP_WALK_FUEL_PER_NODE` = 0.001 fuel per ~8-byte node). The
  * run's fuel therefore bounds how much argument data it may be handed: admission is work,
  * and no work in a run is unbudgeted.
  */

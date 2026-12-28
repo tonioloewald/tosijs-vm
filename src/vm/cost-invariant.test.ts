@@ -19,7 +19,7 @@
  * next flat-charged O(n) atom before an attacker does.
  *
  * **Adding an atom whose work scales with input size? Add it here.** If it can't pass, it
- * needs `chargeForSize` (see runtime.ts), not an exemption.
+ * needs a charge (`allocate`, `stepFuel` or `chargeForText` in runtime.ts), not an exemption.
  */
 import { describe, it, expect } from 'bun:test'
 import { AgentVM } from './vm'
@@ -96,7 +96,7 @@ const CASES: Array<{
     }),
   },
   // The five that were still flat-charged at 0.13.0-beta.1. Each measured at 1.20 fuel
-  // for N=100 AND N=100,000 before `chargeForSize` was added — a 1000x size difference
+  // for N=100 AND N=100,000 before `chargeForText` was added — a 1000x size difference
   // for identical cost.
   {
     atom: 'hash',
@@ -258,14 +258,14 @@ describe('cost invariant: fuel tracks operand size', () => {
           2
         )}). ` +
         `Work scales with operand size but fuel does not — a fuel bypass. ` +
-        `Use chargeForSize() in the atom implementation.`
+        `Charge for it in the atom: allocate(), stepFuel() or chargeForText().`
       expect(mBig, detail).toBeGreaterThan(0)
       expect(mBig / Math.max(mSmall, 1e-9), detail).toBeGreaterThan(10)
     }, 60_000)
   }
 
   it('a tiny fuel budget cannot buy a huge operation (the original bypass)', async () => {
-    // Regression: this exact program completed on 10 fuel before chargeForSize.
+    // Regression: this exact program completed on 10 fuel before chargeForText.
     const res = await VM.run(
       {
         op: 'seq',
