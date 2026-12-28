@@ -5,10 +5,9 @@
 Runs a program you didn't write. It can reach only what you hand it, it is metered, and what goes
 in and comes out is checked. It has no dependencies, and doesn't need the rest of tosijs.
 
-> **Not released yet.** The virtual machine works, and is tested as hard as we know how. The
-> compiler that will come with it, for programs written in a subset of TypeScript, is being built.
-> Until then, programs are compiled with [tjs-lang](https://www.npmjs.com/package/tjs-lang), where
-> this VM comes from.
+> **Not released yet.** The virtual machine works, and is tested as hard as we know how. The first
+> version has the VM alone. Until [its compiler](#the-language) is ready to go with it, compile with
+> [tjs-lang](https://www.npmjs.com/package/tjs-lang), where both come from.
 
 ```js
 import { AgentVM } from 'tosijs-vm/ast'
@@ -51,6 +50,21 @@ has every limit, its default and what it means.
 | `tosijs-vm/ast` | The VM: `AgentVM`, `defineAtom`, and what a host or an atom author needs |
 | `tosijs-vm/pattern` | Text search for programs, over [tosijs-pattern](https://www.npmjs.com/package/tosijs-pattern) (install it too). There are no regular expressions |
 | `tosijs-vm` | `Eval`, `SafeFunction` and `transpile`. Not in this version |
+
+## The language
+
+Programs are written in **AJS**: functions, `if`, loops, `try`/`catch`, template strings, spread, and
+the usual methods of strings, arrays and objects, meaning what they do in JavaScript. It is smaller
+than JavaScript: no classes, regular expressions, `await` or destructuring, and `xs.map((x) => …)` is a
+statement of its own (`const ys = xs.map(…)`). The compiler refuses the rest and says what to write
+instead. A call to something you provided waits for its answer by itself.
+
+`transpile` turns that source into a program: JSON, which the VM runs. It is a step of its own, so the
+VM holds no parser and never sees source.
+
+The compiler is in this repository, in `src/ajs`, and isn't in the package yet. It came from tjs-lang,
+and its parser is being replaced by one that reads TypeScript's types. For now, the language is
+described in [tjs-lang's guide](https://github.com/tonioloewald/tjs-lang/blob/main/DOCS-AJS.md).
 
 ## Giving a program something to do
 
