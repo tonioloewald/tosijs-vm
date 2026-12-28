@@ -40,3 +40,5 @@ Programs you have stored keep running: both versions of the format are read as b
   refused**, as is one that isn't a plain name. `xs.map((x, i) => i)` read an outer `i` when there was one.
 - **`agentRun`, `runCode`, `memoize` and `cache` have no timeout of their own.** They had one second, so a
   sub-agent that waited longer failed. The run's `timeoutMs` still ends them, and `timeoutOverrides` applies.
+- **A compile error is short whatever the source.** It has at most 900 characters, and repeats at most 120
+  of any one word. A long name was repeated whole.

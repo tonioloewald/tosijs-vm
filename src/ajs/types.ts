@@ -230,6 +230,27 @@ export interface SourceMap {
 // ============================================================================
 
 /** Base class for transpiler errors with source location */
+/** A message repeats a word of the source no longer than this, and is no longer than that. */
+const WORD_CHARS = 120
+const MESSAGE_CHARS = 900
+
+/**
+ * A refusal's message, kept short whatever the source: a host may show it, log it or hand it to a
+ * model, and a program may hold a name as long as itself (#4952).
+ */
+function briefly(message: string): string {
+  if (message.length <= WORD_CHARS) return message
+  let out = ''
+  let word = 0
+  for (let i = 0; i < message.length && out.length < MESSAGE_CHARS; i++) {
+    const c = message[i]
+    word = c === ' ' || c === '\n' ? 0 : word + 1
+    if (word <= WORD_CHARS) out += c
+    else if (word === WORD_CHARS + 1) out += '…'
+  }
+  return out.length < MESSAGE_CHARS ? out : out + '…'
+}
+
 export class TranspileError extends Error {
   line: number
   column: number
@@ -250,6 +271,7 @@ export class TranspileError extends Error {
     filename?: string
   ) {
     const loc = `${filename || '<source>'}:${location.line}:${location.column}`
+    message = briefly(message)
     super(`${message} at ${loc}`)
     this.name = 'TranspileError'
     this.bareMessage = message
