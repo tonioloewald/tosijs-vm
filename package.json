@@ -38,6 +38,41 @@
     "capabilities",
     "metered"
   ],
+  "releaseDoctor": {
+    "instructionsBudget": 9643,
+    "securityEntries": [
+      "src/vm/ast.ts",
+      "src/pattern/index.ts"
+    ],
+    "securityGuards": [
+      "src/ajs/eval-no-transpile-execution.test.ts",
+      "src/vm/ast-entry.test.ts",
+      "src/vm/door-rules.test.ts",
+      "src/vm/host-doors.test.ts",
+      "src/vm/ast-data-doors.test.ts",
+      "src/vm/regex-doors.test.ts",
+      "src/vm/regex-doors-behaviour.test.ts",
+      "src/vm/membrane-doors.test.ts",
+      "src/vm/membrane-invariant.test.ts",
+      "src/vm/membrane-halt.test.ts",
+      "src/vm/membrane-budget.test.ts",
+      "src/vm/args-membrane.test.ts",
+      "src/vm/custom-atom-membrane.test.ts",
+      "src/vm/egress-doors.test.ts",
+      "src/vm/procedure-doors.test.ts",
+      "src/vm/guest-key-writes.test.ts",
+      "src/vm/guest-key-map.test.ts",
+      "src/vm/own-keys.test.ts",
+      "src/vm/guest-values.test.ts",
+      "src/vm/guest-fuzz.test.ts",
+      "src/vm/atom-effects.test.ts",
+      "src/vm/atom-effects-scan.test.ts",
+      "src/vm/heap-roots.test.ts",
+      "src/vm/equality-no-host-code.test.ts",
+      "src/vm/vm-budgets.test.ts",
+      "src/vm/prices.test.ts"
+    ]
+  },
   "scripts": {
     "test": "bun test",
     "typecheck": "tsc --noEmit",

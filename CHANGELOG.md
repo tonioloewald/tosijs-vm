@@ -2,7 +2,7 @@
 
 # Changelog
 
-## [Unreleased]
+## [0.1.0-rc.0]
 
 The virtual machine from tjs-lang, as a package of its own. It starts from tjs-lang's unreleased 0.15
 work with 0.14.10's schema checks merged in.
