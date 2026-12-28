@@ -404,7 +404,7 @@ async function paid(vm: Vm, row: Row, n: number): Promise<number> {
     agent.run(program, row.args?.(n) ?? {}, {
       fuel: 1e6,
       capabilities: capabilities as any,
-      allowedFetchDomains: ['example.com'],
+      context: { allowedFetchDomains: ['example.com'] },
       trace: row.trace,
       ...(maxHeapBytes ? { maxHeapBytes } : {}),
     } as any)

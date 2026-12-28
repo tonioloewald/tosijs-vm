@@ -41,8 +41,10 @@ import {
 import {
   admitRunOptions,
   budgetOption,
+  describe,
   type RunOptions,
   timerMs,
+  unknownOption,
 } from './admission'
 
 /**
@@ -210,7 +212,9 @@ function chooseCoreAtoms(choice: unknown): Record<string, Atom<any, any>> {
   if (choice === undefined || choice === 'pure') return pure
   if (!Array.isArray(choice))
     throw new Error(
-      `AgentVM: coreAtoms must be 'all', 'pure' or a list of core atom names, got ${typeof choice}`
+      `AgentVM: coreAtoms must be 'all', 'pure' or a list of core atom names, got ${describe(
+        choice
+      )}`
     )
   // `'pure'` in a list is the pure core, to which the names beside it are added. It is no
   // atom's name (held by a test), so a list without it still means exactly what it lists.
@@ -247,6 +251,8 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
   constructor(customAtoms: M = {} as M, options: AgentVMOptions = {}) {
     if (options === null || typeof options !== 'object')
       throw new Error('AgentVM: options must be an object')
+    const unknown = unknownOption(options, ['coreAtoms'])
+    if (unknown) throw new Error(`AgentVM: ${unknown}`)
     this.atoms = {
       ...chooseCoreAtoms(options.coreAtoms),
       ...customAtoms,

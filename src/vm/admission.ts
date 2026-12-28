@@ -163,6 +163,55 @@ function readOnce(bag: object, name: string): { value: unknown } | string {
   return { value: undefined }
 }
 
+/** Single-character edits between two short names. */
+function edits(a: string, b: string): number {
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i)
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i]
+    for (let j = 1; j <= b.length; j++)
+      next.push(
+        Math.min(
+          row[j] + 1,
+          next[j - 1] + 1,
+          row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)
+        )
+      )
+    row = next
+  }
+  return row[b.length]
+}
+
+/**
+ * Why a host's options object is unusable for a name it holds, or undefined. An option is often a
+ * ceiling, and a misspelt one was ignored: `{ maxEntires: 10 }` kept the default 1000 (#4948).
+ * Inherited names count, as `readOnce` reads those too.
+ */
+export function unknownOption(
+  bag: object,
+  known: readonly string[]
+): string | undefined {
+  const names: string[] = []
+  let depth = 0
+  for (
+    let o: object | null = bag;
+    o && o !== Object.prototype && ++depth <= 64;
+    o = Object.getPrototypeOf(o)
+  )
+    names.push(...Object.keys(o))
+  const key = names.find((n) => !known.includes(n))
+  if (key === undefined) return undefined
+  const name = key.slice(0, 64)
+  const [near] = known
+    .map((k) => ({ k, d: edits(name.toLowerCase(), k.toLowerCase()) }))
+    .sort((a, b) => a.d - b.d)
+  return (
+    `unknown option '${name}'` +
+    (near.d <= Math.max(2, near.k.length / 3)
+      ? `: did you mean '${near.k}'?`
+      : `. The options are ${known.join(', ')}`)
+  )
+}
+
 /** Admit a run's options, or say why they are unusable. See {@link AdmittedRunOptions}. */
 export function admitRunOptions(
   options: RunOptions | undefined
@@ -247,6 +296,9 @@ export function admitRunOptions(
     for (const [op, x] of entries) table[op] = x
     out[name] = Object.freeze(table)
   }
+  // after the reads, which refuse a prototype chain without an end
+  const unknown = unknownOption(bag, Object.keys(RUN_OPTION_KINDS))
+  if (unknown) return `Invalid run options: ${unknown}`
   return Object.freeze(out) as AdmittedRunOptions
 }
 
@@ -433,7 +485,7 @@ export function guestSourceCap(runMax: number | undefined): number {
     : DEFAULT_MAX_SOURCE_BYTES
 }
 
-function describe(v: unknown): string {
+export function describe(v: unknown): string {
   // JSON renders NaN and ±Infinity as `null`, which named the wrong value in every refusal.
   if (typeof v === 'number') return String(v)
   try {

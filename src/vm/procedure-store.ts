@@ -17,6 +17,8 @@
  * method may return a promise.
  */
 
+import { unknownOption } from './admission'
+
 /** Token prefix: how `agentRun` and `vm.run` tell a stored procedure from an AST or source. */
 export const PROCEDURE_TOKEN_PREFIX = 'proc_'
 
@@ -122,6 +124,15 @@ export interface ProcedureStoreOptions {
   clock?: { now: () => number }
 }
 
+/** Every option above; one missing here fails to compile. */
+const OPTION_NAMES = Object.keys({
+  maxEntries: true,
+  maxBytes: true,
+  maxAstBytes: true,
+  maxTtlMs: true,
+  clock: true,
+} satisfies Record<keyof ProcedureStoreOptions, true>)
+
 interface Entry {
   ast: unknown
   bytes: number
@@ -159,6 +170,10 @@ function newToken(): string {
 export function createProcedureStore(
   options: ProcedureStoreOptions = {}
 ): ProcedureStore {
+  if (options === null || typeof options !== 'object')
+    throw new Error('createProcedureStore: options must be an object')
+  const unknown = unknownOption(options, OPTION_NAMES)
+  if (unknown) throw new Error(`createProcedureStore: ${unknown}`)
   const maxEntries = limit(
     'maxEntries',
     options.maxEntries,

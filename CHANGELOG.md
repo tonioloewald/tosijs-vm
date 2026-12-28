@@ -26,6 +26,8 @@ Programs you have stored keep running: both versions of the format are read as b
 - **A run refused while its `inputSchema` is being read reports the fuel that took** in `fuelUsed`, which
   was 0. And `fuelUsed` is never more than the run was given.
 - **Failures are not reported to TJS's flight recorder.** `run` returns them.
+- **BREAKING: an option the VM doesn't know is refused**, by `vm.run`, `new AgentVM` and
+  `createProcedureStore`, naming the nearest it does know. A misspelt ceiling was ignored.
 - **BREAKING: a date's `isBefore`, `isAfter` and `diff` refuse text that is not a date**, as `Date()`
   does. They answered `false`, `false` and `NaN`.
 - **BREAKING: `Error()` inside an expression raises.** Around a `return` or in a callback the error was
