@@ -1,3 +1,5 @@
+<!--{"order": 20, "description": "Every limit the VM holds a program to, its default, what happens when it is reached, and how the VM itself is held to it."}-->
+
 # VM budgets: fuel, memory and boundary limits
 
 AJS runs untrusted code, often code a model wrote, inside your JavaScript process. Its budgets

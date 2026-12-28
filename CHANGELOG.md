@@ -1,3 +1,5 @@
+<!--{"order": 30, "headTitle": "tosijs-vm changelog: what differs from tjs-lang's VM", "description": "What changed in each version of tosijs-vm, starting with what differs from the virtual machine in tjs-lang 0.14."}-->
+
 # Changelog
 
 ## [Unreleased]

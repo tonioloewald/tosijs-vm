@@ -90,6 +90,8 @@ tjs-lang's, not a file someone deleted.
   acorn) is tjs-lang's and is being replaced; it isn't exported yet. `corpus/` holds the 189 programs
   tjs-lang's documentation showed, which the new one is held to.
 - `src/pattern/`: `tosijs-vm/pattern`, text search atoms written on the public surface, as a host's are.
+- `site/`: the doc site, https://vm.tosijs.net. `gh workflow run pages.yml` deploys it, and so does a
+  release tag. Its packages are dev dependencies only.
 - `src/builder.ts`: the fluent builder (`vm.Agent`), which writes version 1 programs.
 
 ## Commands
@@ -99,6 +101,7 @@ bun run build               # dist/ast.js, dist/pattern.js, types; dist/test/ fo
 bun test                    # the suite, about 3.5 minutes. Run nothing heavy beside it: some rows are timed
 bun run typecheck
 bun run format              # prettier; format:check only looks
+bun run site                # the doc site into .site/; --serve also serves it. docs/ is its SOURCE
 bun run build:emoji-ranges  # regenerate src/vm/emoji-ranges.ts from the engine's Unicode data
 ```
 

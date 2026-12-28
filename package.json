@@ -45,17 +45,24 @@
     "format:check": "prettier --check .",
     "build": "bun scripts/build.ts",
     "build:emoji-ranges": "bun scripts/build-emoji-ranges.ts",
-    "prepare": "git config core.hooksPath .githooks || true"
+    "prepare": "git config core.hooksPath .githooks || true",
+    "site": "bun site/build.ts"
   },
   "devDependencies": {
     "@types/bun": "^1.3.0",
     "acorn": "^8.15.0",
     "acorn-walk": "^8.3.4",
+    "chokidar": "^4.0.3",
     "esbuild": "^0.25.0",
+    "happy-dom": "^21.0.4",
+    "marked": "^18.4.0",
     "prettier": "^2.8.8",
+    "tjs-lang": "^0.14.11",
+    "tosijs": "^1.11.0",
+    "tosijs-pattern": "^0.1.1",
     "tosijs-schema": "^1.16.2",
-    "typescript": "^5.9.0",
-    "tosijs-pattern": "^0.1.1"
+    "tosijs-ui": "^1.21.1",
+    "typescript": "^5.9.0"
   },
   "peerDependencies": {
     "tosijs-pattern": "^0.1.1"
@@ -81,5 +88,6 @@
     "CHANGELOG.md",
     "llms.txt",
     "LICENSE-CONTENT"
-  ]
+  ],
+  "homepage": "https://vm.tosijs.net"
 }

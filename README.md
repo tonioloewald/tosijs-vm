@@ -1,3 +1,5 @@
+<!--{"pin": "top", "order": 0, "headTitle": "tosijs-vm: run a program you didn't write, safely", "description": "A small JavaScript virtual machine for programs you didn't write: metered, confined to what you hand it, with its inputs and result checked."}-->
+
 # tosijs-vm
 
 Runs a program you didn't write. It can reach only what you hand it, it is metered, and what goes
@@ -39,7 +41,7 @@ somewhere that holds no parser.
 - **Every run ends.** Fuel limits the steps a program takes.
 
 **Fuel limits steps, not time.** Run other people's programs where you can end them: a worker, a
-process, or a function its platform stops at a time limit. [docs/vm-budgets.md](docs/vm-budgets.md)
+process, or a function its platform stops at a time limit. [docs/vm-budgets.md](https://vm.tosijs.net/vm-budgets/)
 has every limit, its default and what it means.
 
 ## Entries
@@ -71,4 +73,4 @@ only if you name them: `new AgentVM({}, { coreAtoms: ['pure', 'httpFetch'] })`.
 
 ## Licence
 
-Code: Apache-2.0. Documentation: CC0 ([LICENSE-CONTENT](LICENSE-CONTENT)).
+Code: Apache-2.0. Documentation: CC0 ([LICENSE-CONTENT](https://github.com/tonioloewald/tosijs-vm/blob/main/LICENSE-CONTENT)).
