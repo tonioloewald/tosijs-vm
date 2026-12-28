@@ -5464,8 +5464,9 @@ const unsupportedBuiltins: Record<string, string> = Object.assign(
     Function:
       'Function constructor is not available. Define functions normally.',
     eval: 'eval is not available. Code is compiled, not evaluated.',
-    setTimeout: 'setTimeout is not available. Use the delay atom.',
-    setInterval: 'setInterval is not available. Use while loops with delay.',
+    setTimeout:
+      'setTimeout is not available. A program cannot wait, unless its host gives it an atom that does.',
+    setInterval: 'setInterval is not available. Repeat with a while loop.',
     fetch: 'fetch is not available. Use the httpFetch atom.',
     require: 'require is not available. Atoms must be registered with the VM.',
     import: 'import is not available. Atoms must be registered with the VM.',
@@ -8324,11 +8325,11 @@ steps are skipped until caught.
 
 ```javascript
 try {
-  const data = fetch(url)
-  processData(data)
+  const data = httpFetch({ url })
+  return { data }
 } catch (err) {
   console.warn("Failed: " + err)
-  return { error: err }
+  return { data: null, reason: err }
 }
 ```
 
@@ -10143,13 +10144,12 @@ export function searchCount(k: unknown): number {
 Call language model. Requires `llm` capability with `predict` method.
 
 ```javascript
-const response = llmPredict("Summarize this: " + text)
+const response = llmPredict({ prompt: 'Summarize this: ' + text })
 
 // With options
-const structured = llmPredict(prompt, {
-  model: "gpt-4",
-  temperature: 0.7,
-  responseFormat: { type: "json_object" }
+const structured = llmPredict({
+  prompt,
+  options: { temperature: 0.7, responseFormat: { type: 'json_object' } }
 })
 ```
 */
@@ -10651,10 +10651,11 @@ export const xmlParse = defineAtom(
 In-memory caching within a single execution. Same key returns cached result.
 
 ```javascript
-// Expensive computation cached by key
-const result = memoize("expensive-" + id, () => {
-  return heavyComputation(data)
-})
+// Builder API (memoize takes steps, which AsyncJS source cannot express)
+vm.Agent.memoize(
+  (b) => b.httpFetch({ url: 'https://api.example.com/rates' }).as('rates'),
+  'rates'
+)
 ```
 */
 /**
@@ -10733,7 +10734,7 @@ Persistent caching across executions using store capability.
 
 ```javascript
 // Builder API (cache takes steps, which AsyncJS source cannot express): 1 hour
-Agent.take().cache(
+vm.Agent.cache(
   (b) => b.httpFetch({ url: 'https://api.weather.com/' + city }).as('weather'),
   'weather-' + city,
   3600000

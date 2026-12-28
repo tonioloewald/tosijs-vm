@@ -180,7 +180,7 @@ describe('Builtins', () => {
           return { x }
         }
       `)
-    }).toThrow('setTimeout is not available')
+    }).toThrow('setTimeout is not available. A program cannot wait')
   })
 
   test("'new' keyword is caught at transpile time with helpful error for Date", () => {

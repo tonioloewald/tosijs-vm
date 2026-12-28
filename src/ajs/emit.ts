@@ -806,7 +806,12 @@ function transformVariableDeclaration(
   for (const declarator of decl.declarations) {
     if (declarator.id.type !== 'Identifier') {
       throw new TranspileError(
-        destructureMessage(declarator.id, declarator.init, `${decl.kind} `),
+        destructureMessage(
+          declarator.id,
+          declarator.init,
+          `${decl.kind} `,
+          ctx
+        ),
         getLocation(declarator),
         ctx.source,
         ctx.filename
@@ -878,7 +883,7 @@ function transformVarAsAssignment(
   for (const declarator of decl.declarations) {
     if (declarator.id.type !== 'Identifier')
       throw new TranspileError(
-        destructureMessage(declarator.id, declarator.init, 'var '),
+        destructureMessage(declarator.id, declarator.init, 'var ', ctx),
         getLocation(declarator),
         ctx.source,
         ctx.filename
@@ -1362,6 +1367,17 @@ function memberWriteMessage(lead: string, left: any, value: string): string {
   )
 }
 
+/** A name for a suggestion's temporary: one that neither the pattern nor the scope uses (#4946). */
+function unusedName(base: string, pattern: any, ctx: TransformContext): string {
+  const parts: any[] = pattern.properties ?? pattern.elements ?? []
+  const bound = new Set(parts.map((p) => (p?.value ?? p)?.name))
+  let name = base
+  const taken = (n: string) =>
+    bound.has(n) || lookupVariable(n, ctx) || ctx.helpers?.has(n)
+  for (let n = 2; taken(name); n++) name = `${base}${n}`
+  return name
+}
+
 /**
  * The lines that replace a destructuring pattern: AJS has no destructuring, so each name reads
  * its member on its own line. `kw` is the declaration keyword (`const `, or '' for an
@@ -1370,7 +1386,8 @@ function memberWriteMessage(lead: string, left: any, value: string): string {
 function destructureFix(
   pattern: any,
   init: any,
-  kw: string
+  kw: string,
+  ctx: TransformContext
 ): string[] | undefined {
   // Read through a temporary unless the source is a plain name or member being DECLARED from:
   // in an assignment (`[a, b] = [b, a]`) the first line would change what the second reads.
@@ -1382,8 +1399,8 @@ function destructureFix(
   let from = rendered
   const lines: string[] = []
   if (!direct) {
-    lines.push(`const value = ${rendered}`)
-    from = 'value'
+    from = unusedName('value', pattern, ctx)
+    lines.push(`const ${from} = ${rendered}`)
   }
   if (pattern.type === 'ObjectPattern') {
     if (pattern.properties.length > FIX_MAX_LINES) return undefined
@@ -1410,8 +1427,13 @@ function destructureFix(
 }
 
 /** The message for a destructuring pattern, with its line-by-line rewrite when there is one. */
-function destructureMessage(pattern: any, init: any, kw: string): string {
-  const lines = destructureFix(pattern, init, kw)
+function destructureMessage(
+  pattern: any,
+  init: any,
+  kw: string,
+  ctx: TransformContext
+): string {
+  const lines = destructureFix(pattern, init, kw, ctx)
   return lines
     ? `AJS has no destructuring. Read each value on its own line:\n  ${lines.join(
         '\n  '
@@ -1443,7 +1465,7 @@ function transformAssignment(
         : `${renderForFix(left)} ${op.slice(0, -1)} ${renderForFix(expr.right)}`
     throw new TranspileError(
       isPattern
-        ? destructureMessage(left, expr.right, '')
+        ? destructureMessage(left, expr.right, '', ctx)
         : memberWriteMessage(
             'Only simple variable assignment is supported',
             left,
@@ -1615,15 +1637,17 @@ function transformForOfStatement(
     )
   const decl = (stmt.left as VariableDeclaration).declarations[0]
   if (decl.id.type !== 'Identifier') {
+    const item = unusedName('item', decl.id, ctx)
     const lines = destructureFix(
       decl.id,
-      { type: 'Identifier', name: 'item' },
-      'const '
+      { type: 'Identifier', name: item },
+      'const ',
+      ctx
     )
     throw new TranspileError(
       lines
         ? `Only simple variable names are supported in for...of: AJS has no destructuring. ` +
-          `Take the item, then read each value:\n  for (const item of ${renderForFix(
+          `Take the item, then read each value:\n  for (const ${item} of ${renderForFix(
             stmt.right
           )}) {\n    ${lines.join('\n    ')}`
         : 'Only simple variable names are supported in for...of: AJS has no destructuring. ' +
@@ -1984,8 +2008,9 @@ const UNSUPPORTED_BUILTIN_MESSAGES: Record<string, string> = {
   Reflect: 'Reflect is not available.',
   Function: 'Function constructor is not available. Define functions normally.',
   eval: 'eval is not available. Code is compiled, not evaluated.',
-  setTimeout: 'setTimeout is not available. Use the delay atom.',
-  setInterval: 'setInterval is not available. Use while loops with delay.',
+  setTimeout:
+    'setTimeout is not available. A program cannot wait, unless its host gives it an atom that does.',
+  setInterval: 'setInterval is not available. Repeat with a while loop.',
   fetch: 'fetch is not available. Use the httpFetch atom.',
   require: 'require is not available. Atoms must be registered with the VM.',
   import: 'import is not available. Atoms must be registered with the VM.',

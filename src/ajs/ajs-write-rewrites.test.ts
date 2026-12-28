@@ -170,6 +170,29 @@ const ROWS: Row[] = [
     ret: '{ total }',
     says: /for \(const item of input\.rows\) \{\n {4}const a = item\.a/,
   },
+  // The suggestion's own temporary must be a name nothing else has (#4946): these did not compile.
+  {
+    name: 'the pattern binds `value`',
+    before: [],
+    refused: 'const [value, b] = [input.a, 5]',
+    ret: '{ value, b }',
+    says: /const value2 = \[input\.a, 5\]\n {2}const value = value2\[0\]/,
+  },
+  {
+    name: 'the scope has a `value`, and the pattern a `value2`',
+    before: ['const value = 9'],
+    refused: 'const [value2, b] = [input.a, 5]',
+    ret: '{ value, value2, b }',
+    says: /const value3 = \[input\.a, 5\]\n {2}const value2 = value3\[0\]/,
+  },
+  {
+    name: 'for...of over a pattern that binds `item`',
+    before: ['let total = 0'],
+    refused: 'for (const { a: item } of input.rows) {',
+    after: ['total = total + item', '}'],
+    ret: '{ total }',
+    says: /for \(const item2 of input\.rows\) \{\n {4}const item = item2\.a/,
+  },
 ]
 
 describe('a write AJS refuses names a rewrite that runs (#4918)', () => {
