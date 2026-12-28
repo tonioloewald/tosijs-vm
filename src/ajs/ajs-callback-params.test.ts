@@ -1,0 +1,75 @@
+/**
+ * A callback of `map`, `filter`, `find` or `reduce` gets the item (and `reduce`'s total), and
+ * nothing else (#3993). A second parameter was ignored: `xs.map((x, i) => i)` read an outer `i` when
+ * there was one, and gave `[9, 9]` for `[0, 1]`. A destructured one did the same with its names.
+ *
+ * What it cannot see: a parameter the callback never uses is refused too, though it would do no harm.
+ */
+import { describe, it, expect } from 'bun:test'
+import { transpile } from './core'
+import { AgentVM } from '../vm/vm'
+
+const compile = (body: string) =>
+  transpile(`function f({ xs = [1] }) {
+    const i = 9
+    const a = 8
+    ${body}
+  }`)
+
+describe('a callback parameter AJS does not pass', () => {
+  for (const call of [
+    'xs.map((x, i) => i)',
+    'xs.map((x, i) => { return i })',
+    'xs.map(function (x, i) { return i })',
+    'xs.filter((x, i) => i > 0)',
+    'xs.find((x, i) => i > 0)',
+    'xs.map((x, ...i) => i)',
+    'xs.reduce((sum, x, i) => sum + i, 0)',
+  ])
+    it(`${call} is refused, naming the parameter and the way to count`, () => {
+      expect(() => compile(`const r = ${call}\n return { r }`)).toThrow(
+        /'i'.*[^]*for \(const x of xs\)/
+      )
+    })
+
+  for (const call of [
+    'xs.map(({ a }) => a)',
+    'xs.map(([a]) => a)',
+    'xs.map((a = 1) => a)',
+    'xs.map((...a) => a)',
+    'xs.reduce((sum, { a }) => sum + a, 0)',
+  ])
+    it(`${call} is refused`, () => {
+      expect(() => compile(`const r = ${call}\n return { r }`)).toThrow(
+        /plain name/
+      )
+    })
+
+  it('the ones it does pass work, and so does the count it suggests', async () => {
+    const { ast } = compile(`
+      const m = xs.map((x) => x + 1)
+      const s = xs.reduce((sum, x) => sum + x, 0)
+      const none = xs.map(() => 0)
+      let at = 0
+      let r = []
+      for (const x of xs) {
+        r = [...r, at]
+        at = at + 1
+      }
+      return { m, s, none, r }`)
+    const { result } = await new AgentVM().run(ast, { xs: [5, 6] })
+    expect(result).toEqual({ m: [6, 7], s: 11, none: [0, 0], r: [0, 1] })
+  })
+
+  it('the message is bounded, whatever the source', () => {
+    const long = 'k'.repeat(3000)
+    for (const p of [`x, ${long}`, `{ ${long} }`])
+      try {
+        compile(`const r = xs.map((${p}) => 1)\n return { r }`)
+        throw new Error('compiled')
+      } catch (e: any) {
+        expect(e.message).toMatch(/'map'/)
+        expect(e.message.length).toBeLessThan(600)
+      }
+  })
+})

@@ -10394,7 +10394,11 @@ export const agentRun = defineAtom(
 
     return result
   },
-  { docs: 'Run Sub-Agent (accepts procedure token, AST, or agent ID)', cost: 1 }
+  {
+    docs: 'Run Sub-Agent (accepts procedure token, AST, or agent ID)',
+    timeoutMs: 0,
+    cost: 1,
+  }
 )
 
 /**
@@ -10609,7 +10613,7 @@ export const runCode = defineAtom(
       releaseScope(childCtx)
     }
   },
-  { docs: 'Run dynamically generated AsyncJS code', cost: 1 }
+  { docs: 'Run dynamically generated AsyncJS code', timeoutMs: 0, cost: 1 }
 )
 
 // 11. Parsing (Cost 1)
@@ -10737,7 +10741,7 @@ export const memoize = defineAtom(
     ctx.memo.set(k, result)
     return result
   },
-  { docs: 'Memoize steps result in memory', cost: 1 }
+  { docs: 'Memoize steps result in memory', timeoutMs: 0, cost: 1 }
 )
 
 /*#
@@ -10845,7 +10849,7 @@ export const cache = defineAtom(
 
     return result
   },
-  { docs: 'Cache steps result in store with TTL', cost: 5 }
+  { docs: 'Cache steps result in store with TTL', timeoutMs: 0, cost: 5 }
 )
 
 /**

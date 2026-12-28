@@ -36,3 +36,7 @@ Programs you have stored keep running: both versions of the format are read as b
   JavaScript does. A program already compiled is unchanged until you compile it again.
 - **BREAKING (compiler): `delete` and `void` are refused**, with what to write. `delete o.a` as a statement
   did nothing; elsewhere it failed when the program ran.
+- **BREAKING (compiler): a callback parameter that `map`, `filter`, `find` or `reduce` doesn't pass is
+  refused**, as is one that isn't a plain name. `xs.map((x, i) => i)` read an outer `i` when there was one.
+- **`agentRun`, `runCode`, `memoize` and `cache` have no timeout of their own.** They had one second, so a
+  sub-agent that waited longer failed. The run's `timeoutMs` still ends them, and `timeoutOverrides` applies.

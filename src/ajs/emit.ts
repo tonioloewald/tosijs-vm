@@ -2351,6 +2351,7 @@ function transformMethodCall(
   // generic method call, which failed at run time with "Method 'map' is not available"
   // (#4107). AJS compiles the callback's body into the step, so it must be written in place.
   refuseCallbackByName(method, args, ctx)
+  refuseCallbackParams(method, args, ctx)
   switch (method) {
     case 'map':
       // arr.map(x => ...) -> map atom
@@ -2624,6 +2625,56 @@ function methodNotAvailable(
     ctx.source,
     ctx.filename
   )
+}
+
+/**
+ * The callbacks that are compiled into a step, and how many parameters each is passed. Any other
+ * parameter was ignored, so its name read whatever was outside: with an outer `i`,
+ * `xs.map((x, i) => i)` was wrong and said nothing (#3993).
+ */
+const CALLBACK_PARAMS: Record<string, number> = {
+  map: 1,
+  filter: 1,
+  find: 1,
+  reduce: 2,
+}
+function refuseCallbackParams(
+  method: string,
+  args: readonly any[],
+  ctx: TransformContext
+): void {
+  const passed = Object.hasOwn(CALLBACK_PARAMS, method)
+    ? CALLBACK_PARAMS[method]
+    : Infinity
+  const params: any[] = args[0]?.params ?? []
+  const refuse = (param: any, message: string): never => {
+    throw new TranspileError(
+      message,
+      getLocation(param),
+      ctx.source,
+      ctx.filename
+    )
+  }
+  if (passed === Infinity) return
+  if (params.length > passed) {
+    const extra = params[passed]
+    const name = renderForFix(
+      extra.type === 'RestElement' ? extra.argument : extra
+    )
+    refuse(
+      extra,
+      `'${method}' passes its callback only ${
+        passed === 1 ? 'the item' : 'the total and the item'
+      }, so '${name}' has no value. Count in a loop:\n` +
+        `  let at = 0\n  for (const x of xs) {\n    …\n    at = at + 1\n  }`
+    )
+  }
+  for (const param of params)
+    if (param.type !== 'Identifier')
+      refuse(
+        param,
+        `A parameter of a '${method}' callback must be a plain name. Name the item, and read what you need from it: (item) => item.name`
+      )
 }
 
 /** A callback method's callback must be written in place, not passed by name (#4107). */
