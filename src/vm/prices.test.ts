@@ -320,6 +320,7 @@ const NOT_PRICES: Record<string, string> = {
   'json-text.ts › QUOTE': 'a character',
   'procedure-store.ts › DEFAULT_PROCEDURE_TTL': 'a limit',
   'procedure-store.ts › DEFAULT_MAX_AST_SIZE': 'a limit',
+  'procedure-store.ts › DEFAULT_MAX_PROCEDURES': 'a limit',
   'procedure-store.ts › DEFAULT_MAX_STORE_BYTES': 'a limit',
   'procedure-store.ts › MAX_PROCEDURE_TOKEN': 'a limit',
   'runtime.ts › CLOCK_SLICE_MS': 'how often the clock is read',

@@ -30,6 +30,9 @@ export const DEFAULT_PROCEDURE_TTL = 60 * 60 * 1000
  */
 export const DEFAULT_MAX_AST_SIZE = 1024 * 1024
 
+/** Default most procedures a store holds at once. */
+export const DEFAULT_MAX_PROCEDURES = 1000
+
 /** Default most bytes a store holds at once, as estimated memory: 64 MB, one default heap ceiling. */
 export const DEFAULT_MAX_STORE_BYTES = 64 * 1024 * 1024
 
@@ -156,7 +159,11 @@ function newToken(): string {
 export function createProcedureStore(
   options: ProcedureStoreOptions = {}
 ): ProcedureStore {
-  const maxEntries = limit('maxEntries', options.maxEntries, 1000)
+  const maxEntries = limit(
+    'maxEntries',
+    options.maxEntries,
+    DEFAULT_MAX_PROCEDURES
+  )
   const maxBytes = limit('maxBytes', options.maxBytes, DEFAULT_MAX_STORE_BYTES)
   const maxAstBytes = limit(
     'maxAstBytes',

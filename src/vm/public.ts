@@ -51,6 +51,7 @@ export {
   MAX_PROCEDURE_TOKEN,
   DEFAULT_PROCEDURE_TTL,
   DEFAULT_MAX_AST_SIZE,
+  DEFAULT_MAX_PROCEDURES,
   DEFAULT_MAX_STORE_BYTES,
 } from './procedure-store'
 export type {

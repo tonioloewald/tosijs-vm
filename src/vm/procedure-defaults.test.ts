@@ -13,15 +13,43 @@ import { patternBuilders } from '../pattern/index'
 import { procedureBytes } from './runtime'
 import {
   DEFAULT_MAX_AST_SIZE,
+  DEFAULT_MAX_PROCEDURES,
   DEFAULT_MAX_STORE_BYTES,
   DEFAULT_PROCEDURE_TTL,
+  createProcedureStore,
 } from './procedure-store'
 
 describe('procedure store defaults', () => {
-  it('are 1 MB a procedure, 64 MB a store, an hour', () => {
+  it('are 1000 procedures, 1 MB a procedure, 64 MB a store, an hour', () => {
+    expect(DEFAULT_MAX_PROCEDURES).toBe(1000)
     expect(DEFAULT_MAX_AST_SIZE).toBe(1024 * 1024)
     expect(DEFAULT_MAX_STORE_BYTES).toBe(64 * 1024 * 1024)
     expect(DEFAULT_PROCEDURE_TTL).toBe(60 * 60 * 1000)
+  })
+
+  // the constants above are what the docs name; these are what a store made with no options does
+  it('hold in a store made with no options', () => {
+    let now = 0
+    const make = () => createProcedureStore({ clock: { now: () => now } })
+    const MB = 1024 * 1024
+
+    expect(() => make().put({}, { bytes: MB + 1 })).toThrow('limit of 1048576')
+
+    const full = make()
+    for (let i = 0; i < 64; i++) full.put({}, { bytes: MB })
+    expect(() => full.put({}, { bytes: 1 })).toThrow('67108864 bytes held')
+
+    const many = make()
+    for (let i = 0; i < 1000; i++) many.put({}, { bytes: 1 })
+    expect(() => many.put({}, { bytes: 1 })).toThrow('1000 procedures')
+
+    const store = make()
+    // asked for longer, it is still an hour
+    const token = store.put({}, { bytes: 1, ttlMs: 1e12 }) as string
+    now = 60 * 60 * 1000
+    expect(store.get(token)).toEqual({})
+    now++
+    expect(store.get(token)).toBeUndefined()
   })
 
   it('a transpiled program estimates at 5 to 11 times its JSON', () => {
