@@ -39,6 +39,9 @@
     "metered"
   ],
   "releaseDoctor": {
+    "attestedLanes": [
+      "test:full"
+    ],
     "instructionsBudget": 9643,
     "securityEntries": [
       "src/vm/ast.ts",
@@ -75,6 +78,8 @@
   },
   "scripts": {
     "test": "bun test",
+    "test:full": "bun run build && bun test",
+    "release:ready": "test -f ../tosijs-coding-practices/tools/attest.ts || { echo 'release:ready needs a checkout of https://github.com/tonioloewald/tosijs-coding-practices beside this one' >&2; exit 1; }; bun ../tosijs-coding-practices/tools/attest.ts",
     "typecheck": "tsc --noEmit",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

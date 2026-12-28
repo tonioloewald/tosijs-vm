@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
-It serves other agents, and people, just as well. Read `AGENTS.md` for the shared ecosystem
+Read `AGENTS.md` for the shared ecosystem
 practices; this file wins where they differ.
 
 ## What this is
@@ -100,14 +100,15 @@ tjs-lang's, not a file someone deleted.
 
 ```sh
 bun run build               # dist/ast.js, dist/pattern.js, types; dist/test/ for the Node rows. FIRST
-bun test                    # the suite, about 3.5 minutes. Run nothing heavy beside it: some rows are timed
+bun test                    # the suite, 3.5 minutes. Run nothing heavy beside it: some rows are timed
 bun run typecheck
-bun run format              # prettier; format:check only looks
+bun run format              # prettier; format:check looks
 bun run site                # the doc site into .site/; --serve also serves it. docs/ is its SOURCE
 bun run build:emoji-ranges  # regenerate src/vm/emoji-ranges.ts from the engine's Unicode data
+bun run release:ready       # records a run of the suite; commit it alone, tag that
 ```
 
-One file, or the tests whose names match:
+One file, or one test:
 
 ```sh
 bun test src/vm/ast-fixtures.test.ts
@@ -115,7 +116,7 @@ bun test src/vm/ast-fixtures.test.ts -t 'v1'
 ```
 
 - **Without `dist/`, Node rows skip or pass locally** and fail only in CI. With a stale one they test old
-  code. Rebuild after every change to `src`.
+  code. Rebuild after changing `src`.
 - `typecheck` doesn't cover `*.test.ts`.
 - `HOSTILE_PACE_ONLY=<regex>` narrows `hostile-pace.test.ts` to some rows. `FUZZ_SEED`/`FUZZ_N`
   (`guest-fuzz`) and `SCHEMA_SEED`/`SCHEMA_N` (`schema-check`) replay or widen the generated cases.
