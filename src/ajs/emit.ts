@@ -2049,7 +2049,11 @@ function transformCallExpression(
   // The VM will validate at runtime
 
   // Extract arguments
-  const args = extractCallArguments(expr, ctx)
+  const args = extractCallArguments(
+    expr,
+    ctx,
+    POSITIONAL_BUILTINS.has(funcName)
+  )
 
   // An ATOM takes named arguments, always: `storeSet({ key, value })` (Tonio, 2026-10-03).
   // Positional-ness exists only in the SOURCE: the AST encodes `foo(a, b)` as an input named
@@ -3419,10 +3423,13 @@ const EXPRESSION_CALLABLE_ATOMS: ReadonlySet<string> = new Set([
 
 function extractCallArguments(
   expr: CallExpression,
-  ctx: TransformContext
+  ctx: TransformContext,
+  positional = false
 ): Record<string, any> {
-  // If single object argument, spread it
+  // A single object literal names an atom's inputs. To a positional builtin it is the argument:
+  // `Error({ a: 1 })` was written as a step with an input `a`, and lost its refusal (#4098).
   if (
+    !positional &&
     expr.arguments.length === 1 &&
     expr.arguments[0].type === 'ObjectExpression'
   ) {

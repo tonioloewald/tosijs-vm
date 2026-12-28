@@ -26,3 +26,6 @@ Programs you have stored keep running: both versions of the format are read as b
 - **Failures are not reported to TJS's flight recorder.** `run` returns them.
 - **BREAKING: a date's `isBefore`, `isAfter` and `diff` refuse text that is not a date**, as `Date()`
   does. They answered `false`, `false` and `NaN`.
+- **BREAKING: `Error()` inside an expression raises.** Around a `return` or in a callback the error was
+  lost: a `try` didn't catch it, and the program carried on. Its message follows the statement's rule too:
+  a number or a boolean is its text, and an object or an array is refused by name.
