@@ -2348,6 +2348,12 @@ async function capabilityNeeds(): Promise<Set<string>> {
   return needs
 }
 
+/**
+ * Namespace methods the compiler writes as something else, so their rows are built by hand: a program
+ * compiled before that still calls them. `console.error(…)` compiles to `Error(…)` (#4968).
+ */
+const COMPILES_TO_ANOTHER = new Set(['ns:console.error'])
+
 function buildTable(needsCapability: Set<string>): Table {
   const programs: Program[] = []
   const programIndex = new Map<string, number>()
@@ -2466,7 +2472,26 @@ ${setup.map((line) => '  ' + line + '\n').join('')}  let c = 0
         receiver === undefined ? '' : POOL[receiver].id + ' | '
       }${args.map(argLabel).join(', ')}`,
       callable,
-      program: programFor(params, setup, `${target}(${written.join(', ')})`),
+      program: COMPILES_TO_ANOTHER.has(callable)
+        ? programFor(
+            params,
+            setup,
+            `evaluate({ value: 'HOSTILE_PACE_SLOT' })`,
+            {
+              op: 'evaluate',
+              value: {
+                $expr: 'methodCall',
+                object: { $expr: 'ident', name: head.split('.')[0] },
+                method: head.split('.')[1],
+                arguments: args.map((a, p) =>
+                  a.kind === 'word'
+                    ? { $expr: 'literal', value: a.value }
+                    : { $expr: 'ident', name: written[p] }
+                ),
+              },
+            }
+          )
+        : programFor(params, setup, `${target}(${written.join(', ')})`),
       refs,
       caps: 'none',
       ...((receiver === undefined || POOL[receiver].tiny) &&

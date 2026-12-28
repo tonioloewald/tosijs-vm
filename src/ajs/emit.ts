@@ -971,7 +971,10 @@ function transformExpressionStatement(
         column: getLocation(stmt).column,
       })
     }
-    const { step, resultVar } = transformExpressionToStep(expr, ctx)
+    const { step, resultVar } = transformExpressionToStep(
+      consoleAtomCall(expr as CallExpression, ctx) ?? expr,
+      ctx
+    )
     if (step) {
       return step
     }
@@ -1032,6 +1035,128 @@ function transformExpressionStatement(
     )
   if (isInert(expr)) return null
   return { op: 'evaluate', value: expressionToExprNode(expr, ctx) }
+}
+
+const CONSOLE_ATOMS: Record<string, string> = {
+  log: 'consoleLog',
+  info: 'consoleLog',
+  warn: 'consoleWarn',
+}
+
+/** `console.<method>` as written, when `console` is ours; or undefined. */
+function consoleMethod(call: any, ctx: TransformContext): string | undefined {
+  const callee = call.callee
+  return callee?.type === 'MemberExpression' &&
+    !callee.computed &&
+    callee.object.type === 'Identifier' &&
+    callee.object.name === 'console' &&
+    !lookupVariable('console', ctx)
+    ? callee.property.name
+    : undefined
+}
+
+/**
+ * `console.error(…)` is `Error(…)`: it stops the program (owner, 2026-12-28). A program that has said
+ * it failed does not go on to a result. It is `Error`'s own step because every VM has that one, so it
+ * stops wherever it runs. What `Error` would refuse or drop (several arguments, a list, an object) is
+ * its JSON.
+ */
+function consoleErrorCall(
+  call: CallExpression,
+  ctx: TransformContext
+): CallExpression {
+  const args = call.arguments as any[]
+  if (consoleMethod(call, ctx) !== 'error') return call
+  const at: any = call
+  const name = (n: string) => ({ ...at, type: 'Identifier', name: n })
+  const asJson = (value: any) => ({
+    ...at,
+    type: 'CallExpression',
+    callee: {
+      ...at,
+      type: 'MemberExpression',
+      computed: false,
+      object: name('JSON'),
+      property: name('stringify'),
+    },
+    arguments: [value],
+  })
+  const structured =
+    args.length > 1 ||
+    args[0]?.type === 'ArrayExpression' ||
+    args[0]?.type === 'ObjectExpression' ||
+    args[0]?.type === 'SpreadElement'
+  return {
+    ...at,
+    callee: name('Error'),
+    arguments: !structured
+      ? args
+      : [
+          asJson(
+            args.length === 1 && args[0].type !== 'SpreadElement'
+              ? args[0]
+              : { ...at, type: 'ArrayExpression', elements: args }
+          ),
+        ],
+  }
+}
+
+/**
+ * `console.warn(x)` as a call to the atom that reports it (#4968), when the VM is known to have that
+ * atom. Otherwise it stays a method call, which does nothing: a program that logs must run anywhere,
+ * and a host that grants no console atom has not asked to hear. Several arguments are one list.
+ */
+function consoleAtomCall(
+  call: any,
+  ctx: TransformContext
+): Expression | undefined {
+  const { callee } = call
+  const method = consoleMethod(call, ctx)
+  if (
+    !method ||
+    call.arguments.length === 0 ||
+    call.arguments.some((a: any) => a.type === 'SpreadElement')
+  )
+    return undefined
+  const atom = Object.hasOwn(CONSOLE_ATOMS, method)
+    ? CONSOLE_ATOMS[method]
+    : undefined
+  const atoms = (ctx.options as any)?.atoms
+  if (!atom || !atoms || !Object.hasOwn(atoms, atom) || ctx.helpers?.has(atom))
+    return undefined
+  // a host's own atom of that name may take something else
+  const contract = atomInputs(atom, ctx)?.contract
+  if (
+    !contract?.keys?.includes('message') ||
+    contract.required.some((k) => k !== 'message')
+  )
+    return undefined
+  const value =
+    call.arguments.length === 1
+      ? call.arguments[0]
+      : { ...call, type: 'ArrayExpression', elements: call.arguments }
+  return {
+    ...call,
+    callee: { ...callee, type: 'Identifier', name: atom },
+    arguments: [
+      {
+        ...call,
+        type: 'ObjectExpression',
+        properties: [
+          {
+            ...call,
+            type: 'Property',
+            kind: 'init',
+            method: false,
+            shorthand: false,
+            computed: false,
+            key: { ...callee, type: 'Identifier', name: 'message' },
+            value,
+          },
+        ],
+      },
+    ],
+  }
 }
 
 /** An expression that does nothing and cannot fail: a literal, a directive, a function unused. */
@@ -1970,6 +2095,9 @@ function transformExpressionToStep(
     )
   }
 
+  if (expr.type === 'CallExpression')
+    expr = consoleErrorCall(expr as CallExpression, ctx)
+
   // Check for unsupported builtins first and give helpful error
   if (expr.type === 'CallExpression') {
     const unsupportedError = getUnsupportedBuiltinError(expr as CallExpression)
@@ -2112,11 +2240,6 @@ function transformCallExpression(
       isConst,
       getLocation(expr)
     )
-  }
-
-  // Handle console.log specially
-  if (funcName === 'console' && expr.callee.type === 'MemberExpression') {
-    // This would be caught above, but just in case
   }
 
   // Helper call? Emit callLocal referencing the helper by name. The body is
@@ -3004,7 +3127,7 @@ function expressionToExprNode(
     }
 
     case 'CallExpression': {
-      const call = expr as CallExpression
+      const call = consoleErrorCall(expr as CallExpression, ctx)
 
       // Handle method calls (e.g., Math.floor(x), str.toUpperCase(), arr.push(x))
       if (call.callee.type === 'MemberExpression') {

@@ -3122,9 +3122,7 @@ export const builtins: Record<string, any> = Object.assign(
       'console',
       {
         log: (..._args: any[]) => {
-          // In expression context, we can't access trace easily
-          // This is a no-op in expressions, but works in atom context
-          // The transpiler should lift console.log to a trace atom call
+          // Does nothing: the compiler writes a console atom instead where the VM has one
           return undefined
         },
         warn: (..._args: any[]) => undefined,
@@ -4030,7 +4028,7 @@ const SIGS: Record<string, Record<string, Sig>> = {
       n,
       fixed(
         { args: [], rest: 'any', bound: NONE },
-        'a no-op in an expression (the transpiler lifts console calls to trace steps)'
+        'does nothing: the compiler writes a console atom instead where the VM has one'
       ),
     ])
   ),
@@ -11027,17 +11025,29 @@ export const hash = defineAtom(
 /*#
 ## console.log / console.warn / console.error
 
-Logging utilities that integrate with trace and error flow.
+`log` and `warn` report to the host, when the host asks for it, and never change what a program does.
+`error` stops the program.
 
 ```javascript
-console.log("Debug info: " + value)   // Adds to trace
-console.warn("Potential issue")        // Adds to trace + warnings summary
-console.error("Fatal: " + msg)         // Triggers monadic error flow
+console.log("Debug info: " + value)   // in the trace
+console.warn("Potential issue")       // in the trace and in result.warnings
+console.error("Failed: " + msg)       // stops the program: the same as Error("Failed: " + msg)
 ```
 
-- `log`: trace only (no side effects)
-- `warn`: trace + appears in `result.warnings`
-- `error`: stops execution, sets `result.error`
+`console.error` is stricter than JavaScript's, on purpose: a program that has said it failed doesn't go
+on to return a result. It stops in every VM, `try`/`catch` catches it, and otherwise its message is in
+`result.error`. Several arguments, a list or an object written there are given as JSON.
+
+The host asks by giving the VM the atoms, and the compiler the VM's atoms:
+
+```javascript
+const vm = new AgentVM({}, { coreAtoms: ['pure', 'consoleLog', 'consoleWarn'] })
+const { ast } = transpile(source, { atoms: vm.atoms })
+const { warnings, trace } = await vm.run(ast, args, { trace: true })
+```
+
+Without them `log` and `warn` do nothing. They also do nothing inside a larger expression: write each as
+a statement of its own. Several arguments are reported as one list.
 */
 export const consoleLog = defineAtom(
   'consoleLog',

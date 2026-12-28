@@ -42,3 +42,8 @@ Programs you have stored keep running: both versions of the format are read as b
   sub-agent that waited longer failed. The run's `timeoutMs` still ends them, and `timeoutOverrides` applies.
 - **A compile error is short whatever the source.** It has at most 900 characters, and repeats at most 120
   of any one word. A long name was repeated whole.
+- **BREAKING (compiler): `console.error` stops the program**, as `Error()` does and as the docs always
+  said. It did nothing. A program already compiled is unchanged until you compile it again.
+- **`console.log` and `console.warn` reach the host** when its VM has `consoleLog` and `consoleWarn` and it
+  compiles with `atoms: vm.atoms`: both add to the trace, and `warn` to `warnings`. They did nothing,
+  though the docs said they reported. A VM without those atoms ignores them, as before.
