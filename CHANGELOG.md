@@ -24,3 +24,5 @@ Programs you have stored keep running: both versions of the format are read as b
 - **A run refused while its `inputSchema` is being read reports the fuel that took** in `fuelUsed`, which
   was 0. And `fuelUsed` is never more than the run was given.
 - **Failures are not reported to TJS's flight recorder.** `run` returns them.
+- **BREAKING: a date's `isBefore`, `isAfter` and `diff` refuse text that is not a date**, as `Date()`
+  does. They answered `false`, `false` and `NaN`.

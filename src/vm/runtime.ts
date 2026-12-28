@@ -2889,7 +2889,26 @@ function timestampOf(v: unknown): number {
   // a JavaScript Date's range: ±8.64e15 ms. Outside it (or Infinity) is not a date.
   return Number.isFinite(t) && Math.abs(t) <= 8.64e15 ? t : NaN
 }
-const timeOf = timestampOf
+
+/**
+ * The time of a date value, or a refusal that names what was wrong. For every door that uses the
+ * time: `Date()`, `Date.parse`, `diff`, `isBefore` and `isAfter`. The three methods read
+ * `timestampOf` itself and compared with NaN: `isBefore` and `isAfter` were both false.
+ */
+function timeOf(v: unknown): number {
+  const t = timestampOf(v)
+  if (Number.isNaN(t))
+    throw new Error(
+      typeof v === 'string'
+        ? // the guest's text, bounded: a message built from it whole was an uncharged
+          // copy of whatever it was (megabytes) (lens 6, text from untrusted input)
+          `Invalid date: '${
+            v.length > 40 ? `${v.slice(0, 40)}…` : v
+          }' does not parse`
+        : 'Invalid date: pass a Date, a number of ms, an ISO string, or a stored date'
+    )
+  return t
+}
 
 /** A Date's methods, called with `this` = the date (a frozen object of fields). */
 export const DATE_METHODS: Record<
@@ -3240,18 +3259,7 @@ export const builtins: Record<string, any> = Object.assign(
           throw new Error(
             "Date() with no argument needs the 'clock' capability; pass a date to Date(x)"
           )
-        const date = new globalThis.Date(timestampOf(init))
-        if (isNaN(date.getTime()))
-          throw new Error(
-            typeof init === 'string'
-              ? // the guest's text, bounded: a message built from it whole was an uncharged
-                // copy of whatever it was (megabytes) (lens 6, text from untrusted input)
-                `Invalid date: '${
-                  init.length > 40 ? `${init.slice(0, 40)}…` : init
-                }' does not parse`
-              : 'Invalid date: pass a Date, a number of ms, an ISO string, or a stored date'
-          )
-        return makeGuestDate(date)
+        return makeGuestDate(new globalThis.Date(timeOf(init)))
       }
       DateFactory.now = () => {
         throw new Error("Date.now() needs the 'clock' capability")
@@ -4220,8 +4228,8 @@ function argOk(type: string, v: unknown): boolean {
     case 'setSource':
       return typeof v === 'string' || argOk('setLike', v)
     case 'dateLike':
-      // the same rule the factory applies (a string is admitted here and parsed there, so a bad
-      // one gets the factory's message)
+      // the same rule the factory applies (a string is admitted here and parsed by `timeOf`, so
+      // a bad one gets its message)
       return typeof v === 'string' || !Number.isNaN(timestampOf(v))
     case 'amounts':
       // per key, stopping at the first that is not a number (L9: not every descriptor at once)

@@ -664,6 +664,51 @@ describe('round 15: one definition per rule, and the empty case (nineteenth re-r
       ).toMatch(/a Date, a number or a string/)
   })
 
+  // They compared with NaN: `false` from isBefore AND isAfter, and a `diff` of NaN (board #2806)
+  for (const call of ["isBefore('junk')", "isAfter('junk')", "diff('junk')"])
+    it(`${call} refuses text that is not a date, as Date() does`, async () => {
+      const r = await attempt(
+        `function f() { const d = Date('2024-01-15T10:00:00Z')\n return { v: d.${call} } }`
+      )
+      expect('refused' in r ? r.refused : 'admitted').toMatch(
+        /Invalid date: 'junk' does not parse/
+      )
+    })
+
+  it('the refusal quotes long text in part, and a program can catch it', async () => {
+    const r = await attempt(`function f() {
+      const d = Date(0)
+      let caught = ''
+      try { const b = d.isBefore('9'.repeat(300)) } catch (e) { caught = e }
+      return { caught }
+    }`)
+    expect((r as any).result.caught).toBe(
+      `Invalid date: '${'9'.repeat(40)}…' does not parse`
+    )
+  })
+
+  it('isBefore, isAfter and diff read every form a date takes', async () => {
+    const r = await attempt(`function f() {
+      const d = Date('2024-01-15T10:00:00Z')
+      const next = d.add({ days: 1 })
+      const copy = JSON.parse(JSON.stringify(next))
+      return {
+        date: d.isBefore(next),
+        copy: d.isBefore(copy),
+        text: d.isBefore('2024-01-16T10:00:00Z'),
+        ms: d.isAfter(0),
+        days: next.diff('2024-01-15T10:00:00Z', 'days'),
+      }
+    }`)
+    expect((r as any).result).toEqual({
+      date: true,
+      copy: true,
+      text: true,
+      ms: true,
+      days: 1,
+    })
+  })
+
   it('a date that is not one is refused by name, before the factory', async () => {
     const r = await attempt('function f() { return { d: Date({ a: 1 }) } }')
     expect('refused' in r ? r.refused : 'admitted').toMatch(
