@@ -69,6 +69,7 @@ import { FORBIDDEN_KEYS_SET } from '../forbidden-keys'
 // GET, which runs a getter or Proxy trap. The VM's equality must run no host code.
 import { unwrapBoxedSlots as unwrapBoxedVM } from '../unwrap-boxed'
 import {
+  admitProcedureToken,
   isProcedureToken,
   MAX_PROCEDURE_TOKEN,
   type ProcedureStore,
@@ -696,9 +697,9 @@ export async function resolveProcedureToken(
 ): Promise<any> {
   // A token is a short id ('proc_' and a UUID from createProcedureStore). A guest's string of
   // any length used to reach the host's store as a key (an 8 MB key, 20 times, for 1634 fuel).
-  if (token.length > MAX_PROCEDURE_TOKEN)
+  if (!admitProcedureToken(token))
     throw new Error(
-      `Procedure not found: a token is at most ${MAX_PROCEDURE_TOKEN} characters, got ${token.length}`
+      `Procedure not found: a token is at most ${MAX_PROCEDURE_TOKEN} characters, and starts with 'proc_'`
     )
   const ast = await procedureStoreOf(capabilities, op).get(token, call)
   if (ast === undefined || ast === null)
@@ -11204,7 +11205,7 @@ export const storeProcedure = defineAtom(
       { bytes, ttlMs, maxBytes },
       { signal: ctx.signal }
     )
-    if (!isProcedureToken(token) || token.length > MAX_PROCEDURE_TOKEN)
+    if (!admitProcedureToken(token))
       throw new Error(
         `The procedure store returned ${
           typeof token === 'string'
@@ -11226,7 +11227,7 @@ export const releaseProcedure = defineAtom(
     const t = resolveValue(token, ctx)
     // Only a token a store could have issued reaches the store, as for get (0.14.4 re-review):
     // anything else was never stored, so there is nothing to release.
-    if (!isProcedureToken(t) || t.length > MAX_PROCEDURE_TOKEN) return false
+    if (!admitProcedureToken(t)) return false
     return (await store.delete(t, { signal: ctx.signal })) === true
   },
   { docs: 'Release a stored procedure by token', cost: 0.1 }

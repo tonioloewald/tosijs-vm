@@ -45,6 +45,14 @@ export function isProcedureToken(value: unknown): value is string {
   return typeof value === 'string' && value.startsWith(PROCEDURE_TOKEN_PREFIX)
 }
 
+/**
+ * May this value go to a store as a token, or be accepted from one? Every door that handles a token
+ * asks here (`procedure-doors.test.ts`), so that none checks half of it.
+ */
+export function admitProcedureToken(value: unknown): value is string {
+  return isProcedureToken(value) && value.length <= MAX_PROCEDURE_TOKEN
+}
+
 /** What `storeProcedure` asks of the store. The VM has measured `bytes` and charged for it. */
 export interface ProcedurePut {
   /**
