@@ -1,6 +1,7 @@
 # CLAUDE.md
 
-Guidance for agents (and people) working in this repo. Read `AGENTS.md` for the shared ecosystem
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+It serves other agents, and people, just as well. Read `AGENTS.md` for the shared ecosystem
 practices; this file wins where they differ.
 
 ## What this is
@@ -59,6 +60,29 @@ one goes red, the change broke a promise, and updating the expectation is almost
 - **Unfixed weaknesses are not described in public** until a fix is released: not in commits, cards or
   tests. This repo is public.
 
+## How a run works
+
+`transpile()` (`src/ajs/core.ts`) or the builder writes a program as JSON, and `AgentVM.run`
+(`src/vm/vm.ts`) runs it:
+
+1. `admitRunOptions` (`admission.ts`) checks the budgets, `checkAstVersion` the format, and the arguments
+   cross the **membrane** (`membraneValueFrom`), the copier every value to or from the host goes through.
+2. Steps run as **atoms**, each made by `defineAtom` in `runtime.ts`: control flow, IO, VM services.
+   Expressions inside a step go through `evaluateExpr` instead, and a method call there goes through the
+   typed method table, which holds its operand types, allocation bound and work.
+3. Both pay through `allocate()` and the run's fuel. A program's failure comes back as `error` in what `run`
+   returns; `run` throws only for a host's mistake, such as a bad option.
+
+Two formats are live. **Version 2**, from the compiler, writes data operations as method calls.
+**Version 1**, from the builder and old stored programs, has an atom for each (`split`, `push`), over the
+same gated primitives. A fix to one path usually needs checking on the other.
+
+The VM checks schemas with its own code (`schema-check.ts`, `schema-kit.ts`), because tosijs-schema can't
+be imported (rule 3). It is a dev dependency so that tests can hold the two to the same answers.
+
+Comments and docs that cite a path missing here (`docs/reviews/…`, `lang/…`, `docs/vm-package.md`) mean
+tjs-lang's, not a file someone deleted.
+
 ## Layout
 
 - `src/vm/`: the VM. `public.ts` is the whole public surface, a written list.
@@ -77,6 +101,22 @@ bun run typecheck
 bun run format              # prettier; format:check only looks
 bun run build:emoji-ranges  # regenerate src/vm/emoji-ranges.ts from the engine's Unicode data
 ```
+
+One file, or the tests whose names match:
+
+```sh
+bun test src/vm/ast-fixtures.test.ts
+bun test src/vm/ast-fixtures.test.ts -t 'v1'
+```
+
+- **Without `dist/`, Node rows skip or pass locally** and fail only in CI. With a stale one they test old
+  code. Rebuild after every change to `src`.
+- `typecheck` doesn't cover `*.test.ts`.
+- `HOSTILE_PACE_ONLY=<regex>` narrows `hostile-pace.test.ts` to some rows. `FUZZ_SEED`/`FUZZ_N`
+  (`guest-fuzz`) and `SCHEMA_SEED`/`SCHEMA_N` (`schema-check`) replay or widen the generated cases.
+- `UPDATE_AST_FIXTURES=1` and `UPDATE_CORE_ATOM_INPUTS=1`, each with its own test file, regenerate
+  `ast-fixtures/v2.json` and `core-atom-inputs.ts`. Read the diff. `v1.json` and
+  `v2-0.14.1.json` are frozen: never regenerate them.
 
 A pre-commit hook runs the typecheck and Prettier. Never bypass it with `--no-verify`.
 
