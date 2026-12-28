@@ -1,6 +1,7 @@
 /**
- * Every native Map and Set in the VM is listed with why its keys are not long
- * guest strings (0.14.5 re-reviews 7 and 8, M4).
+ * Every native Map and Set in the VM is listed with why its keys are none of the three that V8
+ * hashes badly: long guest strings (0.14.5 re-reviews 7 and 8, M4), guest strings that write a
+ * number, and numbers a guest chose (board #5971; `guest-key-map.ts` says why each is slow).
  *
  * V8 hashes a string longer than 16,383 characters by its length alone, so equal-length long keys
  * share one chain in a native Map or Set and every lookup compares their contents (measured on
@@ -9,6 +10,9 @@
  * class in `memoize`, the stores and `omit`. So this scan enumerates by CONSTRUCTION, every
  * `new Map`/`new Set` in every shipped file of src/vm (readdir), parsed. An entry
  * covers a COUNT of sites, and a stale entry fails.
+ *
+ * A `NameMap` or a `NameSet` is a Map or Set that is safe for the last two, and its keys are names,
+ * held to V8's hashing length by `admitName` or by being the program's own; so those are not listed.
  *
  * What it cannot see: a constructor reached through an alias (`const M = Map; new M()`), a
  * collection built by a library or a builtin (`Map.groupBy`, `Object.groupBy`), and code outside
@@ -38,51 +42,33 @@ const FILES = [
 
 const OBJECTS = 'keyed by objects (identity), never strings'
 const HOST = 'a fixed set of names the VM or the host wrote, not a guest'
-const NAMES =
-  'keyed by variable names, which come from the program (tracked separately)'
 
 /** `file › enclosing › Map|Set` → how many such sites, and why no long guest string keys one. */
 const ALLOWED: Record<string, { n: number; why: string }> = {
   'src/vm/runtime.ts › SLICING_STRING_METHODS › Set': { n: 1, why: HOST },
-  'src/vm/guest-key-map.ts › add › Set': {
+  'src/vm/guest-key-map.ts › set › Map': {
     n: 1,
-    why: 'GuestKeySet, created when first needed: members of at most V8 hashing length only (isLongKey routes the rest to the digest map)',
+    why: "NameMap's second collection: number text behind a letter, at most eleven characters",
+  },
+  'src/vm/guest-key-map.ts › add › Set': {
+    n: 3,
+    why: "NameSet's second collection, and GuestKeySet's for numbers and number text: each behind a letter, short. And GuestKeySet's plain one: members that are none of the three (numberKey and isLongKey route the rest)",
   },
   'src/vm/guest-key-map.ts › add › Map': {
     n: 1,
-    why: 'GuestKeySet, created when first needed: long members keyed by a 64-character SHA-256 of their UTF-16 code units',
+    why: 'GuestKeySet, created when first needed: long members keyed by a 64-character SHA-256 of their UTF-16 code units, in hex (so never ten digits)',
   },
   'src/vm/runtime.ts › RELATIONAL_OPS › Set': { n: 1, why: HOST },
-  'src/vm/vm.ts › memo › Map': {
-    n: 1,
-    why: 'memoize and cache keys: capped at V8 hashing length (blockKey, admitName)',
-  },
-  'src/vm/vm.ts › memoryStore › Map': {
-    n: 1,
-    why: 'store keys and collection names: capped at V8 hashing length by the VM store funnel (guestStoreOf, admitName)',
-  },
-  'src/vm/runtime.ts › memoize › Map': {
-    n: 1,
-    why: 'memoize and cache keys: capped at V8 hashing length (blockKey, admitName)',
-  },
-  'src/vm/runtime.ts › resolvedKeys › Set': {
-    n: 1,
-    why: '`omit` keys: capped at V8 hashing length (admitName); a long object key looked up in it meets no chain of its own length',
-  },
-  'src/vm/runtime.ts › values › Map': {
-    n: 1,
-    why: 'template placeholder names: capped at V8 hashing length (admitName)',
-  },
   'src/vm/runtime.ts › heights › Map': { n: 1, why: OBJECTS },
   'src/vm/guest-methods.ts › GUEST_METHODS › Set': { n: 1, why: HOST },
   'src/vm/runtime.ts › sizes › Map': { n: 1, why: OBJECTS },
   'src/vm/runtime.ts › strings › Map': {
     n: 1,
-    why: 'JsonMeasure.stringBytes caches a string only up to V8_HASHED_LENGTH characters',
+    why: 'JsonMeasure.stringBytes caches a string only up to V8_HASHED_LENGTH characters, and never number text',
   },
   'src/vm/runtime.ts › lastLong › Map': {
     n: 1,
-    why: 'keyed by a string LENGTH (a number)',
+    why: 'keyed by the LENGTH of a string longer than V8_HASHED_LENGTH (a number): every distinct one is that many characters held, so a run cannot hold enough of them to make a chain that matters',
   },
   'src/vm/runtime.ts › onPath › Set': { n: 2, why: OBJECTS },
   'src/vm/runtime.ts › BUILTIN_ADVICE › Map': {
@@ -90,8 +76,6 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
     why: 'keyed by builtin functions (objects)',
   },
   'src/vm/runtime.ts › BLOCKED_HOSTS › Set': { n: 1, why: HOST },
-  'src/vm/runtime.ts › createChildScope › Map': { n: 1, why: NAMES },
-  'src/vm/runtime.ts › allKeys › Set': { n: 1, why: NAMES },
   'src/vm/runtime.ts › has › Set': {
     n: 1,
     why: 'the builtin namespace objects',
@@ -111,9 +95,6 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
   'src/vm/runtime.ts › SCHEMA_DATA_KEYWORDS › Set': { n: 1, why: HOST },
   'src/vm/runtime.ts › CHECKED_SCHEMA_KEYWORDS › Set': { n: 1, why: HOST },
   'src/vm/runtime.ts › ANNOTATION_SCHEMA_KEYWORDS › Set': { n: 1, why: HOST },
-  'src/vm/runtime.ts › markConst › Set': { n: 1, why: NAMES },
-  'src/vm/runtime.ts › scopedCtx › Set': { n: 1, why: NAMES },
-  'src/vm/runtime.ts › scopedCtx › Map': { n: 1, why: NAMES },
   'src/vm/runtime.ts › ALLOWED_REQUEST_HEADERS › Set': { n: 1, why: HOST },
   'src/vm/runtime.ts › extra › Set': {
     n: 1,
@@ -121,16 +102,6 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
   },
   'src/vm/runtime.ts › REDIRECT_STATUSES › Set': { n: 1, why: HOST },
   'src/vm/runtime.ts › ALLOWED_FETCH_METHODS › Set': { n: 1, why: HOST },
-  'src/vm/runtime.ts › childCtx › Set': { n: 2, why: NAMES },
-  'src/vm/runtime.ts › childCtx › Map': {
-    n: 4,
-    why: 'heapPerKey (keyed by variable names, tracked separately) and a sub-agent memo (memoize and cache keys: capped at V8 hashing length (blockKey, admitName))',
-  },
-  'src/vm/runtime.ts › runCode › Map': {
-    n: 2,
-    why: 'heapPerKey (keyed by variable names, tracked separately) and the memo (memoize and cache keys: capped at V8 hashing length (blockKey, admitName))',
-  },
-  'src/vm/runtime.ts › runCode › Set': { n: 1, why: NAMES },
   'src/vm/runtime.ts › seen › Set': { n: 1, why: OBJECTS },
   'src/vm/runtime.ts › EFFECTFUL_SET › Set': { n: 1, why: HOST },
   'src/vm/runtime.ts › LEAF_IO_OPS › Set': { n: 1, why: HOST },
@@ -145,8 +116,6 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
     why: 'the quota group names (QUOTA_GROUPS), for a warning',
   },
   'src/vm/vm.ts › heapRoots › Set': { n: 1, why: OBJECTS },
-  'src/vm/vm.ts › ctx › Set': { n: 1, why: NAMES },
-  'src/vm/vm.ts › ctx › Map': { n: 1, why: NAMES },
   'src/vm/deep-freeze.ts › seen › Set': { n: 1, why: OBJECTS },
 }
 
@@ -190,7 +159,7 @@ function sites(): Record<string, number> {
   return out
 }
 
-describe('no native collection is keyed by a long guest string', () => {
+describe('no native collection is keyed by what V8 hashes badly', () => {
   const found = sites()
   it('the scan sees the sites (apparatus)', () => {
     expect(FILES).toContain('src/vm/guest-key-map.ts')

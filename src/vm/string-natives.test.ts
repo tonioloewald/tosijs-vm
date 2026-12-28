@@ -164,6 +164,18 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
     n: 1,
     why: 'the generated table of pictographic code points (emoji-ranges.ts), a constant of ours, split once when the module loads',
   },
+  'src/vm/json-text.ts › escapes › includes › text': {
+    n: 1,
+    why: 'text about to be parsed as JSON, and paid for by its caller, searched once for a backslash',
+  },
+  'src/vm/json-text.ts › open › indexOf › text': {
+    n: 1,
+    why: 'the same text, searched for its first quote',
+  },
+  'src/vm/json-text.ts › marked › indexOf › text': {
+    n: 2,
+    why: 'the same text, from one quote to the next, each search starting where the last one ended: one pass',
+  },
   // --- the fetch destination checks: a guest's URL, searched for short literals
   'src/vm/runtime.ts › halves › split › h': {
     n: 1,
@@ -338,6 +350,7 @@ const HOST_NAMES: Record<string, string> = {
   'new Error': KEEPS,
   'new TypeError': KEEPS,
   'new DOMException': KEEPS,
+  'new SyntaxError': KEEPS,
   'Array.isArray': NO_TEXT,
   'ArrayBuffer.isView': NO_TEXT,
   'Number.isInteger': NO_TEXT,
@@ -353,8 +366,6 @@ const HOST_NAMES: Record<string, string> = {
   'Object.hasOwn': ONE_KEY,
   'Object.defineProperty': ONE_KEY,
   'Object.keys': OWN_PROPERTIES,
-  'Object.entries': OWN_PROPERTIES,
-  'Object.values': OWN_PROPERTIES,
   'Object.assign': OWN_PROPERTIES,
   'Object.fromEntries': OWN_PROPERTIES,
   fromJSON:
@@ -414,9 +425,9 @@ const HOST_SITES: Record<string, { n: number; why: string }> = {
     why: "a guest's date text: at most DATE_TEXT_MAX characters reach the engine's date parser; longer text is not a date",
   },
   // --- JSON
-  'src/vm/runtime.ts › value › JSON.parse': {
-    n: 1,
-    why: "THE guest's JSON.parse: one pass over the text, charged by the method table for its length before the call (hostile-pace.test.ts holds its pace on nested, flat and malformed text)",
+  'src/vm/json-text.ts › parseJsonText › JSON.parse': {
+    n: 2,
+    why: "THE guest's JSON.parse, charged by the method table for the text's length before the call (hostile-pace.test.ts holds its pace on nested, flat and malformed text), and a response body's, of at most membraneMaxBytes, whose value is billed at the membrane. One of the two runs: on the text, or on its marked copy. One pass, but V8 puts short string values in its table of shared strings, where those that write numbers can share a chain: none reaches it unmarked (index-names.test.ts)",
   },
   'src/vm/runtime.ts › builtins › JSON.stringify': {
     n: 1,
@@ -432,11 +443,7 @@ const HOST_SITES: Record<string, { n: number; why: string }> = {
   },
   'src/vm/runtime.ts › unshareString › JSON.parse': {
     n: 1,
-    why: 'the other half of that round trip',
-  },
-  'src/vm/runtime.ts › fetch › JSON.parse': {
-    n: 1,
-    why: 'a response body of at most membraneMaxBytes: one linear pass, and what it builds crosses the membrane and is billed there',
+    why: 'the other half of that round trip; digits never reach it, because V8 finds them slowly in its table of shared strings (index-names.test.ts)',
   },
   'src/vm/runtime.ts › storeProcedure › JSON.stringify': {
     n: 1,
@@ -501,6 +508,8 @@ const PATTERN_ENGINE =
  * host or a dependency declares (the fourth list; `hostMethodCalls`).
  */
 const HOST_METHODS: Record<string, string> = {
+  'fn.bind':
+    "a callback of the VM's own, given to a NameMap's or a NameSet's forEach",
   'Pattern.matches': PATTERN_ENGINE,
   'Pattern.occursIn': PATTERN_ENGINE,
   'Pattern.find': PATTERN_ENGINE,
@@ -941,9 +950,11 @@ describe('no host function is handed a guest string without a bound', () => {
   const found = hostCalls(FILES)
 
   it('the scan sees the calls (apparatus)', () => {
-    // the parse every httpFetch makes, and the guest's own JSON.parse
+    // the parse every httpFetch makes, and the one JSON.parse of a guest's or a server's text
     expect(found.sites['src/vm/runtime.ts › admitFetchUrl › new URL']).toBe(1)
-    expect(found.sites['src/vm/runtime.ts › value › JSON.parse']).toBe(1)
+    expect(
+      found.sites['src/vm/json-text.ts › parseJsonText › JSON.parse']
+    ).toBe(2)
     expect(Object.keys(found.names).length).toBeGreaterThan(30)
   })
 

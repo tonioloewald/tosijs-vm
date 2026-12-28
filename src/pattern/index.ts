@@ -71,8 +71,9 @@ function nodesIn(pattern: unknown): number {
     if (v === null || typeof v !== 'object') continue
     n++
     // an input is a copy the boundary made: a plain tree, already bounded in size
-    for (const child of Array.isArray(v) ? v : Object.values(v))
-      stack.push(child)
+    if (Array.isArray(v)) for (const child of v) stack.push(child)
+    // by `Object.keys`: on V8 `Object.values` is slow for keys chosen to be (src/vm/own-keys.ts)
+    else for (const k of Object.keys(v)) stack.push((v as any)[k])
   }
   return n
 }

@@ -181,6 +181,13 @@ const PRICES: Record<string, Row> = {
     heap: true,
   },
 
+  'guest-key-map.ts › NUMBER_ENTRY_BYTES': {
+    body: 'const y = Set(a); return { n: 1 }',
+    args: (n) => ({ a: upTo(n) }),
+    count: (n) => n,
+    heap: true,
+  },
+
   // --- across the host's boundary
   'vm.ts › ARG_BYTES_PER_FUEL': {
     body: 'return { n: 1 }',
@@ -306,6 +313,11 @@ const NOT_PRICES: Record<string, string> = {
   'ast-version.ts › AST_VERSION_LEGACY': 'a version',
   'guest-key-map.ts › V8_HASHED_LENGTH':
     "a fact about V8: where the VM's own hash begins",
+  'json-text.ts › BACKSLASH': 'a character',
+  'json-text.ts › COLON': 'a character',
+  'json-text.ts › MARK': 'a character',
+  'json-text.ts › PIECES': 'how many pieces of text are joined at a time',
+  'json-text.ts › QUOTE': 'a character',
   'procedure-store.ts › DEFAULT_PROCEDURE_TTL': 'a limit',
   'procedure-store.ts › DEFAULT_MAX_AST_SIZE': 'a limit',
   'procedure-store.ts › DEFAULT_MAX_STORE_BYTES': 'a limit',
