@@ -120,4 +120,9 @@ bun test src/vm/ast-fixtures.test.ts -t 'v1'
 
 A pre-commit hook runs the typecheck and Prettier. Never bypass it with `--no-verify`.
 
+**Commit to `main`; no pull requests** (owner, 2026-12-28), until tasks run in parallel in this repo. One
+card per commit, and push once the full suite passes here. If CI then goes red, fix that first. Use a
+local branch only for what must not land yet: unfinished work, a change waiting on the owner, or a
+security fix that stays private until its release.
+
 Work is tracked on the **Virta board**.
