@@ -643,6 +643,7 @@ export interface AtomOptions {
 export interface RunResult {
   result: any
   error?: AgentError
+  /** What the run spent. `NaN` for a run with `fuel: Infinity`, which is not counted. */
   fuelUsed: number
   /**
    * The step log, when `trace: true`. Guest data: its values are the guest's own (shared, not

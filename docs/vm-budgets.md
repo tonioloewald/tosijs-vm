@@ -109,7 +109,8 @@ current holdings plus the request.
 Nothing is thrown into your code. `vm.run` resolves to `{ result, error, fuelUsed, … }`. On
 success `error` is undefined and `result` is what the agent returned. On failure both are the error
 value, `{ $error: true, message, op }`, where `op` names the operation that was refused, and
-`fuelUsed` is what the run spent.
+`fuelUsed` is what the run spent. **With `fuel: Infinity` it is `NaN`**: an unlimited run is not
+counted. To measure one, give it a large finite budget, such as `fuel: 1e9`.
 
 Arguments are checked before the run begins. A five-million-character string argument, against the
 default `argsMaxBytes`, returns `Capability boundary rejected the run arguments: the value exceeds
