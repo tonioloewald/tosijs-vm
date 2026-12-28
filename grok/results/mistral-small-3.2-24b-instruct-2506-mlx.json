@@ -1,0 +1,854 @@
+[
+ {
+  "task": "total",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:1:36",
+  "untyped": {
+   "outcome": "same"
+  },
+  "code": "function solve(orders: { id: string; customer: string; price: number; qty: number; paid: boolean }[], taxRate: number) {\n    const netTotal = orders.reduce((sum, order) => sum + (order.price * order.qty), 0);\n    const tax = netTotal * taxRate;\n    return { net: netTotal, tax };\n}"
+ },
+ {
+  "task": "total",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:1:104",
+  "untyped": {
+   "outcome": "same"
+  },
+  "code": "function solve(orders: Array<{id: string, customer: string, price: number, qty: number, paid: boolean}>, taxRate: number) {\n    const netTotal = orders.reduce((sum, order) => sum + (order.price * order.qty), 0);\n    const tax = netTotal * taxRate;\n    return { net: netTotal, tax: tax };\n}"
+ },
+ {
+  "task": "total",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:1:36",
+  "untyped": {
+   "outcome": "same"
+  },
+  "code": "function solve(orders: { id: string; customer: string; price: number; qty: number; paid: boolean }[], taxRate: number) {\n    const netTotal = orders.reduce((sum, order) => sum + (order.price * order.qty), 0);\n    const tax = netTotal * taxRate;\n    return { net: netTotal, tax: tax };\n}"
+ },
+ {
+  "task": "total",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:1:42",
+  "untyped": {
+   "outcome": "same"
+  },
+  "code": "function solve(orders: Array<{ id: string; customer: string; price: number; qty: number; paid: boolean }>, taxRate: number) {\n    const netTotal = orders.reduce((sum, order) => sum + (order.price * order.qty), 0);\n    const taxTotal = netTotal * taxRate;\n    return { net: netTotal, tax: taxTotal };\n}"
+ },
+ {
+  "task": "unpaid",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:1:42",
+  "untyped": {
+   "outcome": "refused",
+   "why": "'filter' with a callback is a statement in AJS, not part of an expression. Assign it first:\n  const out = xs.filter((x) => x * 2)\n  return { out } at <source>:2:22"
+  },
+  "code": "function solve(orders: Array<{ id: string; customer: string; price: number; qty: number; paid: boolean }>) {\n    const unpaidIds = orders.filter(order => !order.paid).map(order => order.id);\n    return {\n        ids: unpaidIds,\n        count: unpaidIds.length\n    };\n}"
+ },
+ {
+  "task": "total",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:1:42",
+  "untyped": {
+   "outcome": "same"
+  },
+  "code": "function solve(orders: Array<{ id: string; customer: string; price: number; qty: number; paid: boolean }>, taxRate: number) {\n    const netTotal = orders.reduce((sum, order) => sum + (order.price * order.qty), 0);\n    const tax = netTotal * taxRate;\n    return { net: netTotal, tax };\n}"
+ },
+ {
+  "task": "unpaid",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:1:42",
+  "untyped": {
+   "outcome": "refused",
+   "why": "'filter' with a callback is a statement in AJS, not part of an expression. Assign it first:\n  const out = xs.filter((x) => x * 2)\n  return { out } at <source>:2:22"
+  },
+  "code": "function solve(orders: Array<{ id: string; customer: string; price: number; qty: number; paid: boolean }>): { ids: string[]; count: number } {\n    const unpaidIds = orders.filter(order => !order.paid).map(order => order.id);\n    return { ids: unpaidIds, count: unpaidIds.length };\n}"
+ },
+ {
+  "task": "unpaid",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:1:104",
+  "untyped": {
+   "outcome": "refused",
+   "why": "'filter' with a callback is a statement in AJS, not part of an expression. Assign it first:\n  const out = xs.filter((x) => x * 2)\n  return { out } at <source>:2:22"
+  },
+  "code": "function solve(orders: Array<{id: string, customer: string, price: number, qty: number, paid: boolean}>): {ids: string[], count: number} {\n    const unpaidIds = orders.filter(order => !order.paid).map(order => order.id);\n    return {\n        ids: unpaidIds,\n        count: unpaidIds.length\n    };\n}"
+ },
+ {
+  "task": "unpaid",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:1:42",
+  "untyped": {
+   "outcome": "same"
+  },
+  "code": "function solve(orders: Array<{ id: string; customer: string; price: number; qty: number; paid: boolean }>): { ids: string[]; count: number } {\n    const unpaidOrders = orders.filter(order => !order.paid);\n    const ids = unpaidOrders.map(order => order.id);\n    return { ids, count: ids.length };\n}"
+ },
+ {
+  "task": "unpaid",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:1:104",
+  "untyped": {
+   "outcome": "same"
+  },
+  "code": "function solve(orders: Array<{id: string, customer: string, price: number, qty: number, paid: boolean}>): {ids: string[], count: number} {\n    const unpaidOrders = orders.filter(order => !order.paid);\n    const ids = unpaidOrders.map(order => order.id);\n    return {ids, count: ids.length};\n}"
+ },
+ {
+  "task": "by-customer",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:1:42",
+  "untyped": {
+   "outcome": "refused",
+   "why": "Method 'forEach' is not available in AsyncJS — use for...of, or map/filter/find/reduce with an arrow function at <source>:3:4"
+  },
+  "code": "function solve(orders: Array<{ id: string; customer: string; price: number; qty: number; paid: boolean }>) {\n    const totals = {};\n\n    orders.forEach(order => {\n        if (!totals[order.customer]) {\n            totals[order.customer] = 0;\n        }\n        totals[order.customer] += order.price * order.qty;\n    });\n\n    return { totals };\n}"
+ },
+ {
+  "task": "by-customer",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:1:106",
+  "untyped": {
+   "outcome": "refused",
+   "why": "AJS has no destructuring. Read each value on its own line:\n  const customer = order.customer\n  const price = order.price\n  const qty = order.qty at <source>:4:14"
+  },
+  "code": "function solve(orders: Array<{ id: string, customer: string, price: number, qty: number, paid: boolean }>) {\n    const totals: { [customer: string]: number } = {};\n\n    for (const order of orders) {\n        const { customer, price, qty } = order;\n        if (totals[customer]) {\n            totals[customer] += price * qty;\n        } else {\n            totals[customer] = price * qty;\n        }\n    }\n\n    return { totals };\n}"
+ },
+ {
+  "task": "by-customer",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:1:104",
+  "untyped": {
+   "outcome": "refused",
+   "why": "Only simple variable assignment is supported: AJS does not change a member in place. Build a new value and assign it:\n  totals = { ...totals, ...Object.fromEntries([[order.customer, 0]]) }\nor, for an array:\n  totals = totals.with(order.customer, 0) at <source>:5:12"
+  },
+  "code": "function solve(orders: Array<{id: string, customer: string, price: number, qty: number, paid: boolean}>): {totals: {[customer: string]: number}} {\n    const totals: {[customer: string]: number} = {};\n\n    for (const order of orders) {\n        if (!totals[order.customer]) {\n            totals[order.customer] = 0;\n        }\n        totals[order.customer] += order.price * order.qty;\n    }\n\n    return { totals };\n}"
+ },
+ {
+  "task": "by-customer",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:1:42",
+  "untyped": {
+   "outcome": "refused",
+   "why": "Method 'forEach' is not available in AsyncJS — use for...of, or map/filter/find/reduce with an arrow function at <source>:3:4"
+  },
+  "code": "function solve(orders: Array<{ id: string; customer: string; price: number; qty: number; paid: boolean }>): { totals: Record<string, number> } {\n    const result: Record<string, number> = {};\n\n    orders.forEach((order) => {\n        const { customer, price, qty } = order;\n        if (result[customer]) {\n            result[customer] += price * qty;\n        } else {\n            result[customer] = price * qty;\n        }\n    });\n\n    return { totals: result };\n}"
+ },
+ {
+  "task": "by-customer",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:1:36",
+  "untyped": {
+   "outcome": "refused",
+   "why": "AJS has no destructuring. Read each value on its own line:\n  const customer = order.customer\n  const price = order.price\n  const qty = order.qty at <source>:4:14"
+  },
+  "code": "function solve(orders: { id: string; customer: string; price: number; qty: number; paid: boolean }[]): { totals: Record<string, number> } {\n    const customerTotals: Record<string, number> = {};\n\n    for (const order of orders) {\n        const { customer, price, qty } = order;\n        const totalForOrder = price * qty;\n\n        if (customerTotals[customer]) {\n            customerTotals[customer] += totalForOrder;\n        } else {\n            customerTotals[customer] = totalForOrder;\n        }\n    }\n\n    return { totals: customerTotals };\n}"
+ },
+ {
+  "task": "top",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:1:36",
+  "untyped": {
+   "outcome": "refused",
+   "why": "A callback (=>) is allowed only as the argument of map, filter, find, reduce, as the whole right-hand side of a const or let:\n  const out = xs.map((x) => x * 2)\nsort takes no comparator. A function is not a value: to name logic, declare a helper function. at <source>:3:42"
+  },
+  "code": "function solve(orders: { id: string; customer: string; price: number; qty: number; paid: boolean }[], limit: number): { ids: string[] } {\n    // Sort orders by price in descending order\n    const sortedOrders = [...orders].sort((a, b) => b.price - a.price);\n\n    // Take the top 'limit' orders\n    const topOrders = sortedOrders.slice(0, limit);\n\n    // Extract the ids of the top orders\n    const resultIds = topOrders.map(order => order.id);\n\n    return { ids: resultIds };\n}"
+ },
+ {
+  "task": "top",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:1:42",
+  "untyped": {
+   "outcome": "refused",
+   "why": "A callback (=>) is allowed only as the argument of map, filter, find, reduce, as the whole right-hand side of a const or let:\n  const out = xs.map((x) => x * 2)\nsort takes no comparator. A function is not a value: to name logic, declare a helper function. at <source>:3:14"
+  },
+  "code": "function solve(orders: Array<{ id: string; customer: string; price: number; qty: number; paid: boolean }>, limit: number): { ids: string[] } {\n    const sortedOrders = orders\n        .sort((a, b) => b.price - a.price)\n        .slice(0, limit);\n    return { ids: sortedOrders.map(order => order.id) };\n}"
+ },
+ {
+  "task": "top",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:1:5",
+  "untyped": {
+   "outcome": "refused",
+   "why": "A callback (=>) is allowed only as the argument of map, filter, find, reduce, as the whole right-hand side of a const or let:\n  const out = xs.map((x) => x * 2)\nsort takes no comparator. A function is not a value: to name logic, declare a helper function. at <source>:3:42"
+  },
+  "code": "type Order = {\n    id: string;\n    customer: string;\n    price: number;\n    qty: number;\n    paid: boolean;\n};\n\nfunction solve(orders: Order[], limit: number): { ids: string[] } {\n    // Create a copy of the orders array and sort it by price in descending order\n    const sortedOrders = [...orders].sort((a, b) => b.price - a.price);\n\n    // Take the top 'limit' orders\n    const topOrders = sortedOrders.slice(0, limit);\n\n    // Extract the ids from the top orders\n    const resultIds = topOrders.map(order => order.id);\n\n    return { ids: resultIds };\n}"
+ },
+ {
+  "task": "top",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:1:104",
+  "untyped": {
+   "outcome": "refused",
+   "why": "A callback (=>) is allowed only as the argument of map, filter, find, reduce, as the whole right-hand side of a const or let:\n  const out = xs.map((x) => x * 2)\nsort takes no comparator. A function is not a value: to name logic, declare a helper function. at <source>:3:42"
+  },
+  "code": "function solve(orders: Array<{id: string, customer: string, price: number, qty: number, paid: boolean}>, limit: number): {ids: string[]} {\n    // Sort orders by price in descending order\n    const sortedOrders = [...orders].sort((a, b) => b.price - a.price);\n\n    // Take the top 'limit' orders\n    const topOrders = sortedOrders.slice(0, limit);\n\n    // Extract the ids of the top orders\n    const ids = topOrders.map(order => order.id);\n\n    return {ids};\n}"
+ },
+ {
+  "task": "numbered",
+  "right": true,
+  "outcome": "refused",
+  "why": "Declared result: the example could not be read (Unexpected token (1:16)). A declared result is an example value: write { items: [''] } for a list of strings, not { items: string[] } at <source>:1:0",
+  "untyped": {
+   "outcome": "refused",
+   "why": "'map' passes its callback only the item, so 'index' has no value. Count in a loop:\n  let at = 0\n  for (const x of xs) {\n    …\n    at = at + 1\n  } at <source>:2:43"
+  },
+  "code": "function solve(names: string[]): { lines: string[] } {\n    const numberedNames = names.map((name, index) => `${index + 1}. ${name}`);\n    return { lines: numberedNames };\n}"
+ },
+ {
+  "task": "top",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:1:42",
+  "untyped": {
+   "outcome": "refused",
+   "why": "A callback (=>) is allowed only as the argument of map, filter, find, reduce, as the whole right-hand side of a const or let:\n  const out = xs.map((x) => x * 2)\nsort takes no comparator. A function is not a value: to name logic, declare a helper function. at <source>:3:42"
+  },
+  "code": "function solve(orders: Array<{ id: string; customer: string; price: number; qty: number; paid: boolean }>, limit: number): { ids: string[] } {\n    // Create a copy of the orders array and sort it by price in descending order\n    const sortedOrders = [...orders].sort((a, b) => b.price - a.price);\n    // Take the top 'limit' orders\n    const topOrders = sortedOrders.slice(0, limit);\n    // Extract the ids of the top orders\n    const resultIds = topOrders.map(order => order.id);\n    // Return the object with the ids\n    return { ids: resultIds };\n}"
+ },
+ {
+  "task": "numbered",
+  "right": true,
+  "outcome": "refused",
+  "why": "Declared result: the example could not be read (Unexpected token (1:16)). A declared result is an example value: write { items: [''] } for a list of strings, not { items: string[] } at <source>:1:0",
+  "untyped": {
+   "outcome": "refused",
+   "why": "'map' passes its callback only the item, so 'index' has no value. Count in a loop:\n  let at = 0\n  for (const x of xs) {\n    …\n    at = at + 1\n  } at <source>:2:41"
+  },
+  "code": "function solve(names: string[]): { lines: string[] } {\n    const resultLines = names.map((name, index) => `${index + 1}. ${name}`);\n    return { lines: resultLines };\n}"
+ },
+ {
+  "task": "numbered",
+  "right": true,
+  "outcome": "refused",
+  "why": "Declared result: the example could not be read (Unexpected token (1:16)). A declared result is an example value: write { items: [''] } for a list of strings, not { items: string[] } at <source>:1:0",
+  "untyped": {
+   "outcome": "refused",
+   "why": "'map' passes its callback only the item, so 'index' has no value. Count in a loop:\n  let at = 0\n  for (const x of xs) {\n    …\n    at = at + 1\n  } at <source>:2:43"
+  },
+  "code": "function solve(names: string[]): { lines: string[] } {\n    const numberedNames = names.map((name, index) => `${index + 1}. ${name}`);\n    return { lines: numberedNames };\n}"
+ },
+ {
+  "task": "numbered",
+  "right": true,
+  "outcome": "refused",
+  "why": "Declared result: the example could not be read (Unexpected token (1:16)). A declared result is an example value: write { items: [''] } for a list of strings, not { items: string[] } at <source>:1:0",
+  "untyped": {
+   "outcome": "refused",
+   "why": "'map' passes its callback only the item, so 'index' has no value. Count in a loop:\n  let at = 0\n  for (const x of xs) {\n    …\n    at = at + 1\n  } at <source>:2:41"
+  },
+  "code": "function solve(names: string[]): { lines: string[] } {\n    const resultLines = names.map((name, index) => `${index + 1}. ${name}`);\n    return { lines: resultLines };\n}"
+ },
+ {
+  "task": "numbered",
+  "right": true,
+  "outcome": "refused",
+  "why": "Missing initializer in const declaration at <source>:2:16",
+  "untyped": {
+   "outcome": "refused",
+   "why": "Unsupported statement type: ForStatement. AJS has no `for` loops. Use `while` with a counter:\n  let i = 0\n  while (i < items.length) {\n    // ...\n    i = i + 1\n  } at <source>:3:4"
+  },
+  "code": "function solve(names: string[]): { lines: string[] } {\n    const result: string[] = [];\n    for (let i = 0; i < names.length; i++) {\n        result.push(`${i + 1}. ${names[i]}`);\n    }\n    return { lines: result };\n}"
+ },
+ {
+  "task": "slug",
+  "right": true,
+  "outcome": "refused",
+  "why": "Regular expressions are not part of AJS (since 0.15). For a fixed piece of text, use the string methods: text.includes('abc'), text.indexOf('abc'), text.startsWith('a'), text.endsWith('c'), text.split(','), text.replaceAll('a', 'b'). To search with a pattern, build one and call a pattern atom: const digits = pattern.digits(); let found = patternFindAll({ pattern: digits, text }). The host registers the pattern atoms from 'tosijs-vm/pattern'. at <source>:4:21",
+  "untyped": {
+   "outcome": "refused",
+   "why": "Regular expressions are not part of AJS (since 0.15). For a fixed piece of text, use the string methods: text.includes('abc'), text.indexOf('abc'), text.startsWith('a'), text.endsWith('c'), text.split(','), text.replaceAll('a', 'b'). To search with a pattern, build one and call a pattern atom: const digits = pattern.digits(); let found = patternFindAll({ pattern: digits, text }). The host registers the pattern atoms from 'tosijs-vm/pattern'. at <source>:4:21"
+  },
+  "code": "function solve(title: string): { slug: string } {\n    return {\n        slug: title.toLowerCase()\n            .replace(/[^a-z0-9]+/g, '-')\n            .replace(/^-+|-+$/g, '')\n    };\n}"
+ },
+ {
+  "task": "slug",
+  "right": true,
+  "outcome": "refused",
+  "why": "Regular expressions are not part of AJS (since 0.15). For a fixed piece of text, use the string methods: text.includes('abc'), text.indexOf('abc'), text.startsWith('a'), text.endsWith('c'), text.split(','), text.replaceAll('a', 'b'). To search with a pattern, build one and call a pattern atom: const digits = pattern.digits(); let found = patternFindAll({ pattern: digits, text }). The host registers the pattern atoms from 'tosijs-vm/pattern'. at <source>:4:21",
+  "untyped": {
+   "outcome": "refused",
+   "why": "Regular expressions are not part of AJS (since 0.15). For a fixed piece of text, use the string methods: text.includes('abc'), text.indexOf('abc'), text.startsWith('a'), text.endsWith('c'), text.split(','), text.replaceAll('a', 'b'). To search with a pattern, build one and call a pattern atom: const digits = pattern.digits(); let found = patternFindAll({ pattern: digits, text }). The host registers the pattern atoms from 'tosijs-vm/pattern'. at <source>:4:21"
+  },
+  "code": "function solve(title: string): { slug: string } {\n    return {\n        slug: title.toLowerCase()\n            .replace(/[^a-z0-9]+/g, '-')\n            .replace(/^-+|-+$/g, '')\n    };\n}"
+ },
+ {
+  "task": "slug",
+  "right": true,
+  "outcome": "refused",
+  "why": "Regular expressions are not part of AJS (since 0.15). For a fixed piece of text, use the string methods: text.includes('abc'), text.indexOf('abc'), text.startsWith('a'), text.endsWith('c'), text.split(','), text.replaceAll('a', 'b'). To search with a pattern, build one and call a pattern atom: const digits = pattern.digits(); let found = patternFindAll({ pattern: digits, text }). The host registers the pattern atoms from 'tosijs-vm/pattern'. at <source>:4:21",
+  "untyped": {
+   "outcome": "refused",
+   "why": "Regular expressions are not part of AJS (since 0.15). For a fixed piece of text, use the string methods: text.includes('abc'), text.indexOf('abc'), text.startsWith('a'), text.endsWith('c'), text.split(','), text.replaceAll('a', 'b'). To search with a pattern, build one and call a pattern atom: const digits = pattern.digits(); let found = patternFindAll({ pattern: digits, text }). The host registers the pattern atoms from 'tosijs-vm/pattern'. at <source>:4:21"
+  },
+  "code": "function solve(title: string): { slug: string } {\n    return {\n        slug: title.toLowerCase()\n            .replace(/[^a-z0-9]+/g, '-')\n            .replace(/(^-|-$)/g, '')\n    };\n}"
+ },
+ {
+  "task": "slug",
+  "right": true,
+  "outcome": "refused",
+  "why": "Regular expressions are not part of AJS (since 0.15). For a fixed piece of text, use the string methods: text.includes('abc'), text.indexOf('abc'), text.startsWith('a'), text.endsWith('c'), text.split(','), text.replaceAll('a', 'b'). To search with a pattern, build one and call a pattern atom: const digits = pattern.digits(); let found = patternFindAll({ pattern: digits, text }). The host registers the pattern atoms from 'tosijs-vm/pattern'. at <source>:3:17",
+  "untyped": {
+   "outcome": "refused",
+   "why": "Regular expressions are not part of AJS (since 0.15). For a fixed piece of text, use the string methods: text.includes('abc'), text.indexOf('abc'), text.startsWith('a'), text.endsWith('c'), text.split(','), text.replaceAll('a', 'b'). To search with a pattern, build one and call a pattern atom: const digits = pattern.digits(); let found = patternFindAll({ pattern: digits, text }). The host registers the pattern atoms from 'tosijs-vm/pattern'. at <source>:3:17"
+  },
+  "code": "function solve(title: string): { slug: string } {\n    const slug = title.toLowerCase()\n        .replace(/[^a-z0-9]+/g, '-')\n        .replace(/(^-|-$)/g, '');\n    return { slug };\n}"
+ },
+ {
+  "task": "slug",
+  "right": true,
+  "outcome": "refused",
+  "why": "Regular expressions are not part of AJS (since 0.15). For a fixed piece of text, use the string methods: text.includes('abc'), text.indexOf('abc'), text.startsWith('a'), text.endsWith('c'), text.split(','), text.replaceAll('a', 'b'). To search with a pattern, build one and call a pattern atom: const digits = pattern.digits(); let found = patternFindAll({ pattern: digits, text }). The host registers the pattern atoms from 'tosijs-vm/pattern'. at <source>:4:21",
+  "untyped": {
+   "outcome": "refused",
+   "why": "Regular expressions are not part of AJS (since 0.15). For a fixed piece of text, use the string methods: text.includes('abc'), text.indexOf('abc'), text.startsWith('a'), text.endsWith('c'), text.split(','), text.replaceAll('a', 'b'). To search with a pattern, build one and call a pattern atom: const digits = pattern.digits(); let found = patternFindAll({ pattern: digits, text }). The host registers the pattern atoms from 'tosijs-vm/pattern'. at <source>:4:21"
+  },
+  "code": "function solve(title: string): { slug: string } {\n    return {\n        slug: title.toLowerCase()\n            .replace(/[^a-z0-9]+/g, '-')\n            .replace(/(^-|-$)/g, '')\n    };\n}"
+ },
+ {
+  "task": "word-count",
+  "right": true,
+  "outcome": "refused",
+  "why": "Missing initializer in const declaration at <source>:3:16",
+  "untyped": {
+   "outcome": "refused",
+   "why": "Regular expressions are not part of AJS (since 0.15). For a fixed piece of text, use the string methods: text.includes('abc'), text.indexOf('abc'), text.startsWith('a'), text.endsWith('c'), text.split(','), text.replaceAll('a', 'b'). To search with a pattern, build one and call a pattern atom: const digits = pattern.digits(); let found = patternFindAll({ pattern: digits, text }). The host registers the pattern atoms from 'tosijs-vm/pattern'. at <source>:2:43"
+  },
+  "code": "function solve(text: string): { counts: Record<string, number> } {\n    const words = text.toLowerCase().split(/\\s+/);\n    const counts: Record<string, number> = {};\n\n    for (const word of words) {\n        if (word in counts) {\n            counts[word]++;\n        } else {\n            counts[word] = 1;\n        }\n    }\n\n    return { counts };\n}"
+ },
+ {
+  "task": "word-count",
+  "right": true,
+  "outcome": "refused",
+  "why": "Missing initializer in const declaration at <source>:3:16",
+  "untyped": {
+   "outcome": "refused",
+   "why": "Regular expressions are not part of AJS (since 0.15). For a fixed piece of text, use the string methods: text.includes('abc'), text.indexOf('abc'), text.startsWith('a'), text.endsWith('c'), text.split(','), text.replaceAll('a', 'b'). To search with a pattern, build one and call a pattern atom: const digits = pattern.digits(); let found = patternFindAll({ pattern: digits, text }). The host registers the pattern atoms from 'tosijs-vm/pattern'. at <source>:2:43"
+  },
+  "code": "function solve(text: string): { counts: Record<string, number> } {\n    const words = text.toLowerCase().split(/\\s+/);\n    const counts: Record<string, number> = {};\n\n    for (const word of words) {\n        if (word in counts) {\n            counts[word]++;\n        } else {\n            counts[word] = 1;\n        }\n    }\n\n    return { counts };\n}"
+ },
+ {
+  "task": "word-count",
+  "right": true,
+  "outcome": "refused",
+  "why": "Missing initializer in const declaration at <source>:3:16",
+  "untyped": {
+   "outcome": "refused",
+   "why": "Only simple variable assignment is supported: AJS does not change a member in place. Build a new value and assign it:\n  counts = { ...counts, ...Object.fromEntries([[word, 0]]) }\nor, for an array:\n  counts = counts.with(word, 0) at <source>:6:12"
+  },
+  "code": "function solve(text: string): { counts: Record<string, number> } {\n    const words = text.toLowerCase().split(' ');\n    const counts: Record<string, number> = {};\n\n    for (const word of words) {\n        if (!counts[word]) {\n            counts[word] = 0;\n        }\n        counts[word]++;\n    }\n\n    return { counts };\n}"
+ },
+ {
+  "task": "word-count",
+  "right": true,
+  "outcome": "refused",
+  "why": "Missing initializer in const declaration at <source>:3:16",
+  "untyped": {
+   "outcome": "refused",
+   "why": "Regular expressions are not part of AJS (since 0.15). For a fixed piece of text, use the string methods: text.includes('abc'), text.indexOf('abc'), text.startsWith('a'), text.endsWith('c'), text.split(','), text.replaceAll('a', 'b'). To search with a pattern, build one and call a pattern atom: const digits = pattern.digits(); let found = patternFindAll({ pattern: digits, text }). The host registers the pattern atoms from 'tosijs-vm/pattern'. at <source>:2:43"
+  },
+  "code": "function solve(text: string): { counts: Record<string, number> } {\n    const words = text.toLowerCase().split(/\\s+/);\n    const counts: Record<string, number> = {};\n\n    for (const word of words) {\n        if (counts[word]) {\n            counts[word]++;\n        } else {\n            counts[word] = 1;\n        }\n    }\n\n    return { counts };\n}"
+ },
+ {
+  "task": "word-count",
+  "right": true,
+  "outcome": "refused",
+  "why": "Missing initializer in const declaration at <source>:3:16",
+  "untyped": {
+   "outcome": "refused",
+   "why": "Regular expressions are not part of AJS (since 0.15). For a fixed piece of text, use the string methods: text.includes('abc'), text.indexOf('abc'), text.startsWith('a'), text.endsWith('c'), text.split(','), text.replaceAll('a', 'b'). To search with a pattern, build one and call a pattern atom: const digits = pattern.digits(); let found = patternFindAll({ pattern: digits, text }). The host registers the pattern atoms from 'tosijs-vm/pattern'. at <source>:2:43"
+  },
+  "code": "function solve(text: string): { counts: Record<string, number> } {\n    const words = text.toLowerCase().split(/\\s+/);\n    const counts: Record<string, number> = {};\n\n    for (const word of words) {\n        if (word in counts) {\n            counts[word]++;\n        } else {\n            counts[word] = 1;\n        }\n    }\n\n    return { counts };\n}"
+ },
+ {
+  "task": "grade",
+  "right": true,
+  "outcome": "same",
+  "untyped": {
+   "outcome": "same"
+  },
+  "code": "function solve(score: number) {\n    if (score >= 90) {\n        return { grade: \"A\" };\n    } else if (score >= 80) {\n        return { grade: \"B\" };\n    } else if (score >= 70) {\n        return { grade: \"C\" };\n    } else {\n        return { grade: \"F\" };\n    }\n}"
+ },
+ {
+  "task": "grade",
+  "right": true,
+  "outcome": "same",
+  "untyped": {
+   "outcome": "same"
+  },
+  "code": "function solve(score: number) {\n    if (score >= 90) {\n        return { grade: \"A\" };\n    } else if (score >= 80) {\n        return { grade: \"B\" };\n    } else if (score >= 70) {\n        return { grade: \"C\" };\n    } else {\n        return { grade: \"F\" };\n    }\n}"
+ },
+ {
+  "task": "grade",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:2:13",
+  "untyped": {
+   "outcome": "same"
+  },
+  "code": "function solve(score: number) {\n    let grade: string;\n\n    if (score >= 90) {\n        grade = \"A\";\n    } else if (score >= 80) {\n        grade = \"B\";\n    } else if (score >= 70) {\n        grade = \"C\";\n    } else {\n        grade = \"F\";\n    }\n\n    return { grade };\n}"
+ },
+ {
+  "task": "grade",
+  "right": true,
+  "outcome": "same",
+  "untyped": {
+   "outcome": "same"
+  },
+  "code": "function solve(score: number): { grade: string } {\n    if (score >= 90) {\n        return { grade: \"A\" };\n    } else if (score >= 80) {\n        return { grade: \"B\" };\n    } else if (score >= 70) {\n        return { grade: \"C\" };\n    } else {\n        return { grade: \"F\" };\n    }\n}"
+ },
+ {
+  "task": "grade",
+  "right": true,
+  "outcome": "same",
+  "untyped": {
+   "outcome": "same"
+  },
+  "code": "function solve(score: number): { grade: string } {\n    if (score >= 90) {\n        return { grade: \"A\" };\n    } else if (score >= 80) {\n        return { grade: \"B\" };\n    } else if (score >= 70) {\n        return { grade: \"C\" };\n    } else {\n        return { grade: \"F\" };\n    }\n}"
+ },
+ {
+  "task": "shipping",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unsupported statement type: SwitchStatement. AJS has no `switch`. Use `if`/`else if`:\n  if (kind == 'a') {\n    // ...\n  } else if (kind == 'b') {\n    // ...\n  } at <source>:2:4",
+  "untyped": {
+   "outcome": "refused",
+   "why": "Unsupported statement type: SwitchStatement. AJS has no `switch`. Use `if`/`else if`:\n  if (kind == 'a') {\n    // ...\n  } else if (kind == 'b') {\n    // ...\n  } at <source>:2:4"
+  },
+  "code": "function solve(method: string, weight: number) {\n    switch (method) {\n        case \"post\":\n            return { cost: 5 + weight * 1 };\n        case \"courier\":\n            return { cost: 12 + weight * 2 };\n        case \"pickup\":\n            return { cost: 0 };\n        default:\n            throw new Error(\"Invalid method\");\n    }\n}"
+ },
+ {
+  "task": "shipping",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unsupported statement type: SwitchStatement. AJS has no `switch`. Use `if`/`else if`:\n  if (kind == 'a') {\n    // ...\n  } else if (kind == 'b') {\n    // ...\n  } at <source>:2:4",
+  "untyped": {
+   "outcome": "refused",
+   "why": "Unsupported statement type: SwitchStatement. AJS has no `switch`. Use `if`/`else if`:\n  if (kind == 'a') {\n    // ...\n  } else if (kind == 'b') {\n    // ...\n  } at <source>:2:4"
+  },
+  "code": "function solve(method: string, weight: number): { cost: number } {\n    switch (method) {\n        case \"post\":\n            return { cost: 5 + weight * 1 };\n        case \"courier\":\n            return { cost: 12 + weight * 2 };\n        case \"pickup\":\n            return { cost: 0 };\n        default:\n            throw new Error(\"Invalid method\");\n    }\n}"
+ },
+ {
+  "task": "shipping",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unsupported statement type: SwitchStatement. AJS has no `switch`. Use `if`/`else if`:\n  if (kind == 'a') {\n    // ...\n  } else if (kind == 'b') {\n    // ...\n  } at <source>:2:4",
+  "untyped": {
+   "outcome": "refused",
+   "why": "Unsupported statement type: SwitchStatement. AJS has no `switch`. Use `if`/`else if`:\n  if (kind == 'a') {\n    // ...\n  } else if (kind == 'b') {\n    // ...\n  } at <source>:2:4"
+  },
+  "code": "function solve(method: string, weight: number): { cost: number } {\n    switch (method) {\n        case \"post\":\n            return { cost: 5 + weight * 1 };\n        case \"courier\":\n            return { cost: 12 + weight * 2 };\n        case \"pickup\":\n            return { cost: 0 };\n        default:\n            throw new Error(\"Invalid method\");\n    }\n}"
+ },
+ {
+  "task": "shipping",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unsupported statement type: SwitchStatement. AJS has no `switch`. Use `if`/`else if`:\n  if (kind == 'a') {\n    // ...\n  } else if (kind == 'b') {\n    // ...\n  } at <source>:3:4",
+  "untyped": {
+   "outcome": "refused",
+   "why": "Unsupported statement type: SwitchStatement. AJS has no `switch`. Use `if`/`else if`:\n  if (kind == 'a') {\n    // ...\n  } else if (kind == 'b') {\n    // ...\n  } at <source>:3:4"
+  },
+  "code": "function solve(method: string, weight: number) {\n    let cost = 0;\n    switch (method) {\n        case \"post\":\n            cost = 5 + weight * 1;\n            break;\n        case \"courier\":\n            cost = 12 + weight * 2;\n            break;\n        case \"pickup\":\n            cost = 0;\n            break;\n        default:\n            cost = 0;\n    }\n    return { cost };\n}"
+ },
+ {
+  "task": "shipping",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unsupported statement type: SwitchStatement. AJS has no `switch`. Use `if`/`else if`:\n  if (kind == 'a') {\n    // ...\n  } else if (kind == 'b') {\n    // ...\n  } at <source>:3:4",
+  "untyped": {
+   "outcome": "refused",
+   "why": "Unsupported statement type: SwitchStatement. AJS has no `switch`. Use `if`/`else if`:\n  if (kind == 'a') {\n    // ...\n  } else if (kind == 'b') {\n    // ...\n  } at <source>:3:4"
+  },
+  "code": "function solve(method: \"post\" | \"courier\" | \"pickup\", weight: number) {\n    let cost = 0;\n    switch (method) {\n        case \"post\":\n            cost = 5 + weight * 1;\n            break;\n        case \"courier\":\n            cost = 12 + weight * 2;\n            break;\n        case \"pickup\":\n            cost = 0;\n            break;\n    }\n    return { cost };\n}"
+ },
+ {
+  "task": "validate",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:1:56",
+  "untyped": {
+   "outcome": "same"
+  },
+  "code": "function solve(user: { name: string, age: number, email?: string }): { errors: ('name' | 'age' | 'email')[] } {\n    const errors: ('name' | 'age' | 'email')[] = [];\n\n    if (!user.name) {\n        errors.push('name');\n    }\n\n    if (user.age < 18) {\n        errors.push('age');\n    }\n\n    if (!user.email || !user.email.includes('@')) {\n        errors.push('email');\n    }\n\n    return { errors };\n}"
+ },
+ {
+  "task": "validate",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:1:56",
+  "untyped": {
+   "outcome": "same"
+  },
+  "code": "function solve(user: { name: string, age: number, email?: string }): { errors: ('name' | 'age' | 'email')[] } {\n    const errors: ('name' | 'age' | 'email')[] = [];\n\n    if (!user.name) {\n        errors.push('name');\n    }\n\n    if (user.age < 18) {\n        errors.push('age');\n    }\n\n    const hasEmail = typeof user.email === 'string';\n    if (!hasEmail || !user.email.includes('@')) {\n        errors.push('email');\n    }\n\n    return { errors };\n}"
+ },
+ {
+  "task": "validate",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:1:36",
+  "untyped": {
+   "outcome": "same"
+  },
+  "code": "function solve(user: { name: string; age: number; email?: string }): { errors: ('name' | 'age' | 'email')[] } {\n    const errors: ('name' | 'age' | 'email')[] = [];\n\n    if (!user.name) {\n        errors.push('name');\n    }\n\n    if (user.age < 18) {\n        errors.push('age');\n    }\n\n    if (!user.email || !user.email.includes('@')) {\n        errors.push('email');\n    }\n\n    return { errors };\n}"
+ },
+ {
+  "task": "validate",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:1:56",
+  "untyped": {
+   "outcome": "same"
+  },
+  "code": "function solve(user: { name: string, age: number, email?: string }): { errors: string[] } {\n    const errors: string[] = [];\n\n    if (!user.name) {\n        errors.push(\"name\");\n    }\n\n    if (user.age < 18) {\n        errors.push(\"age\");\n    }\n\n    if (!user.email || !user.email.includes(\"@\")) {\n        errors.push(\"email\");\n    }\n\n    return { errors };\n}"
+ },
+ {
+  "task": "validate",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:1:36",
+  "untyped": {
+   "outcome": "same"
+  },
+  "code": "function solve(user: { name: string; age: number; email?: string }): { errors: (\"name\" | \"age\" | \"email\")[] } {\n    const errors: (\"name\" | \"age\" | \"email\")[] = [];\n\n    if (!user.name) {\n        errors.push(\"name\");\n    }\n\n    if (user.age < 18) {\n        errors.push(\"age\");\n    }\n\n    if (!user.email || !user.email.includes(\"@\")) {\n        errors.push(\"email\");\n    }\n\n    return { errors };\n}"
+ },
+ {
+  "task": "has-any",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:1:36",
+  "untyped": {
+   "outcome": "refused",
+   "why": "Method 'every' is not available in AsyncJS — use for...of, or map/filter/find/reduce with an arrow function at <source>:5:17"
+  },
+  "code": "function solve(orders: { id: string; customer: string; price: number; qty: number; paid: boolean }[], customer: string) {\n    const customerOrders = orders.filter(order => order.customer === customer);\n    return {\n        any: customerOrders.length > 0,\n        allPaid: customerOrders.every(order => order.paid)\n    };\n}"
+ },
+ {
+  "task": "has-any",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:1:42",
+  "untyped": {
+   "outcome": "refused",
+   "why": "Method 'every' is not available in AsyncJS — use for...of, or map/filter/find/reduce with an arrow function at <source>:5:17"
+  },
+  "code": "function solve(orders: Array<{ id: string; customer: string; price: number; qty: number; paid: boolean }>, customer: string) {\n    const customerOrders = orders.filter(order => order.customer === customer);\n\n    return {\n        any: customerOrders.length > 0,\n        allPaid: customerOrders.every(order => order.paid)\n    };\n}"
+ },
+ {
+  "task": "has-any",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:1:42",
+  "untyped": {
+   "outcome": "refused",
+   "why": "Method 'every' is not available in AsyncJS — use for...of, or map/filter/find/reduce with an arrow function at <source>:4:20"
+  },
+  "code": "function solve(orders: Array<{ id: string; customer: string; price: number; qty: number; paid: boolean }>, customer: string) {\n    const customerOrders = orders.filter(order => order.customer === customer);\n    const any = customerOrders.length > 0;\n    const allPaid = customerOrders.every(order => order.paid);\n\n    return { any, allPaid };\n}"
+ },
+ {
+  "task": "has-any",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:1:100",
+  "untyped": {
+   "outcome": "refused",
+   "why": "Method 'every' is not available in AsyncJS — use for...of, or map/filter/find/reduce with an arrow function at <source>:4:26"
+  },
+  "code": "function solve(orders: { id: string, customer: string, price: number, qty: number, paid: boolean }[], customer: string) {\n    const customerOrders = orders.filter(order => order.customer === customer);\n    const any = customerOrders.length > 0;\n    const allPaid = any ? customerOrders.every(order => order.paid) : true;\n\n    return { any, allPaid };\n}"
+ },
+ {
+  "task": "has-any",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:1:42",
+  "untyped": {
+   "outcome": "refused",
+   "why": "Method 'every' is not available in AsyncJS — use for...of, or map/filter/find/reduce with an arrow function at <source>:4:20"
+  },
+  "code": "function solve(orders: Array<{ id: string; customer: string; price: number; qty: number; paid: boolean }>, customer: string) {\n    const customerOrders = orders.filter(order => order.customer === customer);\n    const anyOrder = customerOrders.length > 0;\n    const allPaid = customerOrders.every(order => order.paid);\n    return { any: anyOrder, allPaid: allPaid };\n}"
+ },
+ {
+  "task": "stats",
+  "right": true,
+  "outcome": "refused",
+  "why": "Declared result: the example could not be read (Unexpected token (1:13)). A declared result is an example value: write { items: [''] } for a list of strings, not { items: string[] } at <source>:1:0",
+  "untyped": {
+   "outcome": "refused",
+   "why": "Spread (...) in a call's arguments is not supported in AJS. Pass each value, or reduce over the array:\n  const top = xs.reduce((m, x) => Math.max(m, x), xs[0]) at <source>:2:25"
+  },
+  "code": "function solve(values: number[]): { min: number; max: number; mean: number } {\n    const min = Math.min(...values);\n    const max = Math.max(...values);\n    const mean = values.reduce((sum, value) => sum + value, 0) / values.length;\n    return { min, max, mean };\n}"
+ },
+ {
+  "task": "stats",
+  "right": true,
+  "outcome": "refused",
+  "why": "Spread (...) in a call's arguments is not supported in AJS. Pass each value, or reduce over the array:\n  const top = xs.reduce((m, x) => Math.max(m, x), xs[0]) at <source>:2:25",
+  "untyped": {
+   "outcome": "refused",
+   "why": "Spread (...) in a call's arguments is not supported in AJS. Pass each value, or reduce over the array:\n  const top = xs.reduce((m, x) => Math.max(m, x), xs[0]) at <source>:2:25"
+  },
+  "code": "function solve(values: number[]): { min: number, max: number, mean: number } {\n    const min = Math.min(...values);\n    const max = Math.max(...values);\n    const sum = values.reduce((acc, val) => acc + val, 0);\n    const mean = sum / values.length;\n    return { min, max, mean };\n}"
+ },
+ {
+  "task": "stats",
+  "right": true,
+  "outcome": "refused",
+  "why": "Declared result: the example could not be read (Unexpected token (1:13)). A declared result is an example value: write { items: [''] } for a list of strings, not { items: string[] } at <source>:1:0",
+  "untyped": {
+   "outcome": "refused",
+   "why": "'throw' is not supported in AsyncJS. Use Error('message') to trigger error flow at <source>:3:8"
+  },
+  "code": "function solve(values: number[]): { min: number; max: number; mean: number } {\n    if (values.length === 0) {\n        throw new Error(\"Values list cannot be empty\");\n    }\n\n    const min = Math.min(...values);\n    const max = Math.max(...values);\n    const sum = values.reduce((acc, val) => acc + val, 0);\n    const mean = sum / values.length;\n\n    return { min, max, mean };\n}"
+ },
+ {
+  "task": "stats",
+  "right": true,
+  "outcome": "refused",
+  "why": "Declared result: the example could not be read (Unexpected token (1:13)). A declared result is an example value: write { items: [''] } for a list of strings, not { items: string[] } at <source>:1:0",
+  "untyped": {
+   "outcome": "refused",
+   "why": "'throw' is not supported in AsyncJS. Use Error('message') to trigger error flow at <source>:3:8"
+  },
+  "code": "function solve(values: number[]): { min: number; max: number; mean: number } {\n    if (values.length === 0) {\n        throw new Error(\"Values list must not be empty\");\n    }\n\n    const min = Math.min(...values);\n    const max = Math.max(...values);\n    const mean = values.reduce((sum, value) => sum + value, 0) / values.length;\n\n    return { min, max, mean };\n}"
+ },
+ {
+  "task": "unique",
+  "right": true,
+  "outcome": "refused",
+  "why": "Declared result: the example could not be read (Unexpected token (1:15)). A declared result is an example value: write { items: [''] } for a list of strings, not { items: string[] } at <source>:1:0",
+  "untyped": {
+   "outcome": "refused",
+   "why": "The 'new' keyword is not supported in AsyncJS. Use Set([items]) instead - no 'new' needed. at <source>:2:27"
+  },
+  "code": "function solve(tags: string[]): { tags: string[] } {\n    const uniqueTags = [...new Set(tags)].sort();\n    return { tags: uniqueTags };\n}"
+ },
+ {
+  "task": "stats",
+  "right": true,
+  "outcome": "refused",
+  "why": "Declared result: the example could not be read (Unexpected token (1:13)). A declared result is an example value: write { items: [''] } for a list of strings, not { items: string[] } at <source>:1:0",
+  "untyped": {
+   "outcome": "refused",
+   "why": "Spread (...) in a call's arguments is not supported in AJS. Pass each value, or reduce over the array:\n  const top = xs.reduce((m, x) => Math.max(m, x), xs[0]) at <source>:2:25"
+  },
+  "code": "function solve(values: number[]): { min: number; max: number; mean: number } {\n    const min = Math.min(...values);\n    const max = Math.max(...values);\n    const sum = values.reduce((acc, val) => acc + val, 0);\n    const mean = sum / values.length;\n    return { min, max, mean };\n}"
+ },
+ {
+  "task": "unique",
+  "right": true,
+  "outcome": "refused",
+  "why": "Declared result: the example could not be read (Unexpected token (1:15)). A declared result is an example value: write { items: [''] } for a list of strings, not { items: string[] } at <source>:1:0",
+  "untyped": {
+   "outcome": "refused",
+   "why": "The 'new' keyword is not supported in AsyncJS. Use Set([items]) instead - no 'new' needed. at <source>:2:27"
+  },
+  "code": "function solve(tags: string[]): { tags: string[] } {\n    const uniqueTags = [...new Set(tags)];\n    uniqueTags.sort();\n    return { tags: uniqueTags };\n}"
+ },
+ {
+  "task": "unique",
+  "right": true,
+  "outcome": "refused",
+  "why": "Declared result: the example could not be read (Unexpected token (1:15)). A declared result is an example value: write { items: [''] } for a list of strings, not { items: string[] } at <source>:1:0",
+  "untyped": {
+   "outcome": "refused",
+   "why": "The 'new' keyword is not supported in AsyncJS. Use Set([items]) instead - no 'new' needed. at <source>:2:27"
+  },
+  "code": "function solve(tags: string[]): { tags: string[] } {\n    const uniqueTags = [...new Set(tags)];\n    uniqueTags.sort();\n    return { tags: uniqueTags };\n}"
+ },
+ {
+  "task": "unique",
+  "right": true,
+  "outcome": "refused",
+  "why": "Declared result: the example could not be read (Unexpected token (1:15)). A declared result is an example value: write { items: [''] } for a list of strings, not { items: string[] } at <source>:1:0",
+  "untyped": {
+   "outcome": "refused",
+   "why": "The 'new' keyword is not supported in AsyncJS. Use Set([items]) instead - no 'new' needed. at <source>:2:27"
+  },
+  "code": "function solve(tags: string[]): { tags: string[] } {\n    const uniqueTags = [...new Set(tags)];\n    uniqueTags.sort();\n    return { tags: uniqueTags };\n}"
+ },
+ {
+  "task": "unique",
+  "right": true,
+  "outcome": "refused",
+  "why": "Declared result: the example could not be read (Unexpected token (1:15)). A declared result is an example value: write { items: [''] } for a list of strings, not { items: string[] } at <source>:1:0",
+  "untyped": {
+   "outcome": "refused",
+   "why": "The 'new' keyword is not supported in AsyncJS. Use Set([items]) instead - no 'new' needed. at <source>:2:27"
+  },
+  "code": "function solve(tags: string[]): { tags: string[] } {\n    const uniqueTags = [...new Set(tags)];\n    uniqueTags.sort((a, b) => a.localeCompare(b));\n    return { tags: uniqueTags };\n}"
+ },
+ {
+  "task": "first-gap",
+  "right": true,
+  "outcome": "same",
+  "untyped": {
+   "outcome": "same"
+  },
+  "code": "function solve(ids: number[]): { missing: number } {\n    let expected = 1;\n    for (const id of ids) {\n        if (id !== expected) {\n            return { missing: expected };\n        }\n        expected++;\n    }\n    return { missing: ids.length + 1 };\n}"
+ },
+ {
+  "task": "first-gap",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unsupported statement type: ForStatement. AJS has no `for` loops. Use `while` with a counter:\n  let i = 0\n  while (i < items.length) {\n    // ...\n    i = i + 1\n  } at <source>:2:4",
+  "untyped": {
+   "outcome": "refused",
+   "why": "Unsupported statement type: ForStatement. AJS has no `for` loops. Use `while` with a counter:\n  let i = 0\n  while (i < items.length) {\n    // ...\n    i = i + 1\n  } at <source>:2:4"
+  },
+  "code": "function solve(ids: number[]): { missing: number } {\n    for (let i = 1; i <= ids.length + 1; i++) {\n        if (!ids.includes(i)) {\n            return { missing: i };\n        }\n    }\n    return { missing: ids.length + 1 };\n}"
+ },
+ {
+  "task": "first-gap",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unsupported statement type: ForStatement. AJS has no `for` loops. Use `while` with a counter:\n  let i = 0\n  while (i < items.length) {\n    // ...\n    i = i + 1\n  } at <source>:2:4",
+  "untyped": {
+   "outcome": "refused",
+   "why": "Unsupported statement type: ForStatement. AJS has no `for` loops. Use `while` with a counter:\n  let i = 0\n  while (i < items.length) {\n    // ...\n    i = i + 1\n  } at <source>:2:4"
+  },
+  "code": "function solve(ids: number[]): { missing: number } {\n    for (let i = 1; i <= ids.length + 1; i++) {\n        if (!ids.includes(i)) {\n            return { missing: i };\n        }\n    }\n    return { missing: ids.length + 1 };\n}"
+ },
+ {
+  "task": "first-gap",
+  "right": true,
+  "outcome": "same",
+  "untyped": {
+   "outcome": "same"
+  },
+  "code": "function solve(ids: number[]): { missing: number } {\n    const n = ids.length;\n    let totalSum = (n + 1) * (n + 2) / 2;\n    let actualSum = ids.reduce((sum, id) => sum + id, 0);\n    return { missing: totalSum - actualSum };\n}"
+ },
+ {
+  "task": "first-gap",
+  "right": true,
+  "outcome": "same",
+  "untyped": {
+   "outcome": "same"
+  },
+  "code": "function solve(ids: number[]): { missing: number } {\n    let expected = 1;\n    for (const id of ids) {\n        if (id !== expected) {\n            return { missing: expected };\n        }\n        expected++;\n    }\n    return { missing: expected };\n}"
+ },
+ {
+  "task": "update",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:1:36",
+  "untyped": {
+   "outcome": "refused",
+   "why": "'map' with a callback is a statement in AJS, not part of an expression. Assign it first:\n  const out = xs.map((x) => x * 2)\n  return { out } at <source>:3:16"
+  },
+  "code": "function solve(orders: { id: string; customer: string; price: number; qty: number; paid: boolean }[], id: string, discount: number) {\n    return {\n        orders: orders.map(order =>\n            order.id === id\n                ? { ...order, price: order.price * (1 - discount), paid: true }\n                : order\n        )\n    };\n}"
+ },
+ {
+  "task": "update",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:1:36",
+  "untyped": {
+   "outcome": "same"
+  },
+  "code": "function solve(orders: { id: string; customer: string; price: number; qty: number; paid: boolean }[], id: string, discount: number): { orders: { id: string; customer: string; price: number; qty: number; paid: boolean }[] } {\n    const updatedOrders = orders.map(order => {\n        if (order.id === id) {\n            return {\n                ...order,\n                price: order.price * (1 - discount),\n                paid: true\n            };\n        }\n        return order;\n    });\n\n    return { orders: updatedOrders };\n}"
+ },
+ {
+  "task": "update",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:1:106",
+  "untyped": {
+   "outcome": "refused",
+   "why": "'map' with a callback is a statement in AJS, not part of an expression. Assign it first:\n  const out = xs.map((x) => x * 2)\n  return { out } at <source>:3:16"
+  },
+  "code": "function solve(orders: Array<{ id: string, customer: string, price: number, qty: number, paid: boolean }>, id: string, discount: number) {\n    return {\n        orders: orders.map(order =>\n            order.id === id\n                ? { ...order, price: order.price * (1 - discount), paid: true }\n                : order\n        )\n    };\n}"
+ },
+ {
+  "task": "update",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:1:36",
+  "untyped": {
+   "outcome": "refused",
+   "why": "'map' with a callback is a statement in AJS, not part of an expression. Assign it first:\n  const out = xs.map((x) => x * 2)\n  return { out } at <source>:3:16"
+  },
+  "code": "function solve(orders: { id: string; customer: string; price: number; qty: number; paid: boolean }[], id: string, discount: number) {\n    return {\n        orders: orders.map(order => {\n            if (order.id === id) {\n                return { ...order, price: order.price * (1 - discount), paid: true };\n            }\n            return order;\n        })\n    };\n}"
+ },
+ {
+  "task": "update",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:1:42",
+  "untyped": {
+   "outcome": "refused",
+   "why": "'map' with a callback is a statement in AJS, not part of an expression. Assign it first:\n  const out = xs.map((x) => x * 2)\n  return { out } at <source>:3:16"
+  },
+  "code": "function solve(orders: Array<{ id: string; customer: string; price: number; qty: number; paid: boolean }>, id: string, discount: number) {\n    return {\n        orders: orders.map(order =>\n            order.id === id\n                ? { ...order, price: order.price * (1 - discount), paid: true }\n                : order\n        )\n    };\n}"
+ },
+ {
+  "task": "query",
+  "right": true,
+  "outcome": "refused",
+  "why": "Missing initializer in const declaration at <source>:2:16",
+  "untyped": {
+   "outcome": "refused",
+   "why": "AJS has no destructuring. Read each value on its own line:\n  const value = pair.split(…)\n  const name = value[0]\n  const value = value[1] at <source>:5:14"
+  },
+  "code": "function solve(query: string): { values: Record<string, string> } {\n    const values: Record<string, string> = {};\n    const pairs = query.split('&');\n    for (const pair of pairs) {\n        const [name, value] = pair.split('=');\n        values[name] = decodeURIComponent(value || '');\n    }\n    return { values };\n}"
+ },
+ {
+  "task": "query",
+  "right": true,
+  "outcome": "refused",
+  "why": "Missing initializer in const declaration at <source>:2:16",
+  "untyped": {
+   "outcome": "refused",
+   "why": "AJS has no destructuring. Read each value on its own line:\n  const value = pair.split(…)\n  const name = value[0]\n  const value = value[1] at <source>:5:14"
+  },
+  "code": "function solve(query: string): { values: Record<string, string> } {\n    const values: Record<string, string> = {};\n    const pairs = query.split('&');\n\n    for (const pair of pairs) {\n        const [name, value] = pair.split('=');\n        values[name] = decodeURIComponent(value || '');\n    }\n\n    return { values };\n}"
+ },
+ {
+  "task": "query",
+  "right": true,
+  "outcome": "refused",
+  "why": "Declared result: the example could not be read (Unexpected token (1:31)). A declared result is an example value: write { items: [''] } for a list of strings, not { items: string[] } at <source>:1:0",
+  "untyped": {
+   "outcome": "refused",
+   "why": "AJS has no destructuring. Read each value on its own line:\n  const value = pair.split(…)\n  const name = value[0]\n  const value = value[1] at <source>:5:14"
+  },
+  "code": "function solve(query: string): { values: Record<string, string> } {\n    const result = {};\n    const pairs = query.split('&');\n    for (const pair of pairs) {\n        const [name, value] = pair.split('=');\n        if (name && value !== undefined) {\n            result[name] = decodeURIComponent(value);\n        }\n    }\n    return { values: result };\n}"
+ },
+ {
+  "task": "query",
+  "right": true,
+  "outcome": "refused",
+  "why": "Declared result: the example could not be read (Unexpected token (1:31)). A declared result is an example value: write { items: [''] } for a list of strings, not { items: string[] } at <source>:1:0",
+  "untyped": {
+   "outcome": "refused",
+   "why": "AJS has no destructuring. Read each value on its own line:\n  const value = pair.split(…)\n  const name = value[0]\n  const value = value[1] at <source>:5:14"
+  },
+  "code": "function solve(query: string): { values: Record<string, string> } {\n    const result = {};\n    const pairs = query.split('&');\n    for (const pair of pairs) {\n        const [name, value] = pair.split('=');\n        result[name] = decodeURIComponent(value || '');\n    }\n    return { values: result };\n}"
+ },
+ {
+  "task": "query",
+  "right": true,
+  "outcome": "refused",
+  "why": "Missing initializer in const declaration at <source>:2:16",
+  "untyped": {
+   "outcome": "refused",
+   "why": "AJS has no destructuring. Read each value on its own line:\n  const value = pair.split(…)\n  const name = value[0]\n  const value = value[1] at <source>:5:14"
+  },
+  "code": "function solve(query: string): { values: Record<string, string> } {\n    const result: Record<string, string> = {};\n    const pairs = query.split('&');\n    for (const pair of pairs) {\n        const [name, value] = pair.split('=');\n        result[name] = value;\n    }\n    return { values: result };\n}"
+ }
+]

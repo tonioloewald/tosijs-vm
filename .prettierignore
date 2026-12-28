@@ -4,3 +4,4 @@ src/ajs/corpus
 .github/workflows/publish.yml
 .site
 site/docs.json
+grok/results

@@ -92,6 +92,8 @@ tjs-lang's, not a file someone deleted.
 - `src/pattern/`: `tosijs-vm/pattern`, text search atoms written on the public surface, as a host's are.
 - `site/`: the doc site, https://vm.tosijs.net. `gh workflow run pages.yml` deploys it, and so does a
   release tag. Its packages are dev dependencies only.
+- `grok/`: asks a model that is told nothing about AJS for TypeScript, and counts what AJS refuses. Run it
+  before and after a change to the language (owner, 2026-12-28). `grok/results/` holds the readings.
 - `src/builder.ts`: the fluent builder (`vm.Agent`), which writes version 1 programs.
 
 ## Commands
