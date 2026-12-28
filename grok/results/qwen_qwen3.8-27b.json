@@ -1,0 +1,416 @@
+[
+ {
+  "task": "total",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:3:14",
+  "untyped": {
+   "outcome": "same"
+  },
+  "code": "function solve(\n  orders: {\n    id: string;\n    customer: string;\n    price: number;\n    qty: number;\n    paid: boolean;\n  }[],\n  taxRate: number\n): { net: number; tax: number } {\n  const net = orders.reduce((sum, order) => sum + order.price * order.qty, 0);\n  const tax = net * taxRate;\n  return { net, tax };\n}"
+ },
+ {
+  "task": "total",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:3:14",
+  "untyped": {
+   "outcome": "same"
+  },
+  "code": "function solve(\n  orders: {\n    id: string;\n    customer: string;\n    price: number;\n    qty: number;\n    paid: boolean;\n  }[],\n  taxRate: number\n): { net: number; tax: number } {\n  const net = orders.reduce((total, order) => total + order.price * order.qty, 0);\n  const tax = net * taxRate;\n  return { net, tax };\n}"
+ },
+ {
+  "task": "unpaid",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:2:12",
+  "untyped": {
+   "outcome": "refused",
+   "why": "'filter' with a callback is a statement in AJS, not part of an expression. Assign it first:\n  const out = xs.filter((x) => x * 2)\n  return { out } at <source>:2:16"
+  },
+  "code": "function solve(orders: {\n  id: string;\n  customer: string;\n  price: number;\n  qty: number;\n  paid: boolean;\n}[]): { ids: string[]; count: number } {\n  const ids = orders.filter((order) => !order.paid).map((order) => order.id);\n  return { ids, count: ids.length };\n}"
+ },
+ {
+  "task": "total",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:2:23",
+  "untyped": {
+   "outcome": "same"
+  },
+  "code": "function solve(\n  orders: { id: string; customer: string; price: number; qty: number; paid: boolean }[],\n  taxRate: number\n): { net: number; tax: number } {\n  const net = orders.reduce((sum, order) => sum + order.price * order.qty, 0);\n  const tax = net * taxRate;\n  return { net, tax };\n}"
+ },
+ {
+  "task": "unpaid",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:3:14",
+  "untyped": {
+   "outcome": "refused",
+   "why": "'filter' with a callback is a statement in AJS, not part of an expression. Assign it first:\n  const out = xs.filter((x) => x * 2)\n  return { out } at <source>:2:16"
+  },
+  "code": "function solve(\n  orders: {\n    id: string;\n    customer: string;\n    price: number;\n    qty: number;\n    paid: boolean;\n  }[]\n): { ids: string[]; count: number } {\n  const ids = orders.filter((order) => !order.paid).map((order) => order.id);\n  return { ids, count: ids.length };\n}"
+ },
+ {
+  "task": "unpaid",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:3:14",
+  "untyped": {
+   "outcome": "refused",
+   "why": "'map' with a callback is a statement in AJS, not part of an expression. Assign it first:\n  const out = xs.map((x) => x * 2)\n  return { out } at <source>:4:13"
+  },
+  "code": "function solve(\n  orders: {\n    id: string;\n    customer: string;\n    price: number;\n    qty: number;\n    paid: boolean;\n  }[]\n): { ids: string[]; count: number } {\n  const unpaid = orders.filter((order) => !order.paid);\n  return {\n    ids: unpaid.map((order) => order.id),\n    count: unpaid.length,\n  };\n}"
+ },
+ {
+  "task": "by-customer",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:3:14",
+  "untyped": {
+   "outcome": "refused",
+   "why": "Only simple variable assignment is supported: AJS does not change a member in place. Build a new value and assign it:\n  totals = { ...totals, ...Object.fromEntries([[order.customer, …]]) }\nor, for an array:\n  totals = totals.with(order.customer, …) at <source>:4:8"
+  },
+  "code": "function solve(\n  orders: {\n    id: string;\n    customer: string;\n    price: number;\n    qty: number;\n    paid: boolean;\n  }[]\n): { totals: Record<string, number> } {\n  const totals: Record<string, number> = {};\n\n  for (const order of orders) {\n    totals[order.customer] = (totals[order.customer] ?? 0) + order.price * order.qty;\n  }\n\n  return { totals };\n}"
+ },
+ {
+  "task": "by-customer",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:3:14",
+  "untyped": {
+   "outcome": "refused",
+   "why": "Only simple variable assignment is supported: AJS does not change a member in place. Build a new value and assign it:\n  totals = { ...totals, ...Object.fromEntries([[order.customer, …]]) }\nor, for an array:\n  totals = totals.with(order.customer, …) at <source>:4:8"
+  },
+  "code": "function solve(\n  orders: {\n    id: string;\n    customer: string;\n    price: number;\n    qty: number;\n    paid: boolean;\n  }[]\n): { totals: Record<string, number> } {\n  const totals: Record<string, number> = {};\n\n  for (const order of orders) {\n    totals[order.customer] = (totals[order.customer] ?? 0) + order.price * order.qty;\n  }\n\n  return { totals };\n}"
+ },
+ {
+  "task": "by-customer",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:3:14",
+  "untyped": {
+   "outcome": "refused",
+   "why": "Only simple variable assignment is supported: AJS does not change a member in place. Build a new value and assign it:\n  totals = { ...totals, ...Object.fromEntries([[order.customer, …]]) }\nor, for an array:\n  totals = totals.with(order.customer, …) at <source>:4:8"
+  },
+  "code": "function solve(\n  orders: {\n    id: string;\n    customer: string;\n    price: number;\n    qty: number;\n    paid: boolean;\n  }[]\n): { totals: Record<string, number> } {\n  const totals: Record<string, number> = {};\n\n  for (const order of orders) {\n    totals[order.customer] =\n      (totals[order.customer] ?? 0) + order.price * order.qty;\n  }\n\n  return { totals };\n}"
+ },
+ {
+  "task": "top",
+  "right": false,
+  "unanswered": "The operation timed out."
+ },
+ {
+  "task": "top",
+  "right": false,
+  "unanswered": "The operation timed out."
+ },
+ {
+  "task": "numbered",
+  "right": true,
+  "outcome": "refused",
+  "why": "Declared result: the example could not be read (Unexpected token (1:16)). A declared result is an example value: write { items: [''] } for a list of strings, not { items: string[] } at <source>:1:0",
+  "untyped": {
+   "outcome": "refused",
+   "why": "'map' with a callback is a statement in AJS, not part of an expression. Assign it first:\n  const out = xs.map((x) => x * 2)\n  return { out } at <source>:3:15"
+  },
+  "code": "function solve(names: string[]): { lines: string[] } {\n  return {\n    lines: names.map((name, index) => `${index + 1}. ${name}`),\n  };\n}"
+ },
+ {
+  "task": "numbered",
+  "right": true,
+  "outcome": "refused",
+  "why": "Declared result: the example could not be read (Unexpected token (1:16)). A declared result is an example value: write { items: [''] } for a list of strings, not { items: string[] } at <source>:1:0",
+  "untyped": {
+   "outcome": "refused",
+   "why": "'map' with a callback is a statement in AJS, not part of an expression. Assign it first:\n  const out = xs.map((x) => x * 2)\n  return { out } at <source>:3:15"
+  },
+  "code": "function solve(names: string[]): { lines: string[] } {\n  return {\n    lines: names.map((name, index) => `${index + 1}. ${name}`),\n  };\n}"
+ },
+ {
+  "task": "numbered",
+  "right": true,
+  "outcome": "refused",
+  "why": "Declared result: the example could not be read (Unexpected token (1:16)). A declared result is an example value: write { items: [''] } for a list of strings, not { items: string[] } at <source>:1:0",
+  "untyped": {
+   "outcome": "refused",
+   "why": "'map' with a callback is a statement in AJS, not part of an expression. Assign it first:\n  const out = xs.map((x) => x * 2)\n  return { out } at <source>:3:15"
+  },
+  "code": "function solve(names: string[]): { lines: string[] } {\n  return {\n    lines: names.map((name, index) => `${index + 1}. ${name}`)\n  };\n}"
+ },
+ {
+  "task": "top",
+  "right": false,
+  "unanswered": "The operation timed out."
+ },
+ {
+  "task": "slug",
+  "right": false,
+  "unanswered": "The operation timed out."
+ },
+ {
+  "task": "slug",
+  "right": false,
+  "unanswered": "The operation timed out."
+ },
+ {
+  "task": "word-count",
+  "right": true,
+  "outcome": "refused",
+  "why": "Missing initializer in const declaration at <source>:2:14",
+  "untyped": {
+   "outcome": "refused",
+   "why": "'filter' with a callback is a statement in AJS, not part of an expression. Assign it first:\n  const out = xs.filter((x) => x * 2)\n  return { out } at <source>:3:23"
+  },
+  "code": "function solve(text: string): { counts: Record<string, number> } {\n  const counts: Record<string, number> = {};\n\n  for (const word of text.split(\" \").filter((w) => w.length > 0)) {\n    const key = word.toLowerCase();\n    counts[key] = (counts[key] ?? 0) + 1;\n  }\n\n  return { counts };\n}"
+ },
+ {
+  "task": "word-count",
+  "right": true,
+  "outcome": "refused",
+  "why": "Missing initializer in const declaration at <source>:2:14",
+  "untyped": {
+   "outcome": "refused",
+   "why": "'filter' with a callback is a statement in AJS, not part of an expression. Assign it first:\n  const out = xs.filter((x) => x * 2)\n  return { out } at <source>:3:23"
+  },
+  "code": "function solve(text: string): { counts: Record<string, number> } {\n  const counts: Record<string, number> = {};\n\n  for (const word of text.split(\" \").filter((w) => w !== \"\")) {\n    const key = word.toLowerCase();\n    counts[key] = (counts[key] ?? 0) + 1;\n  }\n\n  return { counts };\n}"
+ },
+ {
+  "task": "slug",
+  "right": false,
+  "unanswered": "The operation timed out."
+ },
+ {
+  "task": "grade",
+  "right": true,
+  "outcome": "same",
+  "untyped": {
+   "outcome": "same"
+  },
+  "code": "function solve(score: number): { grade: \"A\" | \"B\" | \"C\" | \"F\" } {\n  if (score >= 90) {\n    return { grade: \"A\" };\n  }\n  if (score >= 80) {\n    return { grade: \"B\" };\n  }\n  if (score >= 70) {\n    return { grade: \"C\" };\n  }\n  return { grade: \"F\" };\n}"
+ },
+ {
+  "task": "word-count",
+  "right": true,
+  "outcome": "refused",
+  "why": "Missing initializer in const declaration at <source>:2:14",
+  "untyped": {
+   "outcome": "refused",
+   "why": "Unsupported statement type: ContinueStatement. AJS has no `continue`. Put the rest of the body under `if`:\n  let i = 0\n  while (i < items.length) {\n    let skip = items[i] == kind\n    i = i + 1\n    if (!skip) {\n      // ...\n    }\n  } at <source>:5:12"
+  },
+  "code": "function solve(text: string): { counts: Record<string, number> } {\n  const counts: Record<string, number> = {};\n\n  for (const word of text.split(\" \")) {\n    if (word.length === 0) continue;\n\n    const key = word.toLowerCase();\n    counts[key] = (counts[key] || 0) + 1;\n  }\n\n  return { counts };\n}"
+ },
+ {
+  "task": "grade",
+  "right": true,
+  "outcome": "same",
+  "untyped": {
+   "outcome": "same"
+  },
+  "code": "function solve(score: number): { grade: \"A\" | \"B\" | \"C\" | \"F\" } {\n  if (score >= 90) {\n    return { grade: \"A\" };\n  }\n  if (score >= 80) {\n    return { grade: \"B\" };\n  }\n  if (score >= 70) {\n    return { grade: \"C\" };\n  }\n  return { grade: \"F\" };\n}"
+ },
+ {
+  "task": "grade",
+  "right": true,
+  "outcome": "same",
+  "untyped": {
+   "outcome": "same"
+  },
+  "code": "function solve(score: number): { grade: string } {\n  if (score >= 90) return { grade: \"A\" };\n  if (score >= 80) return { grade: \"B\" };\n  if (score >= 70) return { grade: \"C\" };\n  return { grade: \"F\" };\n}"
+ },
+ {
+  "task": "shipping",
+  "right": true,
+  "outcome": "same",
+  "untyped": {
+   "outcome": "same"
+  },
+  "code": "function solve(method: \"post\" | \"courier\" | \"pickup\", weight: number): { cost: number } {\n  if (method === \"post\") {\n    return { cost: 5 + weight };\n  }\n\n  if (method === \"courier\") {\n    return { cost: 12 + 2 * weight };\n  }\n\n  return { cost: 0 };\n}"
+ },
+ {
+  "task": "shipping",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:2:10",
+  "untyped": {
+   "outcome": "same"
+  },
+  "code": "function solve(method: \"post\" | \"courier\" | \"pickup\", weight: number): { cost: number } {\n  let cost: number;\n\n  if (method === \"post\") {\n    cost = 5 + weight;\n  } else if (method === \"courier\") {\n    cost = 12 + 2 * weight;\n  } else {\n    cost = 0;\n  }\n\n  return { cost };\n}"
+ },
+ {
+  "task": "shipping",
+  "right": true,
+  "outcome": "same",
+  "untyped": {
+   "outcome": "same"
+  },
+  "code": "function solve(method: \"post\" | \"courier\" | \"pickup\", weight: number): { cost: number } {\n  if (method === \"post\") {\n    return { cost: 5 + weight };\n  }\n  if (method === \"courier\") {\n    return { cost: 12 + 2 * weight };\n  }\n  return { cost: 0 };\n}"
+ },
+ {
+  "task": "validate",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:1:36",
+  "untyped": {
+   "outcome": "same"
+  },
+  "code": "function solve(user: { name: string; age: number; email?: string | null }): { errors: string[] } {\n  const errors: string[] = [];\n\n  if (!user.name) {\n    errors.push(\"name\");\n  }\n\n  if (user.age < 18) {\n    errors.push(\"age\");\n  }\n\n  if (user.email === undefined || user.email === null || user.email.indexOf(\"@\") === -1) {\n    errors.push(\"email\");\n  }\n\n  return { errors };\n}"
+ },
+ {
+  "task": "validate",
+  "right": false,
+  "unanswered": "The operation timed out."
+ },
+ {
+  "task": "validate",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:1:36",
+  "untyped": {
+   "outcome": "same"
+  },
+  "code": "function solve(user: { name: string; age: number; email?: string }): { errors: string[] } {\n  const errors: string[] = [];\n\n  if (!user.name) {\n    errors.push(\"name\");\n  }\n\n  if (user.age < 18) {\n    errors.push(\"age\");\n  }\n\n  if (!user.email || user.email.indexOf(\"@\") === -1) {\n    errors.push(\"email\");\n  }\n\n  return { errors };\n}"
+ },
+ {
+  "task": "has-any",
+  "right": false,
+  "unanswered": "The operation timed out."
+ },
+ {
+  "task": "has-any",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:2:23",
+  "untyped": {
+   "outcome": "refused",
+   "why": "Method 'every' is not available in AsyncJS — use for...of, or map/filter/find/reduce with an arrow function at <source>:4:20"
+  },
+  "code": "function solve(\n  orders: { id: string; customer: string; price: number; qty: number; paid: boolean }[],\n  customer: string\n): { any: boolean; allPaid: boolean } {\n  const customerOrders = orders.filter((order) => order.customer === customer);\n  const hasAny = customerOrders.length > 0;\n  const allPaid = customerOrders.every((order) => order.paid);\n\n  return { any: hasAny, allPaid };\n}"
+ },
+ {
+  "task": "stats",
+  "right": true,
+  "outcome": "refused",
+  "why": "Declared result: the example could not be read (Unexpected token (1:13)). A declared result is an example value: write { items: [''] } for a list of strings, not { items: string[] } at <source>:1:0",
+  "untyped": {
+   "outcome": "same"
+  },
+  "code": "function solve(values: number[]): { min: number; max: number; mean: number } {\n  let min = Infinity;\n  let max = -Infinity;\n  let sum = 0;\n\n  for (const value of values) {\n    if (value < min) min = value;\n    if (value > max) max = value;\n    sum += value;\n  }\n\n  return { min, max, mean: sum / values.length };\n}"
+ },
+ {
+  "task": "has-any",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:3:14",
+  "untyped": {
+   "outcome": "refused",
+   "why": "Method 'every' is not available in AsyncJS — use for...of, or map/filter/find/reduce with an arrow function at <source>:5:17"
+  },
+  "code": "function solve(\n  orders: {\n    id: string;\n    customer: string;\n    price: number;\n    qty: number;\n    paid: boolean;\n  }[],\n  customer: string\n): {\n  any: boolean;\n  allPaid: boolean;\n} {\n  const customerOrders = orders.filter((order) => order.customer === customer);\n\n  return {\n    any: customerOrders.length > 0,\n    allPaid: customerOrders.every((order) => order.paid),\n  };\n}"
+ },
+ {
+  "task": "stats",
+  "right": true,
+  "outcome": "refused",
+  "why": "Declared result: the example could not be read (Unexpected token (1:13)). A declared result is an example value: write { items: [''] } for a list of strings, not { items: string[] } at <source>:1:0",
+  "untyped": {
+   "outcome": "same"
+  },
+  "code": "function solve(values: number[]): { min: number; max: number; mean: number } {\n  let min = values[0];\n  let max = values[0];\n  let sum = 0;\n\n  for (const value of values) {\n    if (value < min) min = value;\n    if (value > max) max = value;\n    sum += value;\n  }\n\n  return {\n    min,\n    max,\n    mean: sum / values.length,\n  };\n}"
+ },
+ {
+  "task": "unique",
+  "right": true,
+  "outcome": "refused",
+  "why": "Declared result: the example could not be read (Unexpected token (1:15)). A declared result is an example value: write { items: [''] } for a list of strings, not { items: string[] } at <source>:1:0",
+  "untyped": {
+   "outcome": "refused",
+   "why": "The 'new' keyword is not supported in AsyncJS. Use Set([items]) instead - no 'new' needed. at <source>:2:23"
+  },
+  "code": "function solve(tags: string[]): { tags: string[] } {\n  return { tags: [...new Set(tags)].sort() };\n}"
+ },
+ {
+  "task": "stats",
+  "right": false,
+  "unanswered": "The operation timed out."
+ },
+ {
+  "task": "unique",
+  "right": true,
+  "outcome": "refused",
+  "why": "Declared result: the example could not be read (Unexpected token (1:15)). A declared result is an example value: write { items: [''] } for a list of strings, not { items: string[] } at <source>:1:0",
+  "untyped": {
+   "outcome": "refused",
+   "why": "The 'new' keyword is not supported in AsyncJS. Use Set([items]) instead - no 'new' needed. at <source>:2:30"
+  },
+  "code": "function solve(tags: string[]): { tags: string[] } {\n  return { tags: Array.from(new Set(tags)).sort() };\n}"
+ },
+ {
+  "task": "unique",
+  "right": true,
+  "outcome": "refused",
+  "why": "Declared result: the example could not be read (Unexpected token (1:15)). A declared result is an example value: write { items: [''] } for a list of strings, not { items: string[] } at <source>:1:0",
+  "untyped": {
+   "outcome": "refused",
+   "why": "The 'new' keyword is not supported in AsyncJS. Use Set([items]) instead - no 'new' needed. at <source>:2:30"
+  },
+  "code": "function solve(tags: string[]): { tags: string[] } {\n  return { tags: Array.from(new Set(tags)).sort() };\n}"
+ },
+ {
+  "task": "first-gap",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unsupported statement type: BreakStatement. AJS has no `break`. End the loop through its own test:\n  let i = 0\n  let done = false\n  while (!done && i < items.length) {\n    if (items[i] == kind) { done = true } else { i = i + 1 }\n  } at <source>:8:6",
+  "untyped": {
+   "outcome": "refused",
+   "why": "Unsupported statement type: BreakStatement. AJS has no `break`. End the loop through its own test:\n  let i = 0\n  let done = false\n  while (!done && i < items.length) {\n    if (items[i] == kind) { done = true } else { i = i + 1 }\n  } at <source>:8:12"
+  },
+  "code": "function solve(ids: number[]): { missing: number } {\n  let missing = 1;\n\n  for (const id of ids) {\n    if (id === missing) {\n      missing++;\n    } else if (id > missing) {\n      break;\n    }\n  }\n\n  return { missing };\n}"
+ },
+ {
+  "task": "first-gap",
+  "right": false,
+  "unanswered": "The operation timed out."
+ },
+ {
+  "task": "update",
+  "right": true,
+  "outcome": "refused",
+  "why": "Unexpected token at <source>:3:14",
+  "untyped": {
+   "outcome": "refused",
+   "why": "'map' with a callback is a statement in AJS, not part of an expression. Assign it first:\n  const out = xs.map((x) => x * 2)\n  return { out } at <source>:3:16"
+  },
+  "code": "function solve(\n  orders: Array<{\n    id: string;\n    customer: string;\n    price: number;\n    qty: number;\n    paid: boolean;\n  }>,\n  id: string,\n  discount: number\n): {\n  orders: Array<{\n    id: string;\n    customer: string;\n    price: number;\n    qty: number;\n    paid: boolean;\n  }>;\n} {\n  return {\n    orders: orders.map((order) =>\n      order.id === id\n        ? { ...order, price: order.price * (1 - discount), paid: true }\n        : order\n    ),\n  };\n}"
+ },
+ {
+  "task": "first-gap",
+  "right": false,
+  "unanswered": "The operation timed out."
+ },
+ {
+  "task": "update",
+  "right": false,
+  "unanswered": "The operation timed out."
+ },
+ {
+  "task": "update",
+  "right": false,
+  "unanswered": "The operation timed out."
+ },
+ {
+  "task": "query",
+  "right": false,
+  "unanswered": "The operation timed out."
+ },
+ {
+  "task": "query",
+  "right": false,
+  "unanswered": "The operation timed out."
+ },
+ {
+  "task": "query",
+  "right": false,
+  "code": ""
+ }
+]
