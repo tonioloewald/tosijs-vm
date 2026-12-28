@@ -122,6 +122,7 @@ describe('what a run costs is what fuel says (R1)', () => {
     // The quickest of three: a busy machine is not the price (1,531 ms once on GitHub's runner,
     // under the dogfood lane's load). A run that freezes the array is slow every time.
     let quickest = Infinity
+    const errors: unknown[] = []
     for (let reading = 0; reading < 3 && quickest >= 1500; reading++) {
       const t = performance.now()
       const r = await run(
@@ -137,9 +138,11 @@ describe('what a run costs is what fuel says (R1)', () => {
         { input: { big } },
         { argsMaxBytes: 8 * 1024 * 1024 }
       )
-      expect(r.error?.message).toBeUndefined()
       quickest = Math.min(quickest, performance.now() - t)
+      if (r.error) errors.push(r.error.message)
     }
+    // checked once, so that the number of checks doesn't depend on the clock
+    expect(errors).toEqual([])
     // Measured: well under 100ms. With each evaluation freezing the array: about 3s.
     expect(quickest).toBeLessThan(1500)
   })
