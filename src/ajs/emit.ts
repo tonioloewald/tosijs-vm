@@ -1000,14 +1000,117 @@ function transformExpressionStatement(
     )
   }
 
-  // Other expressions (e.g., just a value) - no-op
-  ctx.warnings.push({
-    message: 'Expression statement has no effect',
-    line: getLocation(stmt).line,
-    column: getLocation(stmt).column,
-  })
+  // Anything else was dropped here, so `ok || Error('no')` and `ok && storeSet(…)` did nothing
+  // (#3837). With a call in it, `a && b`, `a || b` and `a ? b : c` are the `if` they mean, where a
+  // call may be an atom's; the rest is evaluated.
+  if (!mayAct(expr))
+    ctx.warnings.push({
+      message: 'Expression statement has no effect',
+      line: getLocation(stmt).line,
+      column: getLocation(stmt).column,
+    })
+  else if (expr.type === 'ConditionalExpression')
+    return transformIfStatement(
+      ifOf(expr, expr.test, expr.consequent, expr.alternate),
+      ctx
+    )
+  else if (expr.type === 'LogicalExpression' && expr.operator !== '??')
+    return transformIfStatement(
+      ifOf(
+        expr,
+        expr.operator === '&&'
+          ? expr.left
+          : {
+              ...expr,
+              type: 'UnaryExpression',
+              operator: '!',
+              argument: expr.left,
+            },
+        expr.right
+      ),
+      ctx
+    )
+  if (isInert(expr)) return null
+  return { op: 'evaluate', value: expressionToExprNode(expr, ctx) }
+}
 
-  return null
+/** An expression that does nothing and cannot fail: a literal, a directive, a function unused. */
+const isInert = (expr: any): boolean =>
+  expr.type === 'Literal' ||
+  expr.type === 'ArrowFunctionExpression' ||
+  expr.type === 'FunctionExpression'
+
+/** The `if` that `test && then`, or `test ? then : otherwise`, means as a statement. */
+function ifOf(at: any, test: any, then: any, otherwise?: any): IfStatement {
+  const block = (expression: any) => ({
+    ...at,
+    type: 'BlockStatement',
+    body: isInert(expression)
+      ? []
+      : [{ ...expression, type: 'ExpressionStatement', expression }],
+  })
+  return {
+    ...at,
+    type: 'IfStatement',
+    test,
+    consequent: block(then),
+    alternate: otherwise && !isInert(otherwise) ? block(otherwise) : null,
+  }
+}
+
+const ACTS = new Set([
+  'CallExpression',
+  'NewExpression',
+  'AssignmentExpression',
+  'UpdateExpression',
+  'TaggedTemplateExpression',
+  'AwaitExpression',
+])
+/** Kept, so that a chain of `a ? b : c ? …` is read once and not once a link. */
+const acting = new WeakMap<object, boolean>()
+
+/** Whether evaluating `node` may do anything but give a value. A function's body is not run. */
+function mayAct(node: any): boolean {
+  if (typeof node?.type !== 'string' || isInert(node)) return false
+  let found = acting.get(node)
+  if (found === undefined) {
+    found =
+      ACTS.has(node.type) ||
+      Object.values(node).some((child) =>
+        Array.isArray(child) ? child.some(mayAct) : mayAct(child)
+      )
+    acting.set(node, found)
+  }
+  return found
+}
+
+/** `delete` changes an object in place, and AJS has none that a program may change; nor `void`. */
+function refuseOperator(expr: any, ctx: TransformContext): never {
+  const target = expr.argument
+  let message = `'void' is not supported in AJS. Write undefined for the value, and a call on its own line for its effect.`
+  if (expr.operator === 'delete') {
+    message = `'delete' is not supported: AJS does not change an object in place. Make a new one without the key, with omit({ obj, keys }).`
+    if (
+      target.type === 'MemberExpression' &&
+      target.object.type === 'Identifier'
+    ) {
+      const from = renderForFix(target.object)
+      const name = target.computed
+        ? typeof target.property.value === 'string'
+          ? target.property.value
+          : undefined
+        : target.property.name
+      const key =
+        name === undefined
+          ? renderForFix(target.property)
+          : name.length <= FIX_RENDER_CHARS && /^[\w$ -]+$/.test(name)
+          ? `'${name}'`
+          : '…'
+      if (from !== '…' && key !== '…')
+        message = `'delete' is not supported: AJS does not change an object in place. Make a new one without the key:\n  ${from} = omit({ obj: ${from}, keys: [${key}] })`
+    }
+  }
+  throw new TranspileError(message, getLocation(expr), ctx.source, ctx.filename)
 }
 
 /**
@@ -2794,6 +2897,8 @@ function expressionToExprNode(
 
     case 'UnaryExpression': {
       const un = expr as any
+      if (un.operator === 'delete' || un.operator === 'void')
+        refuseOperator(un, ctx)
       return {
         $expr: 'unary',
         op: un.operator,

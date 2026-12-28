@@ -31,3 +31,8 @@ Programs you have stored keep running: both versions of the format are read as b
 - **BREAKING: `Error()` inside an expression raises.** Around a `return` or in a callback the error was
   lost: a `try` didn't catch it, and the program carried on. Its message follows the statement's rule too:
   a number or a boolean is its text, and an object or an array is refused by name.
+- **BREAKING (compiler): an expression used as a statement runs.** `ok || Error('no')`, `ok && storeSet(…)`
+  and `ok ? xs.push(1) : 0` were dropped with a warning, and the program carried on. They now do what
+  JavaScript does. A program already compiled is unchanged until you compile it again.
+- **BREAKING (compiler): `delete` and `void` are refused**, with what to write. `delete o.a` as a statement
+  did nothing; elsewhere it failed when the program ran.
