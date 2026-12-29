@@ -41,6 +41,7 @@ Programs you have stored keep running: both versions of the format are read as b
   in a native Map or Set and while parsing JSON: 16,000 ids that are multiples of 65,536 took 559 ms to
   return, and take 2. A guest Set charges 64 bytes more for each number, or string of up to ten digits, it
   holds. `JSON.parse` of invalid text that holds such a string gives one plain message, not the engine's.
+  Parsing JSON made of short records takes about a third longer than it did; its fuel is the same.
 
 ### Not in this version: what the compiler will change
 
