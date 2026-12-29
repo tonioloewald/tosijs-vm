@@ -24,14 +24,18 @@ async function runs(source: string, opts = {}, patterns = false) {
       : {}
     const vm = new AgentVM(atoms)
     const r = await vm.run(${JSON.stringify(ast)}, {}, ${JSON.stringify(opts)})
-    console.log(JSON.stringify({ result: r.result, error: r.error?.message }))`
+    console.log(JSON.stringify({
+      result: r.result,
+      error: r.error?.message,
+      peak: process.resourceUsage().maxRSS,
+    }))`
   const child = Bun.spawn(['bun', '-e', code], { stdout: 'pipe' })
   const timer = setTimeout(() => child.kill(), 10_000)
   const out = await new Response(child.stdout).text()
   await child.exited
   clearTimeout(timer)
   if (!out) throw new Error('no answer in ten seconds')
-  return JSON.parse(out) as { result: any; error?: string }
+  return JSON.parse(out) as { result: any; error?: string; peak: number }
 }
 
 const flat = (build: string, depth: string) => `function f() {
@@ -61,6 +65,14 @@ describe('flat of a list that holds itself', () => {
   it('is refused when it holds itself once', async () => {
     const r = await runs(flat('a.push(a)', 'Infinity'))
     expect(r.error).toMatch(/Heap limit exceeded|Out of Fuel/)
+  }, 20_000)
+
+  it('and the walk that finds out holds little itself', async () => {
+    const quiet = await runs(flat('a.push(1)', '1'))
+    const r = await runs(flat('a.push(a)', 'Infinity'), { fuel: 1e6 })
+    expect(r.error).toMatch(/Heap limit exceeded/)
+    // in bytes on some systems and kilobytes on others: a ratio serves both
+    expect(r.peak).toBeLessThan(3 * quiet.peak)
   }, 20_000)
 
   it('still answers as JavaScript does where that is small', async () => {

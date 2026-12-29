@@ -221,6 +221,26 @@ const PRICES: Record<string, Row> = {
     count: (n) => n,
     heap: 'held',
   },
+  'runtime.ts › DATE_PRINT_BYTES': {
+    body: "const y = a.join(''); return { n: 1 }",
+    args: (n) => ({ a: upTo(n).map((i) => new Date(i)) }),
+    count: (n) => n * BYTE,
+  },
+  'runtime.ts › OMITTED_KEY_BYTES': {
+    // one object of n keys with no value, in 101 places: 100 more than it is
+    body: "const y = storeSet({ key: 'k0', value: a }); return { n: 1 }",
+    args: (n) => ({ a: Array(101).fill(keyed(n, undefined)) }),
+    // past what sharing may add for nothing
+    sizes: [1000, 2000],
+    count: (n) => 100 * n * BYTE,
+  },
+  'runtime.ts › PLACE_SLOTS': {
+    // at the innermost of n lists the walk is inside all of them
+    body: 'const y = a.flat(1000); return { n: 1 }',
+    args: (n) => ({ a: nested(n) }),
+    count: (n) => n * 8,
+    heap: true,
+  },
   'runtime.ts › TRACE_EVENT_BYTES': {
     // a loop's turn is an assignment and the block around it: an event each
     body: 'let i = 0; while (i < n) { i = i + 1 }; const held = heldBytes({}); return { held }',

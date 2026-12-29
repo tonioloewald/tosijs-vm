@@ -79,6 +79,8 @@ const ALLOWED: Record<string, string> = {
     '`op` is a name the HOST listed in `coreAtoms`, refused unless it is an own property of coreAtoms (so never __proto__ or toString)',
   'admission.ts › admitRunOptions › out[name]':
     '`name` iterates RUN_OPTION_KINDS (host), and `out` is null-prototype',
+  'runtime.ts › ownItems › out[i]':
+    'a fresh array the VM makes, at the loop counter: a number below its length',
   'runtime.ts › readArrayData › copy[i]':
     "the membrane's own array copy, built with a NULL prototype until the walk completes, at a numeric index from the scan loop",
   'runtime.ts › membraneValue › Object.setPrototypeOf':
