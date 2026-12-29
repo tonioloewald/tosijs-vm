@@ -121,7 +121,7 @@ describe("a sub-agent's copy of its input counts against the heap ceiling", () =
     top.inputSchema = undefined
     return {
       ast: top,
-      args: { prog: child, keys: 8000, left: Array(levels).fill(0) },
+      args: { prog: child, keys: 2000, left: Array(levels).fill(0) },
     }
   }
   const at = async (levels: number, maxHeapBytes: number) => {
@@ -130,7 +130,7 @@ describe("a sub-agent's copy of its input counts against the heap ceiling", () =
   }
 
   it('one a level: refused where they do not fit, and run where they do', async () => {
-    // the input is about 170 KB, and building it takes room for its pairs too
+    // the input is about 150 KB, and building it takes room for its pairs too
     expect((await at(0, 1 << 20)).error).toBeUndefined()
     expect(String((await at(8, 1 << 20)).error?.message)).toMatch(HEAP)
     const roomy = await at(8, 1 << 22)
@@ -150,7 +150,7 @@ describe("a sub-agent's copy of its input counts against the heap ceiling", () =
 }`).ast
     again.inputSchema = undefined
     const all = Object.fromEntries(
-      Array.from({ length: 8000 }, (_, i) => ['k' + i, i])
+      Array.from({ length: 2000 }, (_, i) => ['k' + i, i])
     )
     const r = await vm.run(
       again,
@@ -230,5 +230,59 @@ describe("a trace's copies of the steps count against the heap ceiling", () => {
     const traced = await run(ast, { ...opts, trace: true })
     expect(traced.error).toBeUndefined()
     expect(traced.fuelUsed).toBeCloseTo(plain.fuelUsed, 6)
+  })
+})
+
+describe('a wide object counts at what it holds', () => {
+  // more than 16 keys: the engines keep a table for each, at up to 68 bytes a key on Node
+  const src = (n: number) =>
+    Object.fromEntries(Array.from({ length: n }, (_, i) => ['k' + i, 1]))
+  const holding = (build: string) => {
+    const { ast } = transpile(`function f({ src, pairs, text }) {
+  const all = []
+  let i = 0
+  while (i < 40) {
+    const o = ${build}
+    all.push(o)
+    i = i + 1
+  }
+  return { n: all.length }
+}`) as any
+    ast.inputSchema = undefined
+    return ast
+  }
+  const args = (n: number) => ({
+    src: src(n),
+    pairs: Object.entries(src(n)),
+    text: JSON.stringify(src(n)),
+  })
+  // 40 objects of 1,000 keys hold 2 to 2.7 MB on Node, and counted as 0.7
+  for (const build of [
+    'Object.fromEntries(pairs)',
+    'Object.assign({}, src)',
+    '{ ...src }',
+    'JSON.parse(text)',
+  ])
+    it(build, async () => {
+      const at = (maxHeapBytes: number) =>
+        vm.run(holding(build), args(1000), { fuel: 1e6, maxHeapBytes })
+      expect(String((await at(2 << 20)).error?.message)).toMatch(HEAP)
+      expect((await at(6 << 20)).error).toBeUndefined()
+    })
+
+  it('and small records count as before', async () => {
+    // 10,000 records of four keys: about 0.8 MB with their array
+    const { ast } = transpile(`function f() {
+  const all = []
+  let i = 0
+  while (i < 10000) {
+    const o = { a: i, b: i, c: i, d: i }
+    all.push(o)
+    i = i + 1
+  }
+  return { n: all.length }
+}`)
+    const r = await run(ast)
+    expect(r.error).toBeUndefined()
   })
 })

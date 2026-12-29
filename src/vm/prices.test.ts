@@ -132,6 +132,14 @@ const PRICES: Record<string, Row> = {
     args: (n) => ({ a: upTo(n) }),
     count: (n) => n * BYTE,
   },
+  'runtime.ts › WIDE_SLOT_BYTES': {
+    // a copy of an object with more than 16 keys, held
+    body: 'const y = { ...o }; const held = heldBytes({}); return { held }',
+    args: (n) => ({ o: keyed(n, 1) }),
+    // where `o` is bound, where the spread (an Object.assign) takes its keys, and where `y` is bound
+    count: (n) => 3 * n,
+    heap: 'held',
+  },
   'runtime.ts › SCALAR_STRING_BYTES': {
     body: 'const y = JSON.stringify(a); return { n: 1 }',
     args: (n) => ({ a: upTo(n) }),
@@ -313,6 +321,7 @@ const PRICES: Record<string, Row> = {
 }
 
 const NOT_PRICES: Record<string, string> = {
+  'runtime.ts › WIDE_KEYS': 'a limit',
   'admission.ts › MAX_TIMER_MS': 'a limit',
   'admission.ts › DEFAULT_MAX_SOURCE_BYTES': 'a limit',
   'ast-version.ts › AST_VERSION': 'a version',

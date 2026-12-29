@@ -262,6 +262,8 @@ The VM keeps a running estimate of live memory and checks it at every gated allo
   from it, so it is never below what is actually held.
 - **Names.** Each name a scope binds costs about 400 bytes whatever it holds, a number included:
   its place in the scope and the VM's own record of it.
+- **An object's keys.** A key costs 8 bytes and its text, or 64 and its text in an object with more
+  than 16 keys, which the engines keep as a table of its own.
 - **A sub-agent's input.** `agentRun` and `runCode` hand the program they start a copy of its input's
   keys, which is counted while that program runs.
 - **A trace.** With `trace: true`, each event is counted, and so is one copy of each step's fields,

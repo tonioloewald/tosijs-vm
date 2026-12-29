@@ -2283,7 +2283,17 @@ const scopeNameBytes = (name: string): number =>
   SCOPE_NAME_BYTES + memberIndexBytes(name)
 
 /** A property as the heap walk counts it: a slot, and its name's text. */
-const propertyBytes = (name: string): number => SLOT_BYTES + name.length * 2
+const propertyBytes = (name: string, slot = SLOT_BYTES): number =>
+  slot + name.length * 2
+
+/** A copy of an object's own keys, as the heap walk would count it. O(keys). */
+function ownKeysBytes(o: object): number {
+  const keys = Object.keys(o)
+  const slot = slotBytesOf(keys.length)
+  let bytes = 16
+  for (const k of keys) bytes += propertyBytes(k, slot)
+  return bytes
+}
 
 /**
  * Make a container an atom holds in a JS LOCAL — while guest steps run — a heap root for that
@@ -2335,8 +2345,7 @@ function traceInputOf(ctx: RuntimeContext, step: object): object {
   if (!inputs) TRACE_INPUTS.set(ctx.trace!, (inputs = new WeakMap()))
   const known = inputs.get(step)
   if (known) return known
-  let bytes = 16 // an object, as the walk counts one
-  for (const k of Object.keys(step)) bytes += propertyBytes(k)
+  const bytes = ownKeysBytes(step)
   holdForRun(ctx, bytes, 'trace', [], bytes)
   const input = copyOwn({}, step, NOT_INPUTS)
   inputs.set(step, input)
@@ -2349,8 +2358,7 @@ function traceInputOf(ctx: RuntimeContext, step: object): object {
  * fuel: a run costs the same traced or not. Refused, it is the run's error, and there is no copy.
  */
 function stateCopyOf(ctx: RuntimeContext): Record<string, any> | null {
-  let bytes = 16
-  for (const k of Object.keys(ctx.state)) bytes += propertyBytes(k)
+  const bytes = ownKeysBytes(ctx.state)
   try {
     admitBytes(ctx, bytes, 'trace')
   } catch (e) {
@@ -3540,9 +3548,15 @@ function shallowBytes(x: unknown): number {
   if (x === null || typeof x !== 'object') return SLOT_BYTES
   if (Array.isArray(x)) return 16 + x.length * SLOT_BYTES
   let n = 16
-  for (const k of Object.keys(x)) n += k.length * 2 + SLOT_BYTES
+  for (const k of Object.keys(x)) n += propertyBytes(k)
   return n
 }
+
+/** The same for what a value's keys hold once copied into an object, which may be a wide one. */
+const copiedBytes = (x: unknown): number =>
+  x !== null && typeof x === 'object' && !Array.isArray(x)
+    ? Math.max(2 * shallowBytes(x), ownKeysBytes(x))
+    : 2 * shallowBytes(x)
 
 const sumOf = (xs: any[], f: (x: any) => number) =>
   xs.reduce((n: number, x: any) => n + f(x), 0)
@@ -4052,7 +4066,7 @@ const SIGS: Record<string, Record<string, Sig>> = {
     assign: {
       args: ['objOrArr'],
       rest: 'objOrArr',
-      bound: (_r, a) => 2 * sumOf(a, shallowBytes) + 64,
+      bound: (_r, a) => sumOf(a, copiedBytes) + 64,
       work: (_r, a) => sumOf(a, (x) => KEYS_A(undefined, [x])),
     },
     fromEntries: {
@@ -5053,8 +5067,7 @@ function chargeKeysCopied(ctx: RuntimeContext, value: unknown, op: string) {
   // and the copy itself, held for as long as the nested program runs: a measurement sees it (it is
   // that program's root), but until one is due the estimate knew nothing of it, and a program that
   // starts itself holds one a level
-  let bytes = 16
-  for (const k of keys) bytes += propertyBytes(k)
+  const bytes = ownKeysBytes(value)
   holdForRun(ctx, bytes, op, [], bytes)
 }
 
@@ -5633,6 +5646,16 @@ function chargeSchemaCopy(ctx: RuntimeContext, fuel: number, op: string): void {
 /** A pointer: the cost of a slot in an array, Map, Set or object, whatever it holds. */
 const SLOT_BYTES = 8
 
+/**
+ * A slot of an object with more than WIDE_KEYS keys. The engines keep such an object as a table of
+ * its own, not as a shape its likes share. Measured with its name's text: 43 to 68 bytes a key on
+ * Node from 20 keys, where 16 cost 11, and 45 on Bun from 200.
+ */
+const WIDE_SLOT_BYTES = 64
+const WIDE_KEYS = 16
+const slotBytesOf = (keys: number): number =>
+  keys > WIDE_KEYS ? WIDE_SLOT_BYTES : SLOT_BYTES
+
 function estimateBytes(
   value: any,
   cap: number,
@@ -5705,8 +5728,11 @@ function estimateBytes(
       // dictionary of them, ~10 times the bytes the walk counts, in one synchronous call no
       // ceiling saw (a million-key object: +258 MB peak under a 64 MB ceiling; 0.14.4 security
       // review L9). And it can stop at the cap.
-      for (const k of Object.keys(v)) {
-        bytes += k.length * 2 + SLOT_BYTES
+      const keys = Object.keys(v)
+      // a scope's names have a price of their own (`scopeNameBytes`), which covers the table
+      const slot = SCOPE_STATES.has(v) ? SLOT_BYTES : slotBytesOf(keys.length)
+      for (const k of keys) {
+        bytes += propertyBytes(k, slot)
         const d = Object.getOwnPropertyDescriptor(v, k)
         if (d && 'value' in d) stack.push(d.value)
         if (bytes > cap) break
@@ -8096,8 +8122,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
           const stateDiff = diffObjects(stateBefore, ctx.state)
           // the event, and each changed name; the values are counted where the walk finds them
           // (the trace is a root, so it keeps an overwritten value alive)
-          let bytes = TRACE_EVENT_BYTES
-          for (const k of Object.keys(stateDiff)) bytes += propertyBytes(k)
+          const bytes = TRACE_EVENT_BYTES + ownKeysBytes(stateDiff)
           let input: object = {}
           try {
             holdForRun(ctx, bytes, 'trace')

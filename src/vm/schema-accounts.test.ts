@@ -194,7 +194,7 @@ describe('a check too large to make still costs what reading its schema took', (
         { ...ast, inputSchema: undefined },
         // 400,000 values once the shared list is counted at every place, for 1,400 held
         { sc, xs: Array(400).fill(Array(1_000).fill(0)) },
-        { fuel: 1e9, timeoutMs: 60_000, maxHeapBytes: 2 * 1024 * 1024 }
+        { fuel: 1e9, timeoutMs: 60_000, maxHeapBytes: 3 * 1024 * 1024 }
       )
     const cost = async (n: number, last: unknown) => {
       const wide = named(n, undefined)
