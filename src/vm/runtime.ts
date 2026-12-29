@@ -6068,7 +6068,7 @@ const SLOT_BYTES = 8
  * its own, not as a shape its likes share. Measured with its name's text: 43 to 68 bytes a key on
  * Node from 20 keys, where 16 cost 11, and 45 on Bun from 200.
  */
-const WIDE_SLOT_BYTES = 64
+const WIDE_SLOT_BYTES = 88
 const WIDE_KEYS = 16
 const slotBytesOf = (keys: number): number =>
   keys > WIDE_KEYS ? WIDE_SLOT_BYTES : SLOT_BYTES
@@ -6304,7 +6304,14 @@ function receiverRoot(node: any, ctx: RuntimeContext): string | undefined {
 function chargeInsertion(
   ctx: RuntimeContext,
   inserted: unknown[],
-  op: string
+  op: string,
+  /**
+   * What the insertion makes beside them: slots, names, copies. ONE charge for all of it: a second one,
+   * made while the values are still in nobody's hands, may measure, and would forget them.
+   */
+  more = 0,
+  /** Of `more`, what the call's own bound stands for while it runs (see `chargeHeap`). */
+  inFlight = 0
 ): boolean {
   const cap = ctx.maxHeapBytes ?? MAX_HEAP_BYTES
   const { bytes, nodes } = estimateBytes(
@@ -6317,7 +6324,14 @@ function chargeInsertion(
   // The list they were handed over in is not inserted: its bytes are taken off, so they were added to the
   // room the walk had, or near the ceiling it stopped before the first value and counted nothing. And a
   // measurement is told of them, since no root holds them yet.
-  return chargeHeap(ctx, bytes - LIST_BYTES, op, inserted)
+  return chargeHeap(
+    ctx,
+    bytes - LIST_BYTES + more,
+    op,
+    inserted,
+    more,
+    inFlight
+  )
 }
 
 /**
@@ -6326,15 +6340,6 @@ function chargeInsertion(
  * start, end)` duplicates the strings in the range it copies. Ranges are read as the methods read
  * them (relative indices, clamped). O(range), and the range is the guest's own array.
  */
-/** Charge bytes a mutation is about to add, before it is made. */
-function chargeHeapBefore(
-  ctx: RuntimeContext,
-  bytes: number,
-  method: string
-): boolean {
-  return bytes === 0 || chargeHeap(ctx, bytes, `expr.${method}`, [], bytes)
-}
-
 function repeatedStringBytes(
   arr: unknown[],
   method: string,
@@ -6374,6 +6379,7 @@ function repeatedStringBytes(
 function chargeAssign(ctx: RuntimeContext, args: object[]): boolean {
   const [target, ...sources] = args
   let growth = 0
+  let steps = 0
   if (Array.isArray(target)) {
     let length = target.length
     for (const src of sources)
@@ -6403,16 +6409,14 @@ function chargeAssign(ctx: RuntimeContext, args: object[]): boolean {
         }
     if (names.length > before) {
       growth = keysBytes(names) - ownKeysBytes(target)
-      // its names in an order of its own
-      const steps = (names.length - before) * NAME_STEP_BYTES
-      if (!chargeHeap(ctx, steps, 'expr.assign', [])) return false
+      // its names in an order of its own, which a wide object's table does without, as the walk has it
+      if (names.length <= WIDE_KEYS)
+        steps = (names.length - before) * NAME_STEP_BYTES
     }
   }
-  return (
-    chargeInsertion(ctx, sources, 'expr.assign') &&
-    // (while the call runs, its bound stands for this too)
-    chargeHeap(ctx, Math.max(0, growth), 'expr.assign', [])
-  )
+  growth = Math.max(0, growth)
+  // (the call's bound has the target's growth in flight, but not the steps)
+  return chargeInsertion(ctx, sources, 'expr.assign', growth + steps, growth)
 }
 
 /** Re-stamp the receiver's binding AFTER an insertion, so a later re-bind of the same reference
@@ -6453,7 +6457,10 @@ function chargeHeap(
   pending: unknown[],
   /** Bytes about to exist that no walk can see yet (a mutation not yet made): counted on top of
    * the measurement, which would otherwise forgive them (re-review 7, M2). */
-  unmeasured = 0
+  unmeasured = 0,
+  /** Of `unmeasured`, what the running step has in flight as well: kept in the estimate, since the step
+   * lets go of its own count when it ends, but not held against the ceiling twice. */
+  inFlight = 0
 ): boolean {
   const cap = ctx.maxHeapBytes ?? MAX_HEAP_BYTES
   const account = ctx.heapAccount
@@ -6462,8 +6469,9 @@ function chargeHeap(
   const live = reconcileHeap(ctx, pending, op)
   if (live === undefined) return false // the measurement itself ran out of fuel
   account.bytes = live + unmeasured
-  if (account.bytes + account.transient > cap) {
-    ctx.error = heapLimitError(account.bytes + account.transient, cap, op)
+  const holds = account.bytes + Math.max(0, account.transient - inFlight)
+  if (holds > cap) {
+    ctx.error = heapLimitError(holds, cap, op)
     return false
   }
   return true
@@ -7491,32 +7499,23 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
           'Object.assign cannot write into a Set or a Date (use its methods)',
           'expr.assign'
         )
-      if (mutates && !chargeInsertion(ctx, args, `expr.${method}`))
-        return undefined
-      // `fill` and `copyWithin` put a string into MANY slots. The heap counts a string per slot
-      // (as reconcile does, and as JSON writes it), but the insertion above charged it once, so
-      // a million references to one long string cost nothing, and a later reconcile failed the
-      // run (re-review 7, M2). Charged before the mutation.
-      if (
-        mutates &&
-        (method === 'fill' || method === 'copyWithin') &&
-        Array.isArray(obj) &&
-        !isGuestSet(obj) &&
-        !chargeHeapBefore(ctx, repeatedStringBytes(obj, method, args), method)
-      )
-        return undefined
-      // a guest Set's `add` grows its index too (re-review 10, M2)
-      if (
-        mutates &&
-        method === 'add' &&
-        isGuestSet(obj) &&
-        !chargeHeapBefore(ctx, memberIndexBytes(args[0]), method)
-      )
-        return undefined
-      if (assigns && !chargeAssign(ctx, args as object[])) return undefined
       const list: unknown[] | undefined =
         mutates && Array.isArray(obj) ? obj : undefined
       const before = list ? list.length : 0
+      let more = 0
+      // `fill` and `copyWithin` put a string into MANY slots. The heap counts a string per slot
+      // (as reconcile does, and as JSON writes it), but the walk of what is inserted counts it once,
+      // so a million references to one long string cost nothing, and a later reconcile failed the
+      // run (re-review 7, M2).
+      if (
+        list &&
+        (method === 'fill' || method === 'copyWithin') &&
+        !isGuestSet(obj)
+      )
+        more = repeatedStringBytes(list, method, args)
+      // a guest Set's `add` grows its index too (re-review 10, M2)
+      if (mutates && method === 'add' && isGuestSet(obj))
+        more = memberIndexBytes(args[0])
       // put in front of its end, the list may be moved, with room to spare: charged once, when a
       // longer one is needed than it has had
       const added = method === 'unshift' ? args.length : args.length - 2
@@ -7524,12 +7523,11 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
         list && added > 0 && (method === 'unshift' || method === 'splice')
           ? roomInFront(before + added)
           : 0
-      if (
-        list &&
-        room > slotsHeld(list) &&
-        !chargeHeapBefore(ctx, (room - slotsHeld(list)) * SLOT_BYTES, method)
-      )
+      if (list && room > slotsHeld(list))
+        more = (room - slotsHeld(list)) * SLOT_BYTES
+      if (mutates && !chargeInsertion(ctx, args, `expr.${method}`, more))
         return undefined
+      if (assigns && !chargeAssign(ctx, args as object[])) return undefined
       const result = unshareDerived(ctx, obj, method, fn.apply(obj, args))
       if (list) {
         noteLonger(list, before)
@@ -11567,10 +11565,7 @@ export const memoize = defineAtom(
     // measurement never ran. Ten unbound ~200KB results sat under a 1MB cap. Charged BEFORE
     // the store, so a refused result is never left in the cache (seventeenth re-review). Its key too: a
     // program can make those as long as it likes, and keep one for every call.
-    if (
-      !chargeHeap(ctx, ENTRY_BYTES, 'memoize', [], ENTRY_BYTES) ||
-      !chargeInsertion(ctx, [k, result], 'memoize')
-    )
+    if (!chargeInsertion(ctx, [k, result], 'memoize', ENTRY_BYTES))
       return undefined
     ctx.memo.set(k, result)
     return result

@@ -14,7 +14,19 @@ const bun = (globalThis as any).Bun
 const heap = bun ? await import('bun:jsc' as string) : undefined
 const used = () => {
   for (let i = 0; i < 3; i++) bun ? bun.gc(true) : (globalThis as any).gc()
-  return heap ? heap.heapStats().heapSize : process.memoryUsage().heapUsed
+  return heap ? bunHolds(heap.heapStats()) : process.memoryUsage().heapUsed
+}
+
+/**
+ * On Bun `heapSize` leaves out most of what a text or a name is: its body is a block of the allocator's,
+ * 32 bytes for two letters, and only the characters are told to the collector (`extraMemorySize`). So the
+ * pages of small blocks are read too. A body too large for one is nearly all characters.
+ */
+function bunHolds(stats: any): number {
+  let small = 0
+  for (const bin of stats.mimalloc.page_bins)
+    if (bin.block_size <= 1024) small += bin.current * bin.page_size
+  return stats.heapSize + Math.max(0, small - stats.extraMemorySize)
 }
 
 const { AgentVM, defineAtom } = await import(vmFile)
@@ -56,6 +68,8 @@ if (turns === undefined) {
   // goes on, about 3 MB of code on Node, once: it is not what the run holds (a loop that keeps nothing
   // has as much after 200,000 turns as after 38,000).
   for (let i = 0; i < SHORT; i++) await run(Math.ceil(Number(turns) / SHORT))
+  // (and a few of one turn: Bun may hold on to the last run's value)
+  for (let i = 0; i < 5; i++) await run(1)
   await new Promise((f) => setTimeout(f, 20))
   const empty = used()
   const r = await run(Number(turns))

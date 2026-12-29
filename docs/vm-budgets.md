@@ -263,12 +263,12 @@ The VM keeps a running estimate of live memory and checks it at every gated allo
 - **Names.** Each name a scope binds costs about 400 bytes whatever it holds, a number included:
   its place in the scope and the VM's own record of it.
 - **Values, at what the engines hold for them.** An empty object is 56 bytes, an empty list 96, a slot
-  8, a fraction 16, and text 2 a character and 16 more. A list counts at the
+  8, a fraction 16, and text 2 a character and 32 more. A list counts at the
   longest it has been.
-- **An object's keys.** A key costs 8 bytes and its text, or 64 and its text in an object with more
+- **An object's keys.** A key costs 8 bytes and its text, or 88 and its text in an object with more
   than 16 keys, which the engines keep as a table of its own. An operation that builds an object
   states its size at that price before it builds it. An object's keys in an order no object of the run
-  has had cost 160 bytes each, once, and a new name its text once more. Number-like keys count for the
+  has had cost 288 bytes each, once, and a new name its text once more. Number-like keys count for the
   list an engine makes of them: see [Leave headroom](#leave-headroom).
 - **What the VM holds for the program.** A `return` waiting for its `finally`, the list a loop is
   reading, an entry in the run's own cache, a `memoize` key.
@@ -305,7 +305,8 @@ the JavaScript collector. The promise is about peak *reachable* memory.
 
 `maxHeapBytes` bounds an **estimate**. JavaScript can't ask the engine what a value takes, so the VM counts
 what it can see, at prices measured on Node and Bun. `engine-bytes.test.ts` fills a run to its ceiling with
-each of about forty kinds of value and asks the engine what it holds. At most that is 2.4
+each of about ninety kinds of value and asks the engine what it holds. (On Bun its heap figure leaves out
+the body of a short text, so the test adds the allocator's own count.) At most that is 2.4
 times the ceiling, and the test fails past two and a half. `memory-search.test.ts` does the same with
 programs made at random, and `peak-memory.test.ts` measures what a call uses before it is refused. All
 three ran on Node 22 and Bun 1.4.

@@ -36,13 +36,13 @@ answer, or an error, where the old one was wrong. Look for BREAKING below. What 
   a number or a boolean is its text, and an object or an array is refused by name.
 - **BREAKING: more counts against `maxHeapBytes`**, as in tjs-lang from 0.14.14; earlier versions let a
   program hold several times its ceiling. What counts now: each name a program binds, about 400 bytes;
-  each key of an object with more than 16, 64 bytes and its text, when the object is built as well as
+  each key of an object with more than 16, 88 bytes and its text, when the object is built as well as
   while it is held; the copy of its input a sub-agent gets; and with `trace: true`, the events and the
   copies they keep. A run that came close to its ceiling may be refused: raise `maxHeapBytes`. Building
   objects with many keys also takes more fuel, up to twice as much.
 - **BREAKING: values count against `maxHeapBytes` at what the engines hold for them.** An empty object
-  counts for 56 bytes and an empty list for 96, where both were 16; text of three characters or more has 16 bytes on top; a
-  fraction 16; and each new order or choice of names among a run's objects 160 a name. An object with
+  counts for 56 bytes and an empty list for 96, where both were 16; text has 32 bytes on top; a
+  fraction 16; and each new order or choice of names among a run's objects 288 a name. An object with
   number-like names counts for the list the engine makes of them, up to 12 KB for one name, and a list that
   was longer counts at its longest. A run of many small objects may need about three times the ceiling it
   had.
@@ -89,7 +89,10 @@ answer, or an error, where the old one was wrong. Look for BREAKING below. What 
 - **A call refused for its size costs fuel** for looking at what it was given. It was free, and a program can
   catch the refusal and ask again: a `Set` of a long list ran 25 times slower than its fuel allows for. And
   `Object.assign` takes its fuel as it goes: naming one wide object a thousand times held Node for seconds.
-- **Texts of one or two characters count 16 bytes more**: a run could hold 4 times `maxHeapBytes` in them.
+- **Every text counts 32 bytes besides its characters**, a single letter too: a run could hold 4 times
+  `maxHeapBytes` in short ones.
+- **A value counts while a step moves it.** `list.unshift(other.pop())` near the ceiling could forget what it
+  moved, and hold 3.5 times `maxHeapBytes`. So could `splice` and `Object.assign`.
 - `Date(d).add(amounts)` costs fuel for each name in `amounts`.
 - `JSON.parse` costs fuel for reading its text even when what it would build is refused, and `agentRun`
   refuses a reply whose `error` is a getter.
