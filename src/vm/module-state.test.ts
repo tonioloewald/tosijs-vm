@@ -41,6 +41,7 @@ const ALLOWED: Record<string, string> = {
   'runtime.ts › ALLOWED_FETCH_METHODS': TABLE,
   'runtime.ts › ALLOWED_REQUEST_HEADERS': TABLE,
   'runtime.ts › ARG_NAMES': TABLE,
+  'runtime.ts › SET_PAIR': TABLE,
   'runtime.ts › BLOCKED_HOSTS': TABLE,
   'runtime.ts › BUILTIN_ADVICE': `${TABLE} (host prototypes to advice)`,
   'runtime.ts › CONST_BINDINGS': WEAK,

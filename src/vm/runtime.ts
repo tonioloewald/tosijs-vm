@@ -3131,12 +3131,12 @@ function timestampOf(v: unknown): number {
   else if (typeof v === 'string')
     t = v.length > DATE_TEXT_MAX ? NaN : new globalThis.Date(v).getTime()
   else if (isGuestDate(v)) t = v.timestamp
-  // a Date the host handed over crosses as one
-  else if (v instanceof globalThis.Date) t = v.getTime()
   else if (isPlainObject(v)) {
     const d = Object.getOwnPropertyDescriptor(v, 'timestamp')
     if (d && typeof d.value === 'number') t = d.value
-  }
+  } else if (v !== null && typeof v === 'object')
+    // a Date the host handed over crosses as one, told by its brand
+    t = dateTime(v) ?? NaN
   // a JavaScript Date's range: ±8.64e15 ms. Outside it (or Infinity) is not a date.
   return Number.isFinite(t) && Math.abs(t) <= 8.64e15 ? t : NaN
 }
@@ -3910,6 +3910,20 @@ function sigTable(...parts: Array<Record<string, Sig>>): Record<string, Sig> {
   return out
 }
 
+/** A Set's method that takes another: the three of them do the same work, so they have one price. */
+const SET_PAIR: Sig = {
+  args: ['setLike'],
+  // both copied, and the result's index (and intersection/diff's temporary one) as members
+  bound: (r, a) =>
+    2 * (shallowBytes(r) + shallowBytes(a[0])) +
+    2 * (membersIndexBytes(r as unknown[]) + membersIndexBytes(itemsOf(a[0]))) +
+    WRAPPER_BYTES,
+  // one index operation per member of both (counted by the bound), and each long string
+  // hashed at most three times (guestKeysWork; re-review 7, M4)
+  work: (r: unknown[], a: unknown[]) =>
+    3 * (guestKeysWork(r) + guestKeysWork(itemsOf(a[0]))),
+}
+
 const SIGS: Record<string, Record<string, Sig>> = {
   string: {
     at: fixed(CONST_SIG(64, 'num?'), ONE),
@@ -4106,48 +4120,9 @@ const SIGS: Record<string, Record<string, Sig>> = {
     clear: scans(NONE_SIG(), SCAN_R),
     toArray: built({ args: [], bound: (r) => shallowBytes(r) + 64 }, COPY),
     toJSON: built({ args: [], bound: (r) => shallowBytes(r) + 64 }, COPY),
-    union: {
-      args: ['setLike'],
-      // both copied, and the result's index (and intersection/diff's temporary one) as members
-      bound: (r, a) =>
-        2 * (shallowBytes(r) + shallowBytes(a[0])) +
-        2 *
-          (membersIndexBytes(r as unknown[]) +
-            membersIndexBytes(itemsOf(a[0]))) +
-        WRAPPER_BYTES,
-      // one index operation per member of both (counted by the bound), and each long string
-      // hashed at most three times (guestKeysWork; re-review 7, M4)
-      work: (r: unknown[], a: unknown[]) =>
-        3 * (guestKeysWork(r) + guestKeysWork(itemsOf(a[0]))),
-    },
-    intersection: {
-      args: ['setLike'],
-      // both copied, and the result's index (and intersection/diff's temporary one) as members
-      bound: (r, a) =>
-        2 * (shallowBytes(r) + shallowBytes(a[0])) +
-        2 *
-          (membersIndexBytes(r as unknown[]) +
-            membersIndexBytes(itemsOf(a[0]))) +
-        WRAPPER_BYTES,
-      // one index operation per member of both (counted by the bound), and each long string
-      // hashed at most three times (guestKeysWork; re-review 7, M4)
-      work: (r: unknown[], a: unknown[]) =>
-        3 * (guestKeysWork(r) + guestKeysWork(itemsOf(a[0]))),
-    },
-    diff: {
-      args: ['setLike'],
-      // both copied, and the result's index (and intersection/diff's temporary one) as members
-      bound: (r, a) =>
-        2 * (shallowBytes(r) + shallowBytes(a[0])) +
-        2 *
-          (membersIndexBytes(r as unknown[]) +
-            membersIndexBytes(itemsOf(a[0]))) +
-        WRAPPER_BYTES,
-      // one index operation per member of both (counted by the bound), and each long string
-      // hashed at most three times (guestKeysWork; re-review 7, M4)
-      work: (r: unknown[], a: unknown[]) =>
-        3 * (guestKeysWork(r) + guestKeysWork(itemsOf(a[0]))),
-    },
+    union: SET_PAIR,
+    intersection: SET_PAIR,
+    diff: SET_PAIR,
   },
   date: {
     add: fixed(
@@ -7473,6 +7448,7 @@ function inputsResolvedContext(ctx: RuntimeContext): RuntimeContext {
   for (const [field, target] of [
     ['error', owner],
     ['output', ctx],
+    ['returned', ctx],
   ] as const)
     Object.defineProperty(derived, field, {
       get: () => (target as any)[field],
@@ -8530,6 +8506,9 @@ export function defineAtom<I extends Record<string, any>, O = any>(
           callController?.abort(CALL_OVER)
         }
 
+        // a host's atom ends the program by setting `output`, which is all it can know to do
+        if (!core && ctx.output !== undefined) ctx.returned = true
+
         // Host data nobody asked for does not cross: a bare call's return was put in the trace as
         // the host's own object, unchecked, and reading the trace ran its getters.
         if (!step.result && (atom.effects === 'io' || !core)) result = undefined
@@ -8696,7 +8675,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
 
 The root atom for all agent programs. Executes steps in order.
 
-- Stops on `return` (when `ctx.output` is set)
+- Stops on `return` (when `ctx.returned` is set)
 - Stops on error (monadic error flow)
 - Cost: 0.1
 

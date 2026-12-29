@@ -87,11 +87,69 @@ function nodesIn(pattern: unknown): number {
   return n
 }
 
+/** Does the pattern make a list as it searches: the items of a list, or the cells of a table? */
+function makesLists(pattern: unknown): boolean {
+  const stack: unknown[] = [pattern]
+  while (stack.length) {
+    const v = stack.pop()
+    if (v === null || typeof v !== 'object') continue
+    if (LISTING.has((v as any).kind)) return true
+    if (Array.isArray(v)) for (const child of v) stack.push(child)
+    else for (const k of Object.keys(v)) stack.push((v as any)[k])
+  }
+  return false
+}
+const LISTING: ReadonlySet<unknown> = new Set(['separatedBy', 'columns'])
+
 /** What every atom here costs before it runs: a base, and the pattern's reading. */
 const readingCost = (input: { pattern?: unknown }): number =>
   0.1 + nodesIn(input.pattern) * FUEL_PER_PATTERN_NODE
 
 type Pattern = ReturnType<typeof fromJSON>
+
+type Limits = Options & { maxSteps: number; meter: { steps: number } }
+
+/** Makes one call of the library's, with the limits it is to keep to. */
+type Search = <T>(call: (limits: Limits) => T) => T
+
+/**
+ * What a list being made may hold for each step it took: 29 bytes, measured, for a list of lists of
+ * single characters.
+ */
+const BYTES_PER_LIST_STEP = 32
+/** The steps a list is allowed for at first. */
+const FIRST_LIST_STEPS = 4_000
+
+/**
+ * The library makes the lists a pattern describes as it searches, two million steps of them in one
+ * call, and nothing can stop it on the way but the steps it may take. So such a pattern gets a few,
+ * their memory allowed for first, and four times as many, from the start, each time they run out:
+ * what is done again comes to a third at most.
+ */
+function searchWithin(
+  ctx: RuntimeContext,
+  op: string,
+  lists: boolean,
+  maxSteps: number,
+  meter: { steps: number }
+): Search {
+  let allowed = lists ? 0 : maxSteps
+  const allow = (steps: number) => {
+    const next = Math.min(maxSteps, steps)
+    allocate(ctx, (next - allowed) * BYTES_PER_LIST_STEP, op)
+    allowed = next
+  }
+  return (call) => {
+    if (lists && allowed === 0) allow(FIRST_LIST_STEPS)
+    for (;;)
+      try {
+        return call({ meter, maxSteps: Math.max(1, allowed - meter.steps) })
+      } catch (e) {
+        if (!(e instanceof PatternBudgetError) || allowed >= maxSteps) throw e
+        allow(4 * allowed)
+      }
+  }
+}
 
 /**
  * Run one operation of a pattern under the run's fuel: it may take the steps the remaining
@@ -102,10 +160,7 @@ function metered<T>(
   ctx: RuntimeContext,
   op: string,
   pattern: unknown,
-  run: (
-    p: Pattern,
-    options: Options & { maxSteps: number; meter: { steps: number } }
-  ) => T
+  run: (p: Pattern, search: Search) => T
 ): T {
   // tosijs-pattern refuses what is not a pattern, with a bounded message; the VM reduces any
   // error an atom throws where it enters guest scope
@@ -123,7 +178,7 @@ function metered<T>(
   }
   let out: T
   try {
-    out = run(p, { maxSteps, meter })
+    out = run(p, searchWithin(ctx, op, makesLists(pattern), maxSteps, meter))
   } catch (e) {
     charge()
     if (e instanceof PatternBudgetError) {
@@ -146,8 +201,6 @@ function metered<T>(
 
 /** A match as an object, its captures' two objects included, before its text. */
 const MATCH_BYTES = 512
-/** What the engine may build for a match in one step: a piece of a capture's value. */
-const BYTES_PER_MATCH_STEP = 16
 /** A piece of the text, in a list. */
 const PIECE_BYTES = 64
 
@@ -160,25 +213,18 @@ function* eachMatch(
   op: string,
   p: Pattern,
   text: string,
-  { maxSteps, meter }: { maxSteps: number; meter: { steps: number } }
+  search: Search
 ) {
   let from = 0
   while (from <= text.length) {
-    const before = meter.steps
-    const m = p.find(text, {
-      maxSteps: Math.max(1, maxSteps - before),
-      meter,
-      from,
-    })
+    const m = search((o) =>
+      p.find(text, { meter: o.meter, maxSteps: o.maxSteps, from })
+    )
     if (!m) return
     let chars = m.text.length
     for (const name of Object.keys(m.texts))
       chars += String((m.texts as Record<string, unknown>)[name]).length
-    allocate(
-      ctx,
-      MATCH_BYTES + 2 * chars + (meter.steps - before) * BYTES_PER_MATCH_STEP,
-      op
-    )
+    allocate(ctx, MATCH_BYTES + 2 * chars, op)
     yield m
     // an empty match is not found twice: the next try starts one whole character past it
     from =
@@ -246,7 +292,9 @@ export const patternAtoms = {
     input(),
     { type: 'boolean' },
     async ({ pattern, text }: { pattern: unknown; text: string }, ctx) =>
-      metered(ctx, 'patternMatches', pattern, (p, o) => p.matches(text, o)),
+      metered(ctx, 'patternMatches', pattern, (p, search) =>
+        search((o) => p.matches(text, o))
+      ),
     options('Does the whole text match the pattern?')
   ),
   patternOccursIn: defineAtom(
@@ -254,7 +302,9 @@ export const patternAtoms = {
     input(),
     { type: 'boolean' },
     async ({ pattern, text }: { pattern: unknown; text: string }, ctx) =>
-      metered(ctx, 'patternOccursIn', pattern, (p, o) => p.occursIn(text, o)),
+      metered(ctx, 'patternOccursIn', pattern, (p, search) =>
+        search((o) => p.occursIn(text, o))
+      ),
     options('Does the pattern match anywhere in the text?')
   ),
   patternFind: defineAtom(
@@ -269,8 +319,14 @@ export const patternAtoms = {
       }: { pattern: unknown; text: string; from?: number | null },
       ctx
     ) =>
-      metered(ctx, 'patternFind', pattern, (p, o) => {
-        const m = p.find(text, from == null ? o : { ...o, from })
+      metered(ctx, 'patternFind', pattern, (p, search) => {
+        const m = search((o) =>
+          p.find(text, {
+            meter: o.meter,
+            maxSteps: o.maxSteps,
+            from: from ?? 0,
+          })
+        )
         return m ? matchData(m) : null
       }),
     options('The first match in the text (at or after `from`), or null.')
@@ -280,9 +336,9 @@ export const patternAtoms = {
     input(),
     { type: 'array', items: MATCH },
     async ({ pattern, text }: { pattern: unknown; text: string }, ctx) =>
-      metered(ctx, 'patternFindAll', pattern, (p, o) => {
+      metered(ctx, 'patternFindAll', pattern, (p, search) => {
         const out = []
-        for (const m of eachMatch(ctx, 'patternFindAll', p, text, o))
+        for (const m of eachMatch(ctx, 'patternFindAll', p, text, search))
           out.push(matchData(m))
         return out
       }),
@@ -300,11 +356,11 @@ export const patternAtoms = {
       }: { pattern: unknown; text: string; with: string },
       ctx
     ) =>
-      metered(ctx, 'patternReplaceAll', pattern, (p, o) => {
+      metered(ctx, 'patternReplaceAll', pattern, (p, search) => {
         // Found once to allow for what replacing builds, and again to replace: the library lists
         // every match before it writes one.
         const inserts = replacement.split('{').length - 1
-        for (const m of eachMatch(ctx, 'patternReplaceAll', p, text, o)) {
+        for (const m of eachMatch(ctx, 'patternReplaceAll', p, text, search)) {
           let longest = 0
           for (const name of Object.keys(m.texts))
             longest = Math.max(
@@ -317,10 +373,7 @@ export const patternAtoms = {
             'patternReplaceAll'
           )
         }
-        return p.replaceAll(text, replacement, {
-          meter: o.meter,
-          maxSteps: Math.max(1, o.maxSteps - o.meter.steps),
-        })
+        return search((o) => p.replaceAll(text, replacement, o))
       }),
     options(
       'The text with every match replaced. `with` is a template: {name} inserts a capture.'
@@ -331,10 +384,10 @@ export const patternAtoms = {
     input(),
     { type: 'array', items: TEXT },
     async ({ pattern, text }: { pattern: unknown; text: string }, ctx) =>
-      metered(ctx, 'patternSplit', pattern, (p, o) => {
+      metered(ctx, 'patternSplit', pattern, (p, search) => {
         const out: string[] = []
         let last = 0
-        for (const m of eachMatch(ctx, 'patternSplit', p, text, o)) {
+        for (const m of eachMatch(ctx, 'patternSplit', p, text, search)) {
           if (m.end === m.start) continue
           allocate(ctx, PIECE_BYTES + 2 * (m.start - last), 'patternSplit')
           out.push(text.slice(last, m.start))
@@ -350,8 +403,8 @@ export const patternAtoms = {
     input(),
     { type: 'object', additionalProperties: {} },
     async ({ pattern, text }: { pattern: unknown; text: string }, ctx) =>
-      metered(ctx, 'patternParse', pattern, (p, o) => {
-        const r = p.parse(text, o) as any
+      metered(ctx, 'patternParse', pattern, (p, search) => {
+        const r = search((o) => p.parse(text, o)) as any
         return r.ok
           ? { ok: true, value: r.value, captures: r.captures }
           : {

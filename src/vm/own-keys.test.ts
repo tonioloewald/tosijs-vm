@@ -102,10 +102,6 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
   },
   'src/vm/schema-kit.ts › typed › { ...more }': { n: 1, why: OURS },
   'src/pattern/index.ts › input › { ...more }': { n: 1, why: OURS },
-  'src/pattern/index.ts › m › { ...o }': {
-    n: 1,
-    why: 'the options the atom made for the engine: a fixed set of fields',
-  },
   'src/vm/vm.ts › AgentVM › { ...chooseCoreAtoms(options.coreAtoms) }': {
     n: 1,
     why: OURS,

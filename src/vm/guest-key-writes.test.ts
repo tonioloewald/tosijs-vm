@@ -42,6 +42,8 @@ const ALLOWED: Record<string, string> = {
     'test apparatus: names the probe makes, all numbers',
   'engine-bytes.probe.ts › <module> › JSON.parse':
     'test apparatus: reads the programs the test wrote',
+  'memory-search.probe.ts › <module> › JSON.parse':
+    'test apparatus: reads the programs the test wrote',
   'index-names.probe.ts › patternPaces › out[name]':
     "test apparatus: the probe's own row titles",
   'runtime.ts › setGuestKey › obj[key]': 'the guarded write itself',
@@ -50,7 +52,7 @@ const ALLOWED: Record<string, string> = {
   'runtime.ts › setStateVar › target[key]':
     'scope write; `assertSafeProperty(key)` refuses __proto__/constructor/prototype first',
   'runtime.ts › set › (target as any)[field]':
-    "`field` iterates the literal tuple ['error', 'output']",
+    "`field` iterates the literal tuple ['error', 'output', 'returned']",
   'runtime.ts › exec › local[key]':
     "`key` is this atom's registered name (fixed when the HOST defined it; the step reached a registered atom to get here) or its group from the frozen QUOTA_GROUPS table",
   'runtime.ts › exec › ctx.quotaUsed![key]':
@@ -120,7 +122,7 @@ const ALLOWED: Record<string, string> = {
   'date-tz.probe.ts › <module> › JSON.parse':
     'a probe script that prints host Date behaviour; not loaded by the VM',
   'runtime.ts › inputsResolvedContext › Object.defineProperty':
-    "`field` iterates the literal tuple ['error', 'output']",
+    "`field` iterates the literal tuple ['error', 'output', 'returned']",
   'runtime.ts › <module> › Object.assign':
     '`builtins` / `unsupportedBuiltins`: host object literals onto Object.create(null)',
   'admission.ts › admitRunOptions › table[op]':

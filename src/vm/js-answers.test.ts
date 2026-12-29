@@ -14,7 +14,7 @@
  */
 import { describe, it, expect } from 'bun:test'
 import { transpile } from '../ajs/core'
-import { AgentVM } from './ast'
+import { AgentVM, defineAtom } from './ast'
 
 const N = Number(process.env.ANSWERS_N ?? 3000)
 const SEED = Number(process.env.ANSWERS_SEED ?? 1)
@@ -648,6 +648,21 @@ describe('the answers that were wrong', () => {
     const r = await new AgentVM().run(ast, {})
     expect(r.error).toBeUndefined()
     expect(String((r.result as any).caught)).toMatch(/must return an object/)
+  })
+
+  it("a host's atom that sets `output` ends the program, as it did", async () => {
+    const leave = defineAtom(
+      'leave',
+      { type: 'object', properties: {} },
+      undefined,
+      async (_: unknown, ctx) => void (ctx.output = { left: true })
+    )
+    const vm = new AgentVM({ leave })
+    const { ast } = transpile(
+      `function main() { if (true) { leave({}) }\n return { left: false } }`,
+      { atoms: vm.atoms as any }
+    )
+    expect((await vm.run(ast, {})).result).toEqual({ left: true })
   })
 
   it('a Date the host passes in is a date', async () => {

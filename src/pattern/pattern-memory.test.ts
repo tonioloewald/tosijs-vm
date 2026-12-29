@@ -10,7 +10,7 @@ import { describe, it, expect } from 'bun:test'
 import { pattern } from 'tosijs-pattern'
 import { transpile } from '../ajs/core'
 import { AgentVM } from '../vm/ast'
-import { patternAtoms } from './index'
+import { counted, patternAtoms } from './index'
 
 const vm = new AgentVM(patternAtoms)
 const compile = (call: string) =>
@@ -44,6 +44,33 @@ describe('a list of matches stops at the ceiling', () => {
       )
       expect(small.error).toBeUndefined()
     })
+})
+
+describe('a list the pattern itself makes stops there too', () => {
+  const rows = pattern
+    .listOf(pattern.listOf(pattern.digit(), { separatedBy: ',' }).as('row'), {
+      separatedBy: ';',
+    })
+    .as('rows')
+  const parse = compile('patternParse({ pattern: p, text: t })')
+  const run = (t: string, maxHeapBytes: number) =>
+    vm.run(parse, { p: rows.toJSON() as any, t }, { fuel: 1e5, maxHeapBytes })
+
+  it('before the library has made it', async () => {
+    const before = counted.steps
+    const r = await run('1;'.repeat(100_000) + '1', 1 << 20)
+    expect(String(r.error?.message)).toMatch(/Heap limit exceeded/)
+    // the text takes 700,000 steps, and each may hold 29 bytes: a megabyte has room for 36,000
+    expect(counted.steps - before).toBeLessThan(60_000)
+  })
+  it('and is what it was, however often it began again', async () => {
+    for (const n of [1, 1_000, 20_000]) {
+      const t = '1,2;'.repeat(n) + '3'
+      const r = await run(t, 64 << 20)
+      expect(r.error).toBeUndefined()
+      expect((r.result as any).r.value).toEqual((rows.parse(t) as any).value)
+    }
+  })
 })
 
 describe("and gives the library's answers", () => {
