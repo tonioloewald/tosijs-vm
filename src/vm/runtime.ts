@@ -18,12 +18,12 @@ import {
   LIST_BYTES,
   NAME_STEP_BYTES,
   NameSequences,
-  OBJECT_BYTES,
   indexKeysBytes,
   indexNamesBytes,
   isFraction,
   jsonIndexBytes,
   noteLonger,
+  objectBytes,
   slotsHeld,
   textBytes,
 } from './held-bytes'
@@ -2397,7 +2397,7 @@ const propertyBytes = (name: string, slot = SLOT_BYTES): number =>
 function ownKeysBytes(o: object): number {
   const keys = Object.keys(o)
   const slot = slotBytesOf(keys.length)
-  let bytes = 16
+  let bytes = objectBytes(keys.length) + indexKeysBytes(keys)
   for (const k of keys) bytes += propertyBytes(k, slot)
   return bytes
 }
@@ -2692,7 +2692,7 @@ export function resolveValue(val: any, ctx: RuntimeContext): any {
 
 /**
  * Charge, before it is built, one container a copy of AST data makes, in the units the live-heap
- * estimate counts: 16 for the container and 8 per slot (0.14.4 re-review 4: the first charge
+ * estimate counts: the container and 8 per slot (0.14.4 re-review 4: the first charge
  * used the printers' units, which undercount nested containers and refused large literals).
  */
 function copyCharge(
@@ -2703,8 +2703,8 @@ function copyCharge(
   keys?: string[]
 ): void {
   const bytes = keys
-    ? 16 + slots * slotBytesOf(slots) + indexKeysBytes(keys)
-    : 16 + slots * SLOT_BYTES
+    ? objectBytes(slots) + slots * slotBytesOf(slots) + indexKeysBytes(keys)
+    : LIST_BYTES + slots * SLOT_BYTES
   if (ctx.heapAccount) return allocate(ctx, bytes, op)
   if (ctx.fuel) {
     ctx.fuel.current -= bytes * FUEL_PER_ALLOCATED_BYTE
@@ -5928,7 +5928,7 @@ function estimateBytes(
     if (seen.has(v)) continue
     seen.add(v)
     if (NAMESPACE_OBJECTS.has(v)) throw notGuestData()
-    bytes += Array.isArray(v) ? LIST_BYTES : OBJECT_BYTES
+    bytes += Array.isArray(v) ? LIST_BYTES : objectBytes(4)
     // a guest Set's membership index (VM-held): one more slot per item
     // a guest Set's membership index, which the walk cannot reach (SET_INDEX is a WeakMap): its
     // own cost, and each member's entry in the slot loop below (re-review 10, M2)
@@ -5987,7 +5987,7 @@ function estimateBytes(
       // a scope's names have a price of their own (`scopeNameBytes`), which covers the table
       const scope = SCOPE_STATES.has(v)
       const slot = scope ? SLOT_BYTES : slotBytesOf(keys.length)
-      bytes += indexKeysBytes(keys)
+      bytes += objectBytes(keys.length) - objectBytes(4) + indexKeysBytes(keys)
       if (sequences && !scope && keys.length <= WIDE_KEYS)
         bytes += sequences.add(keys) * NAME_STEP_BYTES
       for (const k of keys) {
@@ -7127,7 +7127,7 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
     case 'object': {
       allocate(
         ctx,
-        OBJECT_BYTES +
+        objectBytes(node.properties.length) +
           node.properties.length * slotBytesOf(node.properties.length) +
           indexNamesBytes(node.properties.map((p) => p.key)),
         'expr.object'

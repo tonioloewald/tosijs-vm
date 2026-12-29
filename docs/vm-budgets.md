@@ -302,14 +302,14 @@ what it can see, at prices measured on Node and Bun. `engine-bytes.test.ts` fill
 each of about twenty kinds of value and asks the engine what it holds. At most that is about twice the
 ceiling, and the test fails past two and a half times.
 
-That covers the kinds we thought of, on the engines we tried. It keeps ordinary programs in bounds; it is
-not a wall. For programs you don't trust:
+**A program that holds more than two and a half times its ceiling is a security bug, whatever it was
+written to do.** Report it and we fix it. When you choose a ceiling:
 
-- **Run them where running out of memory ends only them**: a worker with a memory limit of its own, or a
-  process.
-- Set `maxHeapBytes` well under that limit. Garbage that hasn't been collected yet comes on top.
-- Count every run that goes on at once in the same process: each has its own ceiling.
-- Keep fuel near what your programs need.
+- Allow two and a half times `maxHeapBytes` for each run, and count every run that goes on at once in the
+  same process: each has its own ceiling.
+- Garbage that hasn't been collected yet comes on top.
+- A worker or a process with a memory limit of its own is a second line of defence. It contains a bug of
+  ours that nobody has found yet.
 
 **An object keyed by a small number can be large.** Engines keep number-like names as a list, with room for
 every number up to the largest: on Node `{ '1000': x }` takes 12 KB, and counts for that. One object with a

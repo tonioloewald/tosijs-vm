@@ -5,8 +5,11 @@
  */
 import { isNumberText } from './guest-key-map'
 
-/** An empty object: its header, and the slots an engine leaves ready in it. */
-export const OBJECT_BYTES = 64
+/** An object's header. */
+export const OBJECT_BYTES = 24
+/** An object of this many keys, before its slots: an engine starts one with room for four. */
+export const objectBytes = (keys: number): number =>
+  OBJECT_BYTES + 8 * Math.max(0, 4 - keys)
 /** An empty list, and the slots an engine leaves ready when one is added. */
 export const LIST_BYTES = 96
 /** A string's header. One of a character or two is shared, and takes none. */

@@ -465,6 +465,18 @@ const HOST_SITES: Record<string, { n: number; why: string }> = {
     n: 1,
     why: 'one entry of the generated table of pictographic code points, a constant of ours, read once when the module loads',
   },
+  'src/vm/held-bytes.ts › indexNamesBytes › Number': {
+    n: 1,
+    why: 'a name of at most ten characters, all digits: isIndexText has looked',
+  },
+  'src/vm/held-bytes.ts › indexKeysBytes › Number': {
+    n: 1,
+    why: 'a name of at most ten characters, all digits: isIndexText has looked',
+  },
+  'src/vm/held-bytes.ts › jsonIndexBytes › Number': {
+    n: 1,
+    why: 'a name of at most ten characters, all digits: isIndexText has looked',
+  },
   'src/vm/runtime.ts › asIndex › Number': {
     n: 1,
     why: 'a key of a value crossing the membrane, read as an array index: linear in the key, which the walk has counted',

@@ -39,8 +39,8 @@ Programs you have stored keep running: both versions of the format are read as b
   while it is held; the copy of its input a sub-agent gets; and with `trace: true`, the events and the
   copies they keep. A run that came close to its ceiling may be refused: raise `maxHeapBytes`. Building
   objects with many keys also takes more fuel, up to twice as much.
-- **BREAKING: values count against `maxHeapBytes` at what the engines hold for them.** An object starts at
-  64 bytes and a list at 96, where both were 16; text of three characters or more has 16 bytes on top; a
+- **BREAKING: values count against `maxHeapBytes` at what the engines hold for them.** An empty object
+  counts for 56 bytes and an empty list for 96, where both were 16; text of three characters or more has 16 bytes on top; a
   fraction 16; and each new order or choice of names among a run's objects 160 a name. An object with
   number-like names counts for the list the engine makes of them, up to 12 KB for one name, and a list that
   was longer counts at its longest. A run of many small objects may need about three times the ceiling it
