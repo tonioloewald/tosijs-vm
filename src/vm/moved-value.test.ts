@@ -8,7 +8,7 @@
  * and as much again (3.5 times `maxHeapBytes`).
  *
  * The window is as wide as the second charge, so each row slides a list's length through the end of what
- * fits. Then it fills another until it is stopped, and all that was pushed must fit, at 8 bytes each.
+ * fits. Then it fills another until it is stopped, and all that was pushed must fit, at 16 bytes each.
  * It also reads the source: a charge that names nothing pending is listed, with who holds the value.
  */
 import { describe, it, expect } from 'bun:test'
@@ -20,7 +20,14 @@ import { AgentVM, defineAtom } from './ast'
 /** The step, where the list is before it, and how finely to slide past the window. */
 const MOVES: Record<
   string,
-  { step: string; at?: string; by: number; limit?: number; gains?: number }
+  {
+    step: string
+    at?: string
+    by: number
+    limit?: number
+    gains?: number
+    text?: boolean
+  }
 > = {
   push: { step: 'nums.push(l.pop())', by: 200 },
   unshift: { step: 'nums.unshift(l.pop())', by: 200 },
@@ -43,93 +50,117 @@ const MOVES: Record<
     limit: 1 << 17,
     gains: 300,
   },
+  // its text goes to the warnings, which nothing in the program names
+  'console.warn': {
+    step: 'consoleWarn({ message: l.pop() })',
+    text: true,
+    by: 40,
+  },
   'Set.add': { step: 'set.add(l.pop())', by: 5 },
 }
 
 describe('a value a step moves still counts', () => {
   for (const [
     name,
-    { step, at = '[]', by, limit = 1 << 16, gains = 0 },
+    { step, at = '[]', by, limit = 1 << 16, gains = 0, text = false },
   ] of Object.entries(MOVES))
-    it(name, async () => {
-      // (`many` and what `t` gained of it, at 88 bytes a name)
-      const most = (limit - 2 * gains * 88) / 8
-      const many = Object.fromEntries(
-        Array.from({ length: gains }, (_, i) => ['g' + i, 1])
-      )
-      let pushed = 0
-      const tick = defineAtom(
-        'tick',
-        { type: 'object', properties: { i: { type: 'number' } } },
-        undefined,
-        async ({ i }: any) => void (pushed = i),
-        { cost: 0 }
-      )
-      const vm = new AgentVM({ tick })
-      const list = at === '[]' ? 'l[0]' : 'l[0].v'
-      const { ast } = transpile(
-        `function f({ n, nums, t, many }) {
+    it(
+      name,
+      async () => {
+        // (`many` and what `t` gained of it, at 88 bytes a name)
+        const most = (limit - 2 * gains * 88) / 16
+        const many = Object.fromEntries(
+          Array.from({ length: gains }, (_, i) => ['g' + i, 1])
+        )
+        let pushed = 0
+        const tick = defineAtom(
+          'tick',
+          { type: 'object', properties: { i: { type: 'number' } } },
+          undefined,
+          async ({ i }: any) => void (pushed = i),
+          { cost: 0 }
+        )
+        const vm = new AgentVM({ tick }, { coreAtoms: 'all' })
+        const list = at === '[]' ? 'l[0]' : 'l[0].v'
+        const { ast } = transpile(
+          `function f({ n, nums, t, many }) {
   const set = Set([])
-  const l = [${at}]
-  let i = 0
-  while (i < n) { ${list}.push(i)\n i = i + 1 }
+  ${
+    text
+      ? // eight characters for each number a list would hold
+        "const l = ['x'.repeat(8 * n)]\n let i = n"
+      : `const l = [${at}]\n let i = 0\n while (i < n) { ${list}.push(i)\n i = i + 1 }`
+  }
   tick({ i })
   ${step}
   const rest = []
   while (true) { rest.push(i)\n i = i + 1\n tick({ i }) }
 }`,
-        { atoms: vm.atoms as any }
-      ) as any
-      ast.inputSchema = undefined
-      const nums = Array.from({ length: 1_000 }, (_, i) => i)
-      const t = Object.fromEntries(
-        Array.from({ length: 16 }, (_, i) => ['k' + i, 1])
-      )
-      const run = async (n: number) => {
-        pushed = 0
-        const r = await vm.run(
-          ast,
-          { n, nums, t, many },
-          { fuel: 1e6, maxHeapBytes: limit }
+          { atoms: vm.atoms as any }
+        ) as any
+        ast.inputSchema = undefined
+        const nums = Array.from({ length: 1_000 }, (_, i) => i)
+        const t = Object.fromEntries(
+          Array.from({ length: 16 }, (_, i) => ['k' + i, 1])
         )
-        expect(r.error?.message).toStartWith('Heap limit exceeded')
-        return pushed
-      }
-      // the longest that can be moved, by halving
-      let fits = 0
-      let not = most
-      while (not - fits > 1) {
-        const n = (fits + not) >> 1
-        if ((await run(n)) > n) fits = n
-        else not = n
-      }
-      expect(fits).toBeGreaterThan(most / 4)
-      const held: number[] = []
-      for (let k = 0; k < 24; k++) held.push(await run(fits - k * by))
-      expect(Math.max(...held)).toBeLessThanOrEqual(most)
-    })
+        const run = async (n: number) => {
+          pushed = 0
+          const r = await vm.run(
+            ast,
+            { n, nums, t, many },
+            { fuel: 1e6, maxHeapBytes: limit }
+          )
+          expect(r.error?.message).toStartWith('Heap limit exceeded')
+          return pushed
+        }
+        // the longest that can be moved, by halving
+        let fits = 0
+        let not = most
+        while (not - fits > 1) {
+          const n = (fits + not) >> 1
+          if ((await run(n)) > n) fits = n
+          else not = n
+        }
+        expect(fits).toBeGreaterThan(most / 4)
+        const held: number[] = []
+        for (let k = 0; k < 24; k++) held.push(await run(fits - k * by))
+        expect(Math.max(...held)).toBeLessThanOrEqual(most)
+      },
+      60_000
+    )
 })
 
-/** `function › what it charges for`: why no value is in nobody's hands there. */
+/** `function › the call`: why no value is in nobody's hands there. */
 const NOTHING_PENDING: Record<string, string> = {
-  'chargeResultSlot › SLOT_BYTES, op, []':
+  'admitBytes › reconcileHeap(ctx, []':
+    'asks for room for what is not made yet; what the step holds is in flight',
+  'chargeKeysCopied › holdForRun(ctx, bytes, op, []':
+    "a copy not made yet, and passed as such; its values are the program's",
+  'chargeResultSlot › chargeHeap(ctx, SLOT_BYTES, op, []':
     'a slot of a list that is a root; the value in it is charged by its own walk',
-  'trackHeapWrite › SLOT_BYTES, op, []': 'written already: the scope holds it',
-  'trackHeapWrite › bytes, op, []': 'written already: the scope holds it',
-  'setStateVar › propertyBytes(key) + scopeNameBytes(key), op, []':
+  'setStateVar › chargeHeap(ctx, propertyBytes(key) + scopeNameBytes(key), op, []':
+    'written already: the scope holds it',
+  "traceInputOf › holdForRun(ctx, bytes, 'trace', []":
+    "a copy not made yet, and passed as such; its values are the program text's",
+  'trackHeapWrite › chargeHeap(ctx, SLOT_BYTES, op, []':
+    'written already: the scope holds it',
+  'trackHeapWrite › chargeHeap(ctx, bytes, op, []':
     'written already: the scope holds it',
 }
 
 it('every charge that names nothing pending is listed', () => {
-  const lines = readFileSync(join(import.meta.dir, 'runtime.ts'), 'utf8').split(
-    '\n'
-  )
+  const source = readFileSync(join(import.meta.dir, 'runtime.ts'), 'utf8')
   const found: string[] = []
-  let inside = ''
-  for (const line of lines) {
-    inside = /^(?:export )?(?:async )?function (\w+)/.exec(line)?.[1] ?? inside
-    const charge = /chargeHeap\(ctx, (.*\[\])/.exec(line)
-    if (charge) found.push(`${inside} › ${charge[1]}`)
+  // from one function to the next, however a call is laid out
+  for (const part of source.split(/^(?=(?:export )?(?:async )?function )/m)) {
+    const inside = /function (\w+)/.exec(part)?.[1] ?? ''
+    const calls = part
+      .replace(/\s+/g, ' ')
+      .replace(/\( /g, '(')
+      .matchAll(
+        /\b(?:chargeHeap|holdForRun|reconcileHeap)\(ctx, (?:(?!; )[^{}])*?\[\]/g
+      )
+    for (const [call] of calls) found.push(`${inside} › ${call}`)
   }
   expect(found.sort()).toEqual(Object.keys(NOTHING_PENDING).sort())
 })

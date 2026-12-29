@@ -258,6 +258,12 @@ const PRICES: Record<string, Row> = {
     count: (n) => n,
     heap: 'held',
   },
+  'held-bytes.ts › WHOLE_BYTES': {
+    body: 'const held = heldBytes({}); return { held }',
+    args: (n) => ({ a: upTo(n) }),
+    count: (n) => n,
+    heap: 'held',
+  },
   'held-bytes.ts › NAME_STEP_BYTES': {
     body: 'const held = heldBytes({}); return { held }',
     args: (n) => ({ a: upTo(n).map((i) => ({ ['k' + i]: 1 })) }),

@@ -41,8 +41,8 @@ answer, or an error, where the old one was wrong. Look for BREAKING below. What 
   copies they keep. A run that came close to its ceiling may be refused: raise `maxHeapBytes`. Building
   objects with many keys also takes more fuel, up to twice as much.
 - **BREAKING: values count against `maxHeapBytes` at what the engines hold for them.** An empty object
-  counts for 56 bytes and an empty list for 96, where both were 16; text has 32 bytes on top; a
-  fraction 16; and each new order or choice of names among a run's objects 288 a name. An object with
+  counts for 56 bytes and an empty list for 176, where both were 16; text has 32 bytes on top; a
+  number 8, or 16 if it is a fraction; and each new order or choice of names among a run's objects 288 a name. An object with
   number-like names counts for the list the engine makes of them, up to 12 KB for one name, and a list that
   was longer counts at its longest. A run of many small objects may need about three times the ceiling it
   had.
@@ -93,6 +93,8 @@ answer, or an error, where the old one was wrong. Look for BREAKING below. What 
   `maxHeapBytes` in short ones.
 - **A value counts while a step moves it.** `list.unshift(other.pop())` near the ceiling could forget what it
   moved, and hold 3.5 times `maxHeapBytes`. So could `splice` and `Object.assign`.
+- **What `console.log` and `console.warn` keep counts.** With `trace: true` a program could hold any number of
+  times `maxHeapBytes` in logged text, and short warnings counted a fraction of their size.
 - `Date(d).add(amounts)` costs fuel for each name in `amounts`.
 - `JSON.parse` costs fuel for reading its text even when what it would build is refused, and `agentRun`
   refuses a reply whose `error` is a getter.

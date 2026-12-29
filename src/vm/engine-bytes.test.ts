@@ -24,7 +24,7 @@ import {
 
 const TIMES = 2.5
 /** The limit of each run, in megabytes. An engine's own slack is two or three, more on Bun. */
-const LIMITS = { node: 4, Bun: 12 }
+const LIMITS = { node: 4, Bun: Number(process.env.BUN_MB ?? 12) }
 
 /** `n` pairs of a name made from `i` and a number. */
 const named = (n: number, name: (j: number) => string) =>
@@ -32,6 +32,10 @@ const named = (n: number, name: (j: number) => string) =>
     { length: n },
     (_, j) => `[${name(j)}, i]`
   ).join(', ')}])`
+
+const LETTER_NAMES = (value: string) =>
+  [...'abcdefghijklmnop'].map((k) => `${k}: ${value}`).join(', ')
+const ITEMS = Array(25).fill('i').join(', ')
 
 /**
  * Each makes one `o`, a new one every turn (text that is the same every turn may be held once), or pushes
@@ -101,6 +105,40 @@ const KINDS: Record<string, string> = {
   'text repeated': "const o = ('a' + i).repeat(10)",
   'a list joined': "const o = ['a' + i, 'b', 'c' + i].join('')",
   'pieces of text': "const o = ('a' + i + ',b,c,d').split(',')",
+  // --- what a value has been: Node keeps numbers as they are until a list has held something else
+  'whole numbers, then a fraction and a text':
+    "const o = nums.slice(0)\n o.push(0.5)\n o.push('a')",
+  'whole numbers, then a fraction and a text, by the version 1 atom':
+    "const o = nums.slice(0)\n push({ list: o, item: 0.5 })\n push({ list: o, item: 'a' })",
+  'whole numbers, then a fraction and a text, assigned':
+    "const o = nums.slice(0)\n Object.assign(o, { '0': 0.5 })\n Object.assign(o, { '1': 'a' })",
+  'a list filled with a fraction, then a text':
+    "const o = nums.slice(0)\n o.fill(0.5)\n o.push('a')",
+  'a list of whole numbers whose fraction is gone':
+    "const o = nums.slice(0)\n o.push(0.5)\n o.push('a')\n o.pop()\n o.pop()",
+  'whole numbers under names that have held fractions': `const w = { ${LETTER_NAMES(
+    'i + 0.5'
+  )} }\n const o = { ${LETTER_NAMES('i')} }`,
+  // Bun gives every list a line makes room for the longest it has made, up to 25
+  'an empty list, after a list of 25': `const w = [${ITEMS}]\n const o = []`,
+  'a list of one, after a list of 25': `const w = [${ITEMS}]\n const o = [i]`,
+  'a list of two, after a list of 25': `const w = [${ITEMS}]\n const o = [i, i]`,
+  'a list one was added to, after one of 25':
+    'const w = []\n for (const x of nums.slice(0, 25)) w.push(x)\n const o = []\n o.push(i)',
+  // --- what the trace and the warnings keep. A row that is `traced` runs with one.
+  'traced: a text logged and bound to nothing':
+    "consoleLog({ message: ('é中' + i).repeat(500) })",
+  'traced: a list logged and bound to nothing':
+    'consoleLog({ message: nums.slice(0, 100) })',
+  'traced: a text warned of':
+    "consoleWarn({ message: ('é中' + i).repeat(500) })",
+  'a text warned of': "consoleWarn({ message: ('é中' + i).repeat(500) })",
+  'a short text warned of': "consoleWarn({ message: 'a' + (i % 10) })",
+  'a list warned of': 'consoleWarn({ message: nums.slice(0, 100) })',
+  // --- apparatus: large texts beside short ones, on Bun counted in different blocks
+  'texts of 2,400 characters': "const o = ('a' + (1000000 + i)).repeat(300)",
+  'a large text to a hundred short ones':
+    "const o = i % 100 ? 'é' + i : ('a' + (1000000 + i)).repeat(300)",
   'a Set of one': 'const o = Set([i])',
   'a Set that was cleared': 'const o = Set(nums)\n o.clear()',
 }
@@ -200,6 +238,7 @@ beforeAll(async () => {
         args,
         fuel: 1e9,
         limit: megabytes << 20,
+        trace: kind.startsWith('traced'),
       }
     }
   }
@@ -233,6 +272,9 @@ for (const [engine, command] of ENGINES)
           if (process.env.ENGINE_BYTES_STATS)
             console.log(engine, kind, r.times.toFixed(2))
           expect(r.times).toBeLessThan(TIMES)
+          // apparatus: characters alone are half of what these count, or all of it
+          if (kind === 'texts of 2,400 characters')
+            expect(r.times).toBeGreaterThan(0.45)
           // and it read something
           expect(r.empty).toBe(false)
         },

@@ -262,8 +262,8 @@ The VM keeps a running estimate of live memory and checks it at every gated allo
   from it: a true measurement replaces it when it reaches the ceiling.
 - **Names.** Each name a scope binds costs about 400 bytes whatever it holds, a number included:
   its place in the scope and the VM's own record of it.
-- **Values, at what the engines hold for them.** An empty object is 56 bytes, an empty list 96, a slot
-  8, a fraction 16, and text 2 a character and 32 more. A list counts at the
+- **Values, at what the engines hold for them.** An empty object is 56 bytes, an empty list 176, a slot
+  8, a number 8 more or a fraction 16 more, and text 2 a character and 32 more. A list counts at the
   longest it has been.
 - **An object's keys.** A key costs 8 bytes and its text, or 88 and its text in an object with more
   than 16 keys, which the engines keep as a table of its own. An operation that builds an object
@@ -274,7 +274,8 @@ The VM keeps a running estimate of live memory and checks it at every gated allo
   reading, an entry in the run's own cache, a `memoize` key.
 - **A sub-agent's input.** `agentRun` and `runCode` hand the program they start a copy of its input's
   keys, which is counted while that program runs.
-- **A trace.** With `trace: true`, each event is counted, and so is one copy of each step's fields,
+- **A trace, and warnings.** The text of each `console.warn` is counted. With `trace: true`, each event is
+  counted, and what `console.log` and `console.warn` were given, and so is one copy of each step's fields,
   which that step's events share. While a step runs, so is the list of names it started with.
 - **In-flight values.** Each executing step has an allocation frame for the intermediates it
   builds, which no variable holds yet. The frame is released when the step ends, or cleared when
@@ -305,7 +306,7 @@ the JavaScript collector. The promise is about peak *reachable* memory.
 
 `maxHeapBytes` bounds an **estimate**. JavaScript can't ask the engine what a value takes, so the VM counts
 what it can see, at prices measured on Node and Bun. `engine-bytes.test.ts` fills a run to its ceiling with
-each of about ninety kinds of value and asks the engine what it holds. (On Bun its heap figure leaves out
+each of about a hundred kinds of value and asks the engine what it holds. (On Bun its heap figure leaves out
 the body of a short text, so the test adds the allocator's own count.) At most that is 2.2
 times the ceiling, and the test fails past two and a half. `memory-search.test.ts` does the same with
 programs made at random, and `peak-memory.test.ts` measures what a call uses before it is refused. All
