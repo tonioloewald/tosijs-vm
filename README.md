@@ -5,8 +5,8 @@
 Runs a program you didn't write. It can reach only what you hand it, it is metered, and what goes
 in and comes out is checked. It has no dependencies, and doesn't need the rest of tosijs.
 
-> **Not released yet.** The virtual machine works, and is tested as hard as we know how. The first
-> version has the VM alone. Until [its compiler](#the-language) is ready to go with it, compile with
+> **Not released yet.** The first version has the VM alone. Until
+> [its compiler](#the-language) is ready to go with it, compile with
 > [tjs-lang](https://www.npmjs.com/package/tjs-lang), where both come from.
 
 ```js
@@ -35,7 +35,8 @@ somewhere that holds no parser.
 
 - **Confinement.** A program has no `fetch`, no storage, no globals and no way to reach your
   objects. You pass the capabilities it may use, and every value crossing that line is a copy.
-- **Right answers.** What it accepts, it runs as JavaScript would, and it refuses the rest by name.
+- **Right answers.** What a program says is what runs, as JavaScript would run it, but stricter: `==`
+  converts nothing, and a method refuses an argument of the wrong type.
 - **Bounded memory**, whatever the program does (`maxHeapBytes`, 64 MB by default).
 - **Every run ends.** Fuel limits the steps a program takes.
 
@@ -65,6 +66,10 @@ VM holds no parser and never sees source.
 The compiler is in this repository, in `src/ajs`, and isn't in the package yet. It came from tjs-lang,
 and its parser is being replaced by one that reads TypeScript's types. For now, the language is
 described in [tjs-lang's guide](https://github.com/tonioloewald/tjs-lang/blob/main/DOCS-AJS.md).
+
+**Until then, write a guard as an `if`:** `if (!ok) { Error('denied') }`. tjs-lang's compiler has dropped
+`ok || Error('denied')` with only a warning, and the program carried on; and `console.error` doesn't
+stop a program there. [The changelog](CHANGELOG.md) lists what else will differ.
 
 ## Giving a program something to do
 

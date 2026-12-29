@@ -11019,8 +11019,8 @@ console.error("Failed: " + msg)       // stops the program: the same as Error("F
 ```
 
 `console.error` is stricter than JavaScript's, on purpose: a program that has said it failed doesn't go
-on to return a result. It stops in every VM, `try`/`catch` catches it, and otherwise its message is in
-`result.error`. Several arguments, a list or an object written there are given as JSON.
+on to return a result. It is the compiler that makes it stop: tjs-lang 0.14's doesn't, so use `Error()`
+there. `try`/`catch` catches it, and otherwise its message is in `result.error`. Several arguments, a list or an object written there are given as JSON.
 
 The host asks by giving the VM the atoms, and the compiler the VM's atoms:
 

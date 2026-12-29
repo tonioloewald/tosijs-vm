@@ -402,10 +402,9 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
         throw new Error(
           `AgentVM runs an AST, not source. Transpile first, on the caller's side or in a ` +
             `step you can afford to lose, and pass the AST:\n\n` +
-            `    import { transpile } from 'tosijs-vm'\n` +
+            `    import { transpile } from 'tjs-lang/lang'\n` +
             `    const { ast } = transpile(source)\n` +
-            `    await vm.run(ast, args)\n\n` +
-            `(Eval and SafeFunction, from 'tosijs-vm', do this for you.)`
+            `    await vm.run(ast, args)`
         )
       }
     } else {

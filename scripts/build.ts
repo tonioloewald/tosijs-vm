@@ -5,8 +5,8 @@
  */
 import { buildSync } from 'esbuild'
 import { gzipSync } from 'node:zlib'
-import { readFileSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 
 const ROOT = join(import.meta.dir, '..')
 const at = (...p: string[]) => join(ROOT, ...p)
@@ -45,3 +45,22 @@ const types = Bun.spawnSync(['bunx', 'tsc', '-p', 'tsconfig.build.json'], {
   stderr: 'inherit',
 })
 if (types.exitCode !== 0) process.exit(types.exitCode)
+
+// tsc writes the imports as the source has them, without extensions. Under `node16` and `nodenext`
+// TypeScript can't follow those, and says that the package exports nothing.
+for (const file of new Bun.Glob('{vm,pattern}/**/*.d.ts').scanSync(
+  at('dist')
+)) {
+  const path = at('dist', file)
+  const text = readFileSync(path, 'utf8')
+  const fixed = text.replace(
+    /(\bfrom\s+|\bimport\s*\(\s*|\bimport\s+)(['"])(\.{1,2}\/[^'"]+)\2/g,
+    (_, before, quote, to) => {
+      const target = to.replace(/\.(js|ts)$/, '')
+      if (!existsSync(join(dirname(path), `${target}.d.ts`)))
+        throw new Error(`${file} imports ${to}, which has no types in dist/`)
+      return `${before}${quote}${target}.js${quote}`
+    }
+  )
+  if (fixed !== text) writeFileSync(path, fixed)
+}

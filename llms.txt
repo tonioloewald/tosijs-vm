@@ -6,7 +6,12 @@
 - [docs/vm-budgets.md](docs/vm-budgets.md): every limit, its default, what happens when it is reached, and how the VM is held to it
 - [CHANGELOG](CHANGELOG.md): what differs from the VM in tjs-lang 0.14
 
+## Before you start
+
+- `vm.run` takes a compiled program (JSON), never source. This version has no compiler: use `transpile` from `tjs-lang/lang`
+- Guard with `if (!ok) { Error('denied') }`. tjs-lang's compiler may drop `ok || Error('denied')`, and `console.error` doesn't stop a program there
+
 ## Entries
 
 - `tosijs-vm/ast`: the VM. `AgentVM`, `defineAtom`, `createProcedureStore` (src/vm/public.ts is the list)
-- `tosijs-vm/pattern`: text search atoms over tosijs-pattern (`patternAtoms`, `patternBuilders`)
+- `tosijs-vm/pattern`: text search atoms over tosijs-pattern (`patternAtoms`). Pass a pattern to the program as an argument, as JSON: `pattern.….toJSON()`. `patternBuilders` needs the compiler that isn't here yet

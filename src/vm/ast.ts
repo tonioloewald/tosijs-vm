@@ -2,7 +2,7 @@
  * `tosijs-vm/ast`: the VM, with **no parser in the bundle**.
  *
  * ```ts
- * import { transpile } from 'tosijs-vm'     // where the source is
+ * import { transpile } from 'tjs-lang/lang' // where the source is
  * import { AgentVM } from 'tosijs-vm/ast'   // where the program runs
  *
  * const { ast } = transpile(source)

@@ -80,7 +80,7 @@ string pays about 200 fuel for it, well inside a generous budget, and could stil
 than you want one agent to hold. So the two are separate limits:
 
 ```javascript
-import { transpile } from 'tosijs-vm'
+import { transpile } from 'tjs-lang/lang'
 import { AgentVM } from 'tosijs-vm/ast'
 
 const { ast } = transpile(`
@@ -305,7 +305,7 @@ the transpiler check calls to your atoms: a misspelled input name fails at trans
 of in the run.)
 
 ```javascript
-import { transpile } from 'tosijs-vm'
+import { transpile } from 'tjs-lang/lang'
 import { AgentVM, defineAtom } from 'tosijs-vm/ast'
 import { s } from 'tosijs-schema'
 
@@ -628,11 +628,10 @@ instrumented.
   meet, and no estimate from their sizes is an upper bound. So the VM checks a guest's schema
   itself (`src/vm/schema-check.ts`), and each loop there reports its work; with
   `fuel: Infinity` a check stops at 40 million steps, a second or two, with `Too much work to check
-  against a schema`. A schema a host writes for its own atom goes to tosijs-schema.
-- **Only trusted predicate source runs.** A `$predicate` is a JSON-Schema keyword whose value is
-  predicate source, a check written as code. A predicate compiles to native JavaScript, which no
-  syntactic check makes safe against hostile code, so the `$predicate` paths run only sources the
-  host registered with `trustPredicate`.
+  against a schema`. A schema a host writes for its own atom is checked the same way, and may use only
+  the keywords the VM knows: `defineAtom` refuses another by name.
+- **No predicate source runs.** `$predicate`, a JSON-Schema keyword in tosijs-schema whose value is a
+  check written as code, is refused in every schema. Running one would mean building code from text.
 
 ## Atoms: fewer, thinner
 
@@ -697,7 +696,8 @@ are tests that probe behaviour rather than lists someone must remember to update
   data and per-kind method dispatch, and a stolen schema-builder `validate` that accepted a
   smuggled pattern led to guest schemas being plain JSON in an allowlisted dialect. The
   thirteenth had found an array-valued `pattern` reaching `new RegExp` past a denylist.
-- The twelfth review led to `$predicate` running only host-registered source (2026-10-02).
+- The twelfth review led to `$predicate` running only host-registered source (2026-10-02), in tjs-lang.
+  This VM refuses the keyword.
 - Rounds 39 to 42 settled the crossing exception to I1. Rounds 40 and 41 also bounded each
   crossing by the heap ceiling, but measured it in the membrane's byte scale rather than the
   heap's, so it refused values that fit, and it reconciled the whole heap on every crossing. That

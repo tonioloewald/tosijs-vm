@@ -27,6 +27,10 @@ import {
 import { defineAtom, AgentError, type RuntimeContext } from 'tosijs-vm/ast'
 
 /**
+ * For this package's own compiler, which is not in this version; tjs-lang's ignores `builders`. Until
+ * then build the pattern in the host, and pass `pattern.text('$').number().as('amount').toJSON()` to
+ * the program as an argument.
+ *
  * What to hand the transpiler so that an agent's source can build its patterns in place:
  * `transpile(source, { atoms: vm.atoms, builders: patternBuilders })`. A chain such as
  * `pattern.text('$').number().as('amount')` is then run when the agent is compiled, and the

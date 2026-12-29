@@ -33,23 +33,30 @@ Programs you have stored keep running: both versions of the format are read as b
 - **BREAKING: `Error()` inside an expression raises.** Around a `return` or in a callback the error was
   lost: a `try` didn't catch it, and the program carried on. Its message follows the statement's rule too:
   a number or a boolean is its text, and an object or an array is refused by name.
-- **BREAKING (compiler): an expression used as a statement runs.** `ok || Error('no')`, `ok && storeSet(…)`
-  and `ok ? xs.push(1) : 0` were dropped with a warning, and the program carried on. They now do what
-  JavaScript does. A program already compiled is unchanged until you compile it again.
-- **BREAKING (compiler): `delete` and `void` are refused**, with what to write. `delete o.a` as a statement
-  did nothing; elsewhere it failed when the program ran.
-- **BREAKING (compiler): a callback parameter that `map`, `filter`, `find` or `reduce` doesn't pass is
-  refused**, as is one that isn't a plain name. `xs.map((x, i) => i)` read an outer `i` when there was one.
 - **`agentRun`, `runCode`, `memoize` and `cache` have no timeout of their own.** They had one second, so a
   sub-agent that waited longer failed. The run's `timeoutMs` still ends them, and `timeoutOverrides` applies.
-- **A compile error is short whatever the source.** It has at most 900 characters, and repeats at most 120
-  of any one word. A long name was repeated whole.
-- **BREAKING (compiler): `console.error` stops the program**, as `Error()` does and as the docs always
-  said. It did nothing. A program already compiled is unchanged until you compile it again.
-- **`console.log` and `console.warn` reach the host** when its VM has `consoleLog` and `consoleWarn` and it
-  compiles with `atoms: vm.atoms`: both add to the trace, and `warn` to `warnings`. They did nothing,
-  though the docs said they reported. A VM without those atoms ignores them, as before.
 - **Strings that write numbers, and numbers, no longer slow a run on Node.** V8 finds some of them slowly
   in a native Map or Set and while parsing JSON: 16,000 ids that are multiples of 65,536 took 559 ms to
   return, and take 2. A guest Set charges 64 bytes more for each number, or string of up to ten digits, it
   holds. `JSON.parse` of invalid text that holds such a string gives one plain message, not the engine's.
+
+### Not in this version: what the compiler will change
+
+This version has no compiler. Compile with tjs-lang 0.14, where these programs still do what each entry
+says they **did**. Two matter for safety: write a guard as `if (!ok) { Error('denied') }`, never
+`ok || Error('denied')`, and stop a program with `Error()`, not `console.error`. When the compiler comes:
+
+- **BREAKING: an expression used as a statement runs.** `ok || Error('no')`, `ok && storeSet(…)`
+  and `ok ? xs.push(1) : 0` were dropped with a warning, and the program carried on. They now do what
+  JavaScript does. A program already compiled is unchanged until you compile it again.
+- **BREAKING: `delete` and `void` are refused**, with what to write. `delete o.a` as a statement
+  did nothing; elsewhere it failed when the program ran.
+- **BREAKING: a callback parameter that `map`, `filter`, `find` or `reduce` doesn't pass is
+  refused**, as is one that isn't a plain name. `xs.map((x, i) => i)` read an outer `i` when there was one.
+- **A compile error is short whatever the source.** It has at most 900 characters, and repeats at most 120
+  of any one word. A long name was repeated whole.
+- **BREAKING: `console.error` stops the program**, as `Error()` does and as the docs always
+  said. It did nothing. A program already compiled is unchanged until you compile it again.
+- **`console.log` and `console.warn` reach the host** when its VM has `consoleLog` and `consoleWarn` and it
+  compiles with `atoms: vm.atoms`: both add to the trace, and `warn` to `warnings`. They did nothing,
+  though the docs said they reported. A VM without those atoms ignores them, as before.
