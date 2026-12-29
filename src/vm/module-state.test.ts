@@ -26,6 +26,7 @@ const WEAK =
   'a WeakMap/WeakSet keyed by a context, scope or guest object: an entry dies with its key, so nothing outlives the run that made the key'
 
 const ALLOWED: Record<string, string> = {
+  'runtime.ts › ATOM_OPTIONS': TABLE,
   'admission.ts › RUN_OPTION_KINDS': TABLE,
   'schema-check.ts › WEIGHT': TABLE,
   'own-keys.ts › NONE': `${TABLE} (empty)`,

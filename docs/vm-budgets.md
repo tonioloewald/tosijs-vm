@@ -571,7 +571,8 @@ Each level holds ten references to the level below, so memory grows by ten point
 while the printed form grows tenfold. At depth 6 `join` would print 44 million characters (10⁶
 copies of the four-string row, 11 characters each with its comma; about 88MB), and the run returns
 `refused: 'Heap limit exceeded: …'` under the default 64MB ceiling. At depth 2 it returns `joined:
-4399`. Getting to the refusal costs about 3,000 fuel, which the doc site provides; under
+4399`. Getting to the refusal costs about 3,000 fuel, more than
+`vm.run` gives by default: under
 `vm.run`'s default of 1,000 the run ends with `Out of Fuel` first, which is the other budget doing
 its job.
 
@@ -703,7 +704,7 @@ are tests that probe behaviour rather than lists someone must remember to update
   heap's, so it refused values that fit, and it reconciled the whole heap on every crossing. That
   was removed in round 42 (cumulative review 16).
 
-The review records are in `docs/reviews/0.14.0-rc.2-*.md`. Read them before changing anything
-here: every invariant above exists because its absence shipped.
+The review records are in [tjs-lang's repository](https://github.com/tonioloewald/tjs-lang/tree/main/docs/reviews)
+(`0.14.0-rc.2-*.md`). Read them before changing anything here: every invariant above exists because its absence shipped.
 
 </details>

@@ -26,13 +26,15 @@ Programs you have stored keep running: both versions of the format are read as b
 - **A run refused while its `inputSchema` is being read reports the fuel that took** in `fuelUsed`, which
   was 0. And `fuelUsed` is never more than the run was given.
 - **Failures are not reported to TJS's flight recorder.** `run` returns them.
-- **BREAKING: an option the VM doesn't know is refused**, by `vm.run`, `new AgentVM` and
-  `createProcedureStore`, naming the nearest it does know. A misspelt ceiling was ignored.
+- **BREAKING: an option the VM doesn't know is refused**, by `vm.run`, `new AgentVM`,
+  `defineAtom` and `createProcedureStore`, naming the nearest it does know. A misspelt ceiling was ignored.
 - **BREAKING: a date's `isBefore`, `isAfter` and `diff` refuse text that is not a date**, as `Date()`
   does. They answered `false`, `false` and `NaN`.
 - **BREAKING: `Error()` inside an expression raises.** Around a `return` or in a callback the error was
   lost: a `try` didn't catch it, and the program carried on. Its message follows the statement's rule too:
   a number or a boolean is its text, and an object or an array is refused by name.
+- **A trace event's `input` is a copy.** It was the program's own object, so a host that edited one, to
+  redact it say, changed what the program did when run again.
 - **`agentRun`, `runCode`, `memoize` and `cache` have no timeout of their own.** They had one second, so a
   sub-agent that waited longer failed. The run's `timeoutMs` still ends them, and `timeoutOverrides` applies.
 - **Strings that write numbers, and numbers, no longer slow a run on Node.** V8 finds some of them slowly

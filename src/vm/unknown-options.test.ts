@@ -1,5 +1,5 @@
 /**
- * AN OPTION THE VM DOES NOT KNOW IS REFUSED (#4948), at the three places a host gives options.
+ * AN OPTION THE VM DOES NOT KNOW IS REFUSED (#4948), at the four places a host gives options.
  *
  * Most options are ceilings, and a misspelt one was ignored without a word: `{ maxEntires: 10 }` kept
  * the default 1000, `{ maxHeapByte: 1000 }` the default 64 MB, and `{ quota: { httpFetch: 3 } }` gave
@@ -9,7 +9,7 @@
  * atom the VM lacks may be there for another VM that shares the table.
  */
 import { describe, it, expect } from 'bun:test'
-import { AgentVM, createProcedureStore } from './ast'
+import { AgentVM, createProcedureStore, defineAtom } from './ast'
 import { RUN_OPTION_KINDS } from './admission'
 
 const EMPTY = { op: 'seq', steps: [] } as any
@@ -55,6 +55,26 @@ describe('an unknown option is refused, naming the nearest', () => {
     expect(store(null)).toMatch(/options must be an object/)
   })
 
+  it('defineAtom', () => {
+    const atom = (o: any) =>
+      thrown(() =>
+        defineAtom('x', { type: 'object' }, undefined, async () => 1, o)
+      )
+    expect(atom({ effect: 'pure' })).toBe(
+      "defineAtom('x'): unknown option 'effect': did you mean 'effects'?"
+    )
+    expect(
+      atom({
+        docs: 'x',
+        timeoutMs: 5,
+        cost: 2,
+        effects: 'pure',
+        resolveInputs: false,
+      })
+    ).toBeUndefined()
+    expect(atom('its docs')).toBeUndefined()
+  })
+
   it('an inherited name counts, because an inherited option is used', async () => {
     expect(await run(Object.create({ maxHeapByte: 1 }))).toMatch(/maxHeapByte/)
     expect(await run(Object.create({ fuel: 0 }))).toBe('Out of Fuel')
@@ -88,4 +108,35 @@ describe('every known option is accepted', () => {
       )
     ).toBeUndefined()
   })
+})
+
+describe('a name every object has is no helper', () => {
+  for (const name of ['constructor', 'toString'])
+    it(name, async () => {
+      const r = await new AgentVM().run(
+        {
+          op: 'seq',
+          helpers: { real: { paramNames: [], steps: [] } },
+          steps: [{ op: 'callLocal', name, args: [], result: 'x' }],
+        } as any,
+        {}
+      )
+      expect(r.error?.message).toBe(`Unknown helper: ${name}`)
+    })
+})
+
+it('a run given no fuel gets the 1,000 the docs state', async () => {
+  const forever = {
+    op: 'seq',
+    steps: [
+      {
+        op: 'while',
+        condition: { $expr: 'literal', value: true },
+        body: [{ op: 'varSet', key: 'i', value: 1 }],
+      },
+    ],
+  }
+  const r = await new AgentVM().run(forever as any, {})
+  expect(r.error?.message).toBe('Out of Fuel')
+  expect(r.fuelUsed).toBe(1000)
 })

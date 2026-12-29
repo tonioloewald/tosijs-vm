@@ -22,6 +22,7 @@ import {
   budgetOrFunction,
   quotaCount,
   checkedQuota,
+  unknownOption,
 } from './admission'
 // The atoms' schemas and the builder test are the VM's own (see schema-kit.ts): the library is
 // meant to stand on the VM, so the VM cannot be written with it.
@@ -628,9 +629,9 @@ export interface AtomOptions {
   cost?: number | ((input: any, ctx: RuntimeContext) => number)
   /**
    * Effect class — defaults to **`'io'`** (0.13.6; was `'pure'`). Set `'pure'` only for an
-   * atom that touches no capability, is deterministic, and has no side effects; doing so
-   * opts its return OUT of the capability membrane and makes it callable from a
-   * verified predicate. See {@link AtomEffects}.
+   * atom that touches no capability, is deterministic, and has no side effects. Its return is
+   * copied in like any other atom's of yours: only the VM's own atoms pass values by reference.
+   * See {@link AtomEffects}.
    */
   effects?: AtomEffects
   /**
@@ -652,8 +653,9 @@ export interface RunResult {
   /** What the run spent. `NaN` for a run with `fuel: Infinity`, which is not counted. */
   fuelUsed: number
   /**
-   * The step log, when `trace: true`. Guest data: its values are the guest's own (shared, not
-   * copied). Measured as ONE value at the result's rules (a cycle refused, what sharing adds paid
+   * The step log, when `trace: true`. Guest data. An event's `input` is a copy, so editing one
+   * doesn't edit the program; `stateDiff` and `result` hold the run's own values, which several
+   * events and the run's result may share. Measured as ONE value at the result's rules (a cycle refused, what sharing adds paid
    * for by the remaining fuel): cut at the first event that would break them, with a warning. Not
    * checked for merge hazards: never merge it into host objects.
    */
@@ -7562,6 +7564,8 @@ function ioSchemaOf(atom: AtomDef, op: string): unknown {
   return schema
 }
 
+const ATOM_OPTIONS = ['docs', 'timeoutMs', 'cost', 'effects', 'resolveInputs']
+
 export function defineAtom<I extends Record<string, any>, O = any>(
   op: string,
   inputSchema: any, // s.Schema<I>
@@ -7569,6 +7573,11 @@ export function defineAtom<I extends Record<string, any>, O = any>(
   fn: (input: I, ctx: RuntimeContext) => Promise<O>,
   options: AtomOptions | string = {}
 ): Atom<I, O> {
+  const unknown =
+    typeof options === 'string'
+      ? undefined
+      : unknownOption(options, ATOM_OPTIONS)
+  if (unknown) throw new Error(`defineAtom('${op}'): ${unknown}`)
   const {
     docs = '',
     timeoutMs = 1000,
@@ -8652,7 +8661,13 @@ export const callLocal = defineAtom(
   undefined,
   async ({ name, args }, ctx) => {
     astName(name, "callLocal's name")
-    const helper = ctx.helpers?.[name as string]
+    // the program's own: `helpers['constructor']` is Object's, and no helper
+    const helper = Object.prototype.hasOwnProperty.call(
+      ctx.helpers ?? {},
+      name as string
+    )
+      ? ctx.helpers![name as string]
+      : undefined
     if (!helper) {
       ctx.error = new AgentError(`Unknown helper: ${quoted(name)}`, 'callLocal')
       return ctx.error
