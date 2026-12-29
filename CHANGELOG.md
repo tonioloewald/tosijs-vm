@@ -33,6 +33,12 @@ Programs you have stored keep running: both versions of the format are read as b
 - **BREAKING: `Error()` inside an expression raises.** Around a `return` or in a callback the error was
   lost: a `try` didn't catch it, and the program carried on. Its message follows the statement's rule too:
   a number or a boolean is its text, and an object or an array is refused by name.
+- **BREAKING: more counts against `maxHeapBytes`**, as in tjs-lang from 0.14.14; earlier versions let a
+  program hold several times its ceiling. What counts now: each name a program binds, about 400 bytes;
+  each key of an object with more than 16, 64 bytes and its text, when the object is built as well as
+  while it is held; the copy of its input a sub-agent gets; and with `trace: true`, the events and the
+  copies they keep. A run that came close to its ceiling may be refused: raise `maxHeapBytes`. Building
+  objects with many keys also takes more fuel, up to twice as much.
 - **A trace event's `input` is a copy.** It was the program's own object, so a host that edited one, to
   redact it say, changed what the program did when run again.
 - **`agentRun`, `runCode`, `memoize` and `cache` have no timeout of their own.** They had one second, so a
