@@ -81,6 +81,7 @@ Programs you have stored keep running: both versions of the format are read as b
 - **BREAKING: `hash` never returns a weaker digest than it was asked for.** Where there is no WebCrypto, as
   on a page served over plain http, SHA-256 still works and the others are refused. All returned a 32-bit
   number.
+- A list that was added to at its front or inside counts half as long again, for the room Bun leaves in it.
 - **`patternFindAll`, `patternSplit` and `patternReplaceAll` stop at `maxHeapBytes`** as they find matches,
   and each match costs fuel for the memory it takes. `patternReplaceAll` searches twice, and pays for both.
 - **A program nested thousands of blocks deep runs.** Blocks of version 1 overflowed the stack at about 600.

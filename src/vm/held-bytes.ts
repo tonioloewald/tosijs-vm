@@ -55,8 +55,10 @@ function indexTableBytes(indexes: number[]): number {
     const next = grown(k)
     if (k - slots < 1024 && (next <= 5000 || full(next, i + 1))) slots = next
     else {
-      // where Node gives the list up, Bun goes on, to about this
-      if (k - slots < 1024 && k < 100_000) least = 8400
+      // where Node gives the list up, Bun goes on, to about this; and Bun keeps the list there was
+      // beside the table that takes over from it
+      least = 8 * slots + sparse
+      if (k - slots < 1024 && k < 100_000) least = Math.max(least, 8400)
       slots = -1
       break
     }
@@ -122,6 +124,17 @@ const LONGEST = new WeakMap<object, number>()
 export function noteLonger(list: unknown[], length: number): void {
   if (list.length < length && length > (LONGEST.get(list) ?? 0))
     LONGEST.set(list, length)
+}
+
+/**
+ * The slots a list has room for once something was put in front of its end: an engine that moves it
+ * leaves more than it needs. Bun left twice the length, and a list of 181 held 2.6 times its count.
+ */
+export const roomInFront = (length: number): number => Math.ceil(length * 1.5)
+
+/** A list has room for `slots`, whatever its length. */
+export function noteRoom(list: unknown[], slots: number): void {
+  if (slots > slotsHeld(list)) LONGEST.set(list, slots)
 }
 
 /** The slots a list holds: those in use, or as many as it ever had. */

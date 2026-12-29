@@ -25,6 +25,8 @@ import {
   isIndexText,
   jsonIndexBytes,
   noteLonger,
+  noteRoom,
+  roomInFront,
   objectBytes,
   slotsHeld,
   textBytes,
@@ -7396,8 +7398,24 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
       const list: unknown[] | undefined =
         mutates && Array.isArray(obj) ? obj : undefined
       const before = list ? list.length : 0
+      // put in front of its end, the list may be moved, with room to spare: charged once, when a
+      // longer one is needed than it has had
+      const added = method === 'unshift' ? args.length : args.length - 2
+      const room =
+        list && added > 0 && (method === 'unshift' || method === 'splice')
+          ? roomInFront(before + added)
+          : 0
+      if (
+        list &&
+        room > slotsHeld(list) &&
+        !chargeHeapBefore(ctx, (room - slotsHeld(list)) * SLOT_BYTES, method)
+      )
+        return undefined
       const result = unshareDerived(ctx, obj, method, fn.apply(obj, args))
-      if (list) noteLonger(list, before)
+      if (list) {
+        noteLonger(list, before)
+        noteRoom(list, room)
+      }
       if (mutates) restampReceiver(ctx, node.object)
       if (assigns) restampReceiver(ctx, node.arguments[0])
       return result

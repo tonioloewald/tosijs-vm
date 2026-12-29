@@ -49,6 +49,10 @@ const KINDS: Record<string, string> = {
   'a list that was emptied': 'const o = nums.slice(0)\n o.splice(0, 1000)',
   'a list shifted down to one':
     'const o = nums.slice(0)\n o.splice(1, 998)\n o.shift()',
+  'a list added to at its front': 'const o = nums.slice(0, 181)\n o.unshift(i)',
+  'a list added to inside': 'const o = nums.slice(0, 181)\n o.splice(1, 0, i)',
+  'number-like names, one small enough for a list and one too far for it':
+    "const o = Object.fromEntries([['900', i], ['5000', i]])",
   fractions: 'const o = i + 0.5',
   'fractions among others': "const o = ['a', i + 0.5, i + 0.25]",
   'short text': "const o = 'k' + i",
