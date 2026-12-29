@@ -206,6 +206,13 @@ const PRICES: Record<string, Row> = {
     args: (n) => ({ n }),
     count: (n) => n,
   },
+  'runtime.ts › SCOPE_NAME_BYTES': {
+    // each turn's block binds one new name, to a number
+    body: 'let i = 0; while (i < n) { const a = i; i = a + 1 }; const held = heldBytes({}); return { held }',
+    args: (n) => ({ n }),
+    count: (n) => n,
+    heap: 'held',
+  },
   'runtime.ts › TRACE_EVENT_BYTES': {
     // a loop's turn is an assignment and the block around it: an event each
     body: 'let i = 0; while (i < n) { i = i + 1 }; const held = heldBytes({}); return { held }',

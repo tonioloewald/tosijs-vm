@@ -2263,8 +2263,27 @@ export function newScopeState(
 ): Record<string, any> {
   const state = proto ? Object.create(proto) : {}
   ctx.heapRoots.add(state)
+  SCOPE_STATES.add(state)
   return state
 }
+
+/** Every scope state, so the true measurement knows which roots hold names (`scopeNameBytes`). */
+const SCOPE_STATES = new WeakSet<object>()
+
+/**
+ * What a bound NAME holds beyond the slot and text the walk counts for any property: its place in
+ * the scope's object, its entry in the ledger and, for a constant, its entry in the scope's set of
+ * them. Whatever the value is, a number included: the walk counts nothing for a number, since "its
+ * slot was charged by the container", and a scope charged none. Measured, in scopes of 1,000 to
+ * 20,000: 110 to 200 bytes a name in Node and 120 to 340 in Bun, a constant the dearer. One price
+ * for both, over the dearest.
+ */
+const SCOPE_NAME_BYTES = 320
+const scopeNameBytes = (name: string): number =>
+  SCOPE_NAME_BYTES + memberIndexBytes(name)
+
+/** A property as the heap walk counts it: a slot, and its name's text. */
+const propertyBytes = (name: string): number => SLOT_BYTES + name.length * 2
 
 /**
  * Make a container an atom holds in a JS LOCAL — while guest steps run — a heap root for that
@@ -2292,14 +2311,54 @@ function holdForRun(
   ctx: RuntimeContext,
   bytes: number,
   op: string,
-  pending: unknown[] = []
+  pending: unknown[] = [],
+  /** Of `bytes`, what is not made yet, so that no measurement can see it (see `chargeHeap`). */
+  unmade = 0
 ): void {
-  if (!chargeHeap(ctx, bytes, op, pending))
+  if (!chargeHeap(ctx, bytes, op, pending, unmade))
     throw ctx.error ?? new AgentError('Heap limit exceeded', op)
 }
 
 /** A trace event's own size, beyond the values it references (counted where they are held). */
 const TRACE_EVENT_BYTES = 256
+
+/** Per trace, each step's own fields as its events show them. */
+const TRACE_INPUTS = new WeakMap<object, WeakMap<object, object>>()
+
+/**
+ * The `input` of a step's trace events: ONE copy per step object, shared by all of them and
+ * charged before it is made. A copy per event was charged nothing, and a looped step with many
+ * fields held many times the ceiling. (The host is handed its own copies when the run ends.)
+ */
+function traceInputOf(ctx: RuntimeContext, step: object): object {
+  let inputs = TRACE_INPUTS.get(ctx.trace!)
+  if (!inputs) TRACE_INPUTS.set(ctx.trace!, (inputs = new WeakMap()))
+  const known = inputs.get(step)
+  if (known) return known
+  let bytes = 16 // an object, as the walk counts one
+  for (const k of Object.keys(step)) bytes += propertyBytes(k)
+  holdForRun(ctx, bytes, 'trace', [], bytes)
+  const input = copyOwn({}, step, NOT_INPUTS)
+  inputs.set(step, input)
+  return input
+}
+
+/**
+ * The names as they are before a traced step, to say after it which changed. In flight while the
+ * step runs, so a step that runs others holds its own beside theirs. Its memory is charged, and no
+ * fuel: a run costs the same traced or not. Refused, it is the run's error, and there is no copy.
+ */
+function stateCopyOf(ctx: RuntimeContext): Record<string, any> | null {
+  let bytes = 16
+  for (const k of Object.keys(ctx.state)) bytes += propertyBytes(k)
+  try {
+    admitBytes(ctx, bytes, 'trace')
+  } catch (e) {
+    ctx.error = e as AgentError
+    return null
+  }
+  return copyOwn({}, ctx.state)
+}
 
 /** A loop's results array grew by one slot: an insertion into a root (I2). */
 function chargeResultSlot(ctx: RuntimeContext, op: string): void {
@@ -4989,7 +5048,14 @@ export const KEY_COPY_STEPS = 400
 function chargeKeysCopied(ctx: RuntimeContext, value: unknown, op: string) {
   if (value === null || typeof value !== 'object' || Array.isArray(value))
     return
-  stepFuel(ctx, op)(Object.keys(value).length * KEY_COPY_STEPS)
+  const keys = Object.keys(value)
+  stepFuel(ctx, op)(keys.length * KEY_COPY_STEPS)
+  // and the copy itself, held for as long as the nested program runs: a measurement sees it (it is
+  // that program's root), but until one is due the estimate knew nothing of it, and a program that
+  // starts itself holds one a level
+  let bytes = 16
+  for (const k of keys) bytes += propertyBytes(k)
+  holdForRun(ctx, bytes, op, [], bytes)
 }
 
 /**
@@ -6178,8 +6244,20 @@ function reconcileHeap(
     counted
   )
   ctx.heapAccount.measured = counted
-  if (!chargeHeapWalk(ctx, nodes, op)) return undefined
-  return bytes
+  // What each live scope's names hold beyond what the walk counts for a property: charged when
+  // the name was bound (`setStateVar`), so a measurement without it would forgive the charge.
+  // Listing them is a second look at each name, paid for like the walk's.
+  let names = 0
+  let listed = 0
+  for (const root of ctx.heapRoots) {
+    if (bytes + names > cap) break
+    if (!SCOPE_STATES.has(root)) continue
+    const own = Object.keys(root)
+    listed += own.length
+    for (const name of own) names += scopeNameBytes(name)
+  }
+  if (!chargeHeapWalk(ctx, nodes + listed, op)) return undefined
+  return bytes + names
 }
 
 function heapLimitError(total: number, cap: number, op: string): AgentError {
@@ -6364,8 +6442,11 @@ function setStateVar(
   }
   let charged: boolean
   try {
+    // A new NAME is charged whatever it holds, an alias included: only its value is held elsewhere.
     charged =
-      opts?.alias === true || trackHeapWrite(ctx, key, value, op, ledger)
+      (had ||
+        chargeHeap(ctx, propertyBytes(key) + scopeNameBytes(key), op, [])) &&
+      (opts?.alias === true || trackHeapWrite(ctx, key, value, op, ledger))
   } catch (e) {
     // a REFUSED value (not guest data) must not stay bound: a guest `catch` could reach it
     rollback()
@@ -7254,9 +7335,14 @@ function haltRun(ctx: RuntimeContext, error: AgentError): AgentError {
  */
 const NO_KEYS: readonly string[] = Object.freeze([])
 
-/** The input a cost or timeout function sees: the body's, without control keys. */
-function fnInputOf(atom: AtomDef, resolvedInput: any, inputData: any): any {
-  return atom.resolveInputs ? withoutControlKeys(resolvedInput) : inputData
+/**
+ * The input a cost or timeout function sees: the body's, without control keys. Built only for a
+ * step that has such a function: a copy of every step's fields was work no fuel paid for.
+ */
+function fnInputOf(atom: AtomDef, resolvedInput: any, step: any): any {
+  return atom.resolveInputs
+    ? withoutControlKeys(resolvedInput)
+    : copyOwn({}, step, NOT_INPUTS)
 }
 
 /** The context a cost or timeout function sees: the body's (see exec). */
@@ -7620,7 +7706,6 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         )
       ctx = origin
     }
-    const inputData: any = copyOwn({}, step, NOT_INPUTS)
     // This step's allocation frame: what it allocates while it runs counts as transient until
     // it ends (`allocate`). Restored on the way out, so frames nest with the steps.
     const frame = { bytes: 0 }
@@ -7638,7 +7723,8 @@ export function defineAtom<I extends Record<string, any>, O = any>(
       if (ctx.error) return
 
       // --- Tracing Start ---
-      const stateBefore = ctx.trace ? copyOwn({}, ctx.state) : null
+      const stateBefore = ctx.trace ? stateCopyOf(ctx) : null
+      if (ctx.error) return // no room for it
       const fuelBefore = ctx.fuel.current
       let result: any
       let error: string | undefined
@@ -7764,7 +7850,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         const currentCost = checkedCost(
           typeof baseCost === 'function'
             ? baseCost(
-                fnInputOf(atom, resolvedInput, inputData),
+                fnInputOf(atom, resolvedInput, step),
                 fnContextOf(atom, ctx)
               )
             : baseCost,
@@ -7789,7 +7875,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         const armedTimeout = timerMs(
           typeof baseTimeout === 'function'
             ? baseTimeout(
-                fnInputOf(atom, resolvedInput, inputData),
+                fnInputOf(atom, resolvedInput, step),
                 fnContextOf(atom, ctx)
               )
             : baseTimeout
@@ -8008,20 +8094,21 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         // --- Tracing End ---
         if (ctx.trace && stateBefore) {
           const stateDiff = diffObjects(stateBefore, ctx.state)
-          // the event, and a slot per changed name; the values are counted where the walk finds
-          // them (the trace is a root, so it keeps an overwritten value alive)
-          if (
-            !chargeHeap(
-              ctx,
-              TRACE_EVENT_BYTES + SLOT_BYTES * Object.keys(stateDiff).length,
-              'trace',
-              []
-            )
-          )
-            ctx.error ??= new AgentError('Heap limit exceeded', op)
+          // the event, and each changed name; the values are counted where the walk finds them
+          // (the trace is a root, so it keeps an overwritten value alive)
+          let bytes = TRACE_EVENT_BYTES
+          for (const k of Object.keys(stateDiff)) bytes += propertyBytes(k)
+          let input: object = {}
+          try {
+            holdForRun(ctx, bytes, 'trace')
+            input = traceInputOf(ctx, step)
+          } catch (e) {
+            // refused: the event says what ran, without the input there was no room for
+            ctx.error ??= e as AgentError
+          }
           ctx.trace.push({
             op,
-            input: inputData,
+            input,
             stateDiff,
             result,
             error,
