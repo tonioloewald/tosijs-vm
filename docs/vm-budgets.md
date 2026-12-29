@@ -281,6 +281,10 @@ The VM keeps a running estimate of live memory and checks it at every gated allo
   builds, which no variable holds yet. The frame is released when the step ends, or cleared when
   the step binds its result. The result is then counted as bound, and counting it in flight as
   well would double it, refusing a value just over half the ceiling.
+- **Measured as it builds.** Once a run has built a quarter of its ceiling since the last measurement (or half
+  of what it holds, if that is more), the VM measures, and raises the estimate if it was too low. So a place
+  that keeps a value and charges it wrong hides about a quarter of the ceiling, and not many of them. The walk
+  is charged as fuel.
 - **Reconcile.** When the estimate plus in-flight bytes crosses the ceiling, the VM walks every
   root once, counting shared objects once, and replaces the estimate with that measurement. The
   run fails only if the measurement, plus in-flight bytes and the request, is over the ceiling,
@@ -307,7 +311,7 @@ the JavaScript collector. The promise is about peak *reachable* memory.
 `maxHeapBytes` bounds an **estimate**. JavaScript can't ask the engine what a value takes, so the VM counts
 what it can see, at prices measured on Node and Bun. `engine-bytes.test.ts` fills a run to its ceiling with
 each of about a hundred kinds of value and asks the engine what it holds. (On Bun its heap figure leaves out
-the body of a short text, so the test adds the allocator's own count.) At most that is 2.2
+the body of a short text, so the test adds the allocator's own count.) At most that is 2.4
 times the ceiling, and the test fails past two and a half. `memory-search.test.ts` does the same with
 programs made at random, and `peak-memory.test.ts` measures what a call uses before it is refused. All
 three ran on Node 22 and Bun 1.4.

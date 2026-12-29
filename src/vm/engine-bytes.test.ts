@@ -26,6 +26,9 @@ const TIMES = 2.5
 /** The limit of each run, in megabytes. An engine's own slack is two or three, more on Bun. */
 const LIMITS = { node: 4, Bun: Number(process.env.BUN_MB ?? 12) }
 
+/** (Growing text takes a step for each letter or two, so on Bun it has a smaller limit.) */
+const GROWN = { node: 1, Bun: 1.5 }
+
 /** `n` pairs of a name made from `i` and a number. */
 const named = (n: number, name: (j: number) => string) =>
   `Object.fromEntries([${Array.from(
@@ -33,6 +36,11 @@ const named = (n: number, name: (j: number) => string) =>
     (_, j) => `[${name(j)}, i]`
   ).join(', ')}])`
 
+/** Eight errors, each thrown while the one before is on its way, and only the last is caught. */
+const replaced = (times: number) =>
+  `try { ${`try { const z = [Error(('中b' + (1000000 + i)).repeat(${times}))] } finally { `.repeat(
+    8
+  )} Error('x') ${'}'.repeat(8)} } catch (e) { i = i + 0 }`
 const LETTER_NAMES = (value: string) =>
   [...'abcdefghijklmnop'].map((k) => `${k}: ${value}`).join(', ')
 const ITEMS = Array(25).fill('i').join(', ')
@@ -135,6 +143,24 @@ const KINDS: Record<string, string> = {
   'a text warned of': "consoleWarn({ message: ('é中' + i).repeat(500) })",
   'a short text warned of': "consoleWarn({ message: 'a' + (i % 10) })",
   'a list warned of': 'consoleWarn({ message: nums.slice(0, 100) })',
+  // changed after it was kept: a bind of the finished list would settle the count
+  'a kept list with gaps, filled with a fraction, then a text':
+    "all.push(h.slice(0))\n all[i].fill(0.5)\n all[i].push('a')",
+  'a kept list with gaps, copied over with fractions, then a text':
+    "all.push(h.slice(0))\n all[i].fill(0.5, 0, 500)\n all[i].copyWithin(500, 0)\n all[i].push('a')",
+  'a kept list with gaps, filled, then a text by the version 1 atom':
+    "all.push(h.slice(0))\n const l = all[i]\n l.fill(0.5)\n push({ list: l, item: 'a' })",
+  // --- the run's own store
+  'stored: empty objects':
+    "storeSet({ key: 'k' + i, value: [{}, {}, {}, {}, {}, {}, {}, {}] })",
+  'stored: empty lists':
+    "storeSet({ key: 'k' + i, value: [[], [], [], [], [], [], [], []] })",
+  'stored: number-like names':
+    "storeSet({ key: 'k' + i, value: [{ '1000': i }, { '1000': i }, { '1000': i }] })",
+  'stored: short texts':
+    "storeSet({ key: 'k' + i, value: ['a' + (i % 10), 'b' + (i % 10), 'c' + (i % 10)] })",
+  'traced: errors that others replace': replaced(500),
+  'traced: long errors that others replace': replaced(20000),
   // --- apparatus: large texts beside short ones, on Bun counted in different blocks
   'texts of 2,400 characters': "const o = ('a' + (1000000 + i)).repeat(300)",
   'a large text to a hundred short ones':
@@ -207,6 +233,7 @@ for (const [method, make] of Object.entries(PAIRS))
 const program = (body: string) => {
   const { ast } = transpile(`function f({ n, text, nums }) {
   const all = []
+  const h = Object.assign([], { '999': 1 })
   let i = 0
   while (i < n) {
     ${body}
@@ -231,8 +258,8 @@ beforeAll(async () => {
   for (const [kind, body] of Object.entries(KINDS)) {
     const ast = program(body)
     for (const [engine] of ENGINES) {
-      // (growing text takes a step for each letter or two)
-      const megabytes = kind.startsWith('text grown') ? 4 : LIMITS[engine]
+      const megabytes =
+        LIMITS[engine] / (kind.startsWith('text grown') ? GROWN[engine] : 1)
       programs[`${engine} ${kind}`] = {
         ast,
         args,

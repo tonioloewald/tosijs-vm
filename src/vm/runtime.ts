@@ -509,6 +509,8 @@ export interface RuntimeContext {
     bytes: number
     /** Bytes allocated by steps still executing (see `allocate`); released as each ends. */
     transient: number
+    /** Bytes allocated since the last measurement, kept or not (see `measureIfDue`). */
+    built?: number
     /** Values already measured into `bytes` this run (see `trackHeapWrite`'s value fast path). */
     measured?: WeakSet<object>
     /** The sequences of names its objects have had (`NameSequences`), charged a step at a time. */
@@ -2458,18 +2460,16 @@ function holdStoreEntry(
   value: unknown,
   op: string
 ): void {
-  holdForRun(
+  holdMessage(
     ctx,
-    treeBytes(ctx, value).bytes +
-      ENTRY_BYTES +
-      (typeof key === 'string' ? textBytes(key) : SLOT_BYTES),
+    value,
     op,
-    [value]
+    ENTRY_BYTES + (typeof key === 'string' ? textBytes(key) : SLOT_BYTES)
   )
 }
 
 /**
- * A value the trace or the warnings keep, and its place in them. Counted with the value, bound to a name or
+ * A value the store, the trace or the warnings keep, and its place in them. Counted with the value, bound to a name or
  * not: a traced `console.log(text)` counted its event alone, and the trace held every text.
  */
 function holdMessage(
@@ -2484,8 +2484,8 @@ function holdMessage(
     throw ctx.error ?? new AgentError('Heap limit exceeded', op)
 }
 
-/** A trace event's own size, beyond the values it references. */
-const TRACE_EVENT_BYTES = 256
+/** A trace event's own size, beyond the values it references: ten names, three numbers, its step's. */
+const TRACE_EVENT_BYTES = 512
 
 /** Per trace, each step's own fields as its events show them. */
 const TRACE_INPUTS = new WeakMap<object, WeakMap<object, object>>()
@@ -2510,7 +2510,8 @@ function traceInputOf(ctx: RuntimeContext, step: object): object {
 /**
  * The names as they are before a traced step, to say after it which changed. In flight while the
  * step runs, so a step that runs others holds its own beside theirs. Its memory is charged, and no
- * fuel: a run costs the same traced or not. Refused, it is the run's error, and there is no copy.
+ * fuel: a run costs the same traced or not, but for what its console calls and its size have measured.
+ * Refused, it is the run's error, and there is no copy.
  */
 function stateCopyOf(ctx: RuntimeContext): Record<string, any> | null {
   const bytes = ownKeysBytes(ctx.state)
@@ -5151,6 +5152,8 @@ export const methodBudgets = {
     ...new Set(Object.values(SIGS).flatMap((t) => Object.keys(t))),
   ],
   globals: (): string[] => Object.keys(GLOBAL_SIGS),
+  /** The methods that change what they are called on. */
+  mutating: (): string[] => [...MUTATING_METHODS],
   kinds: (): string[] => Object.keys(SIGS),
   methodsOf: (kind: string): string[] => Object.keys(SIGS[kind] ?? {}),
   /** `Math`, `JSON`, … as a program reaches them. */
@@ -6350,33 +6353,37 @@ function chargeInsertion(
 }
 
 /**
- * The string bytes `fill`/`copyWithin` add past what `chargeInsertion` charged: `fill(v, start,
+ * The bytes of text and numbers `fill`/`copyWithin` add past what `chargeInsertion` charged: `fill(v, start,
  * end)` writes v into every slot of its range (one occurrence already charged), `copyWithin(t,
  * start, end)` duplicates the strings in the range it copies. Ranges are read as the methods read
  * them (relative indices, clamped). O(range), and the range is the guest's own array.
  */
-function repeatedStringBytes(
+function repeatedBytes(
   arr: unknown[],
   method: string,
   args: unknown[]
 ): number {
   const len = arr.length
-  const strBytes = (x: unknown) => (typeof x === 'string' ? textBytes(x) : 0)
+  const own = (x: unknown) =>
+    typeof x === 'string'
+      ? textBytes(x)
+      : typeof x === 'number'
+      ? numberBytes(x)
+      : 0
   // what the range held before: those occurrences go (the model counts a string per slot)
   const held = (from: number, n: number) => {
     let bytes = 0
-    for (let i = 0; i < n; i++) bytes += strBytes(arr[from + i])
+    for (let i = 0; i < n; i++) bytes += own(arr[from + i])
     return bytes
   }
   if (method === 'fill') {
     const v = args[0]
-    if (typeof v !== 'string') return 0
     const start = clampIndex(toInt(args[1], 0), len)
     const end = clampIndex(toInt(args[2], len), len)
     const n = Math.max(0, end - start)
     // NET growth: n copies of v, less the one chargeInsertion charged and what the range held
     // (re-review 8: fill(s) then fill(t) was refused for strings already gone)
-    return Math.max(0, (n - 1) * textBytes(v) - held(start, n))
+    return Math.max(0, (n - 1) * own(v) - held(start, n))
   }
   // copyWithin(target, start, end): the copied range's strings, less what the target range held
   const target = clampIndex(toInt(args[0], 0), len)
@@ -6788,7 +6795,27 @@ function admitBytes(ctx: RuntimeContext, bytes: number, op: string): void {
       throw heapLimitError(live + account.transient + bytes, cap, op)
   }
   account.transient += bytes
+  account.built = (account.built ?? 0) + bytes
   if (ctx.allocFrame) ctx.allocFrame.bytes += bytes
+}
+
+/**
+ * Measure, once a run has built a quarter of its ceiling since the last time (or half of what it holds, if
+ * that is more: a walk is paid for, and this keeps them in step with the building). The estimate reaches
+ * the ceiling by itself where every charge is right, and each review found one that was not: a program
+ * could keep a hundred ceilings there. Now a charge that is forgotten hides about a quarter.
+ *
+ * It only ever RAISES the estimate. A step around this one may hold what no root does yet, and lowering
+ * the estimate to what was found would forgive it.
+ */
+function measureIfDue(ctx: RuntimeContext, op: string): void {
+  const account = ctx.heapAccount
+  const cap = ctx.maxHeapBytes ?? MAX_HEAP_BYTES
+  if ((account.built ?? 0) < Math.max(cap / 4, account.bytes / 2)) return
+  const live = reconcileHeap(ctx, [], op)
+  if (live === undefined) return // out of fuel, and says so
+  account.bytes = Math.max(account.bytes, live)
+  if (live > cap) ctx.error ??= heapLimitError(live, cap, op)
 }
 
 /**
@@ -6813,6 +6840,7 @@ function reconcileHeap(
   // one costs a pointer. Clearing without re-seeding re-walked a large value on every rebind near
   // the cap, quadratic (cumulative review 4).
   const counted = new WeakSet<object>()
+  ctx.heapAccount.built = 0
   // the engines drop a sequence with the last object that has it, and so does this
   const names = new NameSequences()
   const { bytes, nodes } = estimateBytes(
@@ -6837,6 +6865,27 @@ function reconcileHeap(
   }
   if (!chargeHeapWalk(ctx, nodes + listed, op)) return undefined
   return bytes + bound
+}
+
+/**
+ * What the run's estimate stands at, and what a measurement would find now, changing nothing: for the test
+ * that holds the first to the second (`heap-estimate.test.ts`).
+ */
+export function heapReading(ctx: RuntimeContext): {
+  estimate: number
+  live: number
+} {
+  const { bytes } = estimateBytes(
+    [...ctx.heapRoots],
+    Infinity,
+    undefined,
+    new NameSequences()
+  )
+  let live = bytes
+  for (const root of ctx.heapRoots)
+    if (SCOPE_STATES.has(root))
+      for (const name of Object.keys(root)) live += scopeNameBytes(name)
+  return { estimate: ctx.heapAccount.bytes, live }
 }
 
 function heapLimitError(total: number, cap: number, op: string): AgentError {
@@ -7527,7 +7576,7 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
         (method === 'fill' || method === 'copyWithin') &&
         !isGuestSet(obj)
       )
-        more = repeatedStringBytes(list, method, args)
+        more = repeatedBytes(list, method, args)
       // a guest Set's `add` grows its index too (re-review 10, M2)
       if (mutates && method === 'add' && isGuestSet(obj))
         more = memberIndexBytes(args[0])
@@ -7899,8 +7948,9 @@ function readOnce(e: unknown, key: string): unknown {
 }
 
 function capThrown(m: string): string {
+  // (a copy: a piece of a long text keeps all of it)
   return m.length > MAX_THROWN_MESSAGE
-    ? m.slice(0, MAX_THROWN_MESSAGE) + '…'
+    ? unshareString(m.slice(0, MAX_THROWN_MESSAGE)) + '…'
     : m
 }
 
@@ -8751,13 +8801,16 @@ export function defineAtom<I extends Record<string, any>, O = any>(
           const stateDiff = diffObjects(stateBefore, ctx.state)
           // the event, and each changed name; the values are counted where the walk finds them
           // (the trace is a root, so it keeps an overwritten value alive)
-          const bytes = TRACE_EVENT_BYTES + ownKeysBytes(stateDiff)
+          const bytes =
+            TRACE_EVENT_BYTES +
+            ownKeysBytes(stateDiff) +
+            (error === undefined ? 0 : textBytes(error))
           let input: object = {}
           try {
             holdForRun(ctx, bytes, 'trace', [stateDiff])
             input = traceInputOf(ctx, step)
             // bound to a name, it was counted then; otherwise the trace is all that holds it. No
-            // fuel for the walk: a run costs the same traced or not
+            // fuel for the walk, so that a trace costs little more
             if (
               !step.result &&
               result !== undefined &&
@@ -8774,9 +8827,10 @@ export function defineAtom<I extends Record<string, any>, O = any>(
                 [result]
               )
           } catch (e) {
-            // refused: the event says what ran, without the input there was no room for
+            // refused: the event says what ran, without what there was no room for
             ctx.error ??= e as AgentError
             result = undefined
+            error = undefined
           }
           ctx.trace.push({
             op,
@@ -8795,6 +8849,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
       // it was) or garbage, so its transient bytes are released.
       ctx.heapAccount.transient -= frame.bytes + traceFrame.bytes
       ctx.allocFrame = outerFrame
+      measureIfDue(ctx, op)
     }
   }
 
