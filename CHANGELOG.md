@@ -89,8 +89,7 @@ answer, or an error, where the old one was wrong. Look for BREAKING below. What 
 - **A call refused for its size costs fuel** for looking at what it was given. It was free, and a program can
   catch the refusal and ask again: a `Set` of a long list ran 25 times slower than its fuel allows for. And
   `Object.assign` takes its fuel as it goes: naming one wide object a thousand times held Node for seconds.
-- **Texts of one or two characters count 16 bytes more**, unless they are a single Latin character: a run
-  could hold 3.6 times `maxHeapBytes` in them.
+- **Texts of one or two characters count 16 bytes more**: a run could hold 4 times `maxHeapBytes` in them.
 - `Date(d).add(amounts)` costs fuel for each name in `amounts`.
 - `JSON.parse` costs fuel for reading its text even when what it would build is refused, and `agentRun`
   refuses a reply whose `error` is a getter.

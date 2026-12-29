@@ -44,8 +44,10 @@ const ALLOWED: Record<string, string> = {
     'test apparatus: reads the programs the test wrote',
   'pricing-memory.probe.ts › <module> › Object.fromEntries':
     'test apparatus: names the probe makes, for one short process',
-  'memory-search.probe.ts › <module> › JSON.parse':
+  'read-at-limit.probe.ts › readAtLimit › JSON.parse':
     'test apparatus: reads the programs the test wrote',
+  'read-at-limit.probe.ts › probe › JSON.parse':
+    'test apparatus: reads what the probe printed',
   'index-names.probe.ts › patternPaces › out[name]':
     "test apparatus: the probe's own row titles",
   'runtime.ts › setGuestKey › obj[key]': 'the guarded write itself',

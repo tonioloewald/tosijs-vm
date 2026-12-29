@@ -39,6 +39,8 @@ const ASKS: Record<string, [n: number, why: string]> = {
   'omit › allowPriced': [1, GATE],
   'merge › allowPriced': [1, GATE],
   'bound › priceOf': [1, TESTS],
+  'allow › allowCall': [1, TESTS],
+  'allowGlobal › allowCall': [1, TESTS],
   'globalBound › priceOf': [1, TESTS],
   'evaluateCallable › allocate': [
     2,
@@ -60,6 +62,8 @@ const ASKS: Record<string, [n: number, why: string]> = {
   ],
   'random › allocate': [1, 'a length, checked first'],
 }
+
+const keysOf = (o: object) => Object.keys(o)
 
 const calls = (): Map<string, number> => {
   const found = new Map<string, number>()
@@ -156,6 +160,84 @@ describe('what a price costs to work out', () => {
     expect(r.unpaid).toEqual([])
     expect(r.calls).toBeGreaterThan(50_000)
   }, 90_000)
+
+  it('a program that names objects many times has them looked at once each, while there is fuel', async () => {
+    const wide = (n: number, name = 'k') =>
+      Object.fromEntries(Array.from({ length: n }, (_, i) => [name + i, 1]))
+    const id = (name: string) => ({ $expr: 'ident', name })
+    const assign = (names: string[]) => ({
+      $ajs: 2,
+      op: 'seq',
+      steps: [
+        {
+          op: 'varSet',
+          key: 'r',
+          value: {
+            $expr: 'methodCall',
+            object: id('Object'),
+            method: 'assign',
+            arguments: names.map(id),
+          },
+        },
+      ],
+    })
+    const many = Object.fromEntries(
+      Array.from({ length: 60 }, (_, i) => ['o' + i, wide(2_000, `n${i}_`)])
+    )
+    // (hand-built: a program is stored as this, and need not come from the compiler)
+    const listedBy = async (
+      ast: any,
+      args: any,
+      maxHeapBytes = 64 << 20,
+      /** what it has beside what taking the arguments in costs */
+      spare = 500
+    ) => {
+      const { keys } = Object
+      let listed = 0
+      const count = (o: object) => {
+        const names = keys(o)
+        listed += names.length
+        return names
+      }
+      const vm = new AgentVM({}, { coreAtoms: 'all' })
+      // what taking the arguments in lists, which is not what is asked
+      const run = async (program: any, fuel: number) => {
+        listed = 0
+        Object.keys = count as typeof keys
+        try {
+          const r = await vm.run(program, args, { fuel, maxHeapBytes })
+          return { listed, error: r.error?.message, took: r.fuelUsed }
+        } finally {
+          Object.keys = keys
+        }
+      }
+      const nothing = await run({ $ajs: 2, op: 'seq', steps: [] }, 1e6)
+      expect(nothing.error).toBeUndefined()
+      const all = await run(ast, nothing.took + spare)
+      expect(all.error).toMatch(/Out of Fuel|Heap limit/)
+      return all.listed - nothing.listed
+    }
+    const o = wide(20_000)
+    expect(await listedBy(assign(Array(2_000).fill('o')), { o })).toBeLessThan(
+      5 * 20_000
+    )
+    // each paid for before the next: 50 fuel is 16,666 keys, of the 120,000 they have
+    expect(
+      await listedBy(assign(keysOf(many)), many, 64 << 20, 50)
+    ).toBeLessThan(30_000)
+    // the version 1 atoms, refused by their size
+    for (const step of [
+      { op: 'merge', a: id('o'), b: id('o'), result: 'r' },
+      { op: 'omit', obj: id('o'), keys: id('none'), result: 'r' },
+    ])
+      expect(
+        await listedBy(
+          { $ajs: 2, op: 'seq', steps: [step] },
+          { o, none: [] },
+          1_300_000
+        )
+      ).toBeLessThan(10 * 20_000)
+  })
 
   it('a call that is refused has paid for the look', async () => {
     const list = Array.from({ length: 100_000 }, () => null)

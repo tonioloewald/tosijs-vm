@@ -11,13 +11,12 @@
  * garbage. Not timed; Node reads `dist/`, so build first.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'bun:test'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
+import { existsSync, rmSync } from 'fs'
 import { transpile } from '../ajs/core'
+import { methodBudgets } from './runtime'
+import { DIST, ENGINES, probeFolder, readAtLimit } from './read-at-limit.probe'
 
 const TIMES = 2.5
-const DIST = join(import.meta.dir, '..', '..', 'dist', 'ast.js')
 
 /** `n` pairs of a name made from `i` and a number. */
 const named = (n: number, name: (j: number) => string) =>
@@ -26,7 +25,10 @@ const named = (n: number, name: (j: number) => string) =>
     (_, j) => `[${name(j)}, i]`
   ).join(', ')}])`
 
-/** Each makes one `o`, a new one every turn. */
+/**
+ * Each makes one `o`, a new one every turn (text that is the same every turn may be held once), or pushes
+ * for itself, binding nothing: a bind settles the count, and hid what a push alone left out.
+ */
 const KINDS: Record<string, string> = {
   'an empty object': 'const o = {}',
   'one name each object has': 'const o = { a: i }',
@@ -65,15 +67,15 @@ const KINDS: Record<string, string> = {
   'fractions among others': "const o = ['a', i + 0.5, i + 0.25]",
   'short text': "const o = 'k' + i",
   'text grown a character at a time':
-    "let o = ''\n for (const x of nums.slice(0, 60)) o = o + 'a'",
+    "let o = 'b' + i\n for (const x of nums.slice(0, 60)) o = o + 'a'",
   'text grown two characters at a time':
-    "let o = ''\n for (const x of nums.slice(0, 60)) o += 'ab'",
+    "let o = 'b' + i\n for (const x of nums.slice(0, 60)) o += 'ab'",
   'text grown by a callback':
-    "const o = nums.slice(0, 60).reduce((s, x) => s + 'a', '')",
+    "const o = nums.slice(0, 60).reduce((s, x) => s + 'a', 'b' + i)",
   'text grown by concat':
-    "let o = ''\n for (const x of nums.slice(0, 60)) o = o.concat('a')",
+    "let o = 'b' + i\n for (const x of nums.slice(0, 60)) o = o.concat('a')",
   'text grown in a template':
-    "let o = ''\n for (const x of nums.slice(0, 60)) o = `${o}a`",
+    "let o = 'b' + i\n for (const x of nums.slice(0, 60)) o = `${o}a`",
   'text of many pieces': `const o = ${Array.from(
     { length: 40 },
     () => "'a'"
@@ -83,14 +85,59 @@ const KINDS: Record<string, string> = {
   'two letters joined': "const o = 'a' + (i % 10)",
   'two characters from their codes':
     'const o = String.fromCharCode(97 + (i % 26), 98)',
+  'pushes of short text': "all.push('abc' + i)",
+  'pushes of a number': 'all.push(i)',
+  'pushes of a number by the version 1 atom': 'push({ list: all, item: i })',
   'text the VM draws at random':
     "const o = random({ format: 'base36', length: 60 })",
-  'text repeated': "const o = ('a' + (i % 10)).repeat(40)",
+  'text repeated': "const o = ('a' + i).repeat(10)",
   'a list joined': "const o = ['a' + i, 'b', 'c' + i].join('')",
   'pieces of text': "const o = ('a' + i + ',b,c,d').split(',')",
   'a Set of one': 'const o = Set([i])',
   'a Set that was cleared': 'const o = Set(nums)\n o.clear()',
 }
+
+/**
+ * One letter from every method that can make one. An engine shares a letter's text or makes a new one by
+ * how it was made, and Node and Bun differ in which, so no method is left to belief.
+ */
+const LETTERS: Record<string, string> = {
+  at: "'ab'.at(1)",
+  charAt: "'ab'.charAt(1)",
+  concat: "''.concat('a')",
+  normalize: "'é'.normalize('NFC')",
+  padStart: "''.padStart(1, 'a')",
+  padEnd: "''.padEnd(1, 'a')",
+  repeat: "'a'.repeat(1)",
+  slice: "'ab'.slice(1)",
+  substring: "'ab'.substring(1)",
+  substr: "'ab'.substr(1)",
+  split: "'ab,c'.split(',')[1]",
+  replace: "'ab'.replace('b', '')",
+  replaceAll: "'ab'.replaceAll('b', '')",
+  toLowerCase: "'A'.toLowerCase()",
+  toUpperCase: "'é'.toUpperCase()",
+  toLocaleLowerCase: "'A'.toLocaleLowerCase()",
+  toLocaleUpperCase: "'a'.toLocaleUpperCase()",
+  trim: "' a '.trim()",
+  trimStart: "' a'.trimStart()",
+  trimEnd: "'a '.trimEnd()",
+  trimLeft: "' a'.trimLeft()",
+  trimRight: "'a '.trimRight()",
+  toWellFormed: "'a'.toWellFormed()",
+  fromCharCode: 'String.fromCharCode(97)',
+  fromCodePoint: 'String.fromCodePoint(97)',
+  // not methods of text
+  join: "['a'].join('')",
+  toString: '(i % 10).toString()',
+  toFixed: '(i % 10).toFixed()',
+  stringify: 'JSON.stringify(i % 10)',
+  parse: `JSON.parse('"a"')`,
+}
+const NOT_TEXT =
+  'charCodeAt codePointAt endsWith startsWith includes indexOf lastIndexOf localeCompare isWellFormed valueOf'
+for (const [method, make] of Object.entries(LETTERS))
+  KINDS[`a letter from ${method}`] = `const o = ${make}`
 
 const program = (body: string) => {
   const { ast } = transpile(`function f({ n, text, nums }) {
@@ -98,9 +145,9 @@ const program = (body: string) => {
   let i = 0
   while (i < n) {
     ${body}
-    all.push(o)
+    ${/\b(const|let) o\b/.test(body) ? 'all.push(o)' : ''}
     i = i + 1
-    tick({ i })
+    if (i % 32 === 0) tick({ i })
   }
   measure({ i })
   return { n: all.length }
@@ -111,33 +158,38 @@ const program = (body: string) => {
 
 let dir = ''
 beforeAll(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'engine-bytes-'))
-  writeFileSync(
-    join(dir, 'programs.json'),
-    JSON.stringify(
-      Object.fromEntries(
-        Object.entries(KINDS).map(([k, body]) => [k, program(body)])
-      )
+  const args = {
+    text: '{"1000":1}',
+    nums: Array.from({ length: 1000 }, (_, i) => i),
+  }
+  dir = await probeFolder(
+    Object.fromEntries(
+      Object.entries(KINDS).map(([kind, body]) => [
+        kind,
+        {
+          ast: program(body),
+          args,
+          fuel: 1e9,
+          // (growing text takes a step for each few bytes of it: a minute for four megabytes)
+          limit: (/^(text grown|a letter)/.test(kind) ? 1 : 4) << 20,
+        },
+      ])
     )
-  )
-  const built = await Bun.build({
-    entrypoints: [join(import.meta.dir, 'engine-bytes.probe.ts')],
-    external: ['bun:jsc'],
-    target: 'bun',
-  })
-  expect(built.success).toBe(true)
-  // its own output, not the bundler's banner for Bun: Node runs it too
-  writeFileSync(
-    join(dir, 'probe.mjs'),
-    (await built.outputs[0].text()).replace(/^\/\/ @bun\n/, '')
   )
 })
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
-for (const [engine, command] of [
-  ['node', ['node', '--expose-gc']],
-  ['Bun', [process.execPath]],
-] as const)
+it('every method that makes text is asked for a letter', () => {
+  const makers = [
+    ...methodBudgets.methodsOf('string'),
+    ...methodBudgets.methodsOf('ns:String'),
+  ]
+  expect(
+    makers.filter((m) => !(m in LETTERS) && !NOT_TEXT.split(' ').includes(m))
+  ).toEqual([])
+})
+
+for (const [engine, command] of ENGINES)
   describe(`a run at its limit holds what it counted (${engine})`, () => {
     for (const kind of Object.keys(KINDS))
       it.concurrent(
@@ -147,28 +199,14 @@ for (const [engine, command] of [
             expect(process.env.CI).toBeUndefined()
             return
           }
-          const proc = Bun.spawn(
-            [
-              ...command,
-              join(dir, 'probe.mjs'),
-              DIST,
-              join(dir, 'programs.json'),
-              kind,
-              // (growing text takes a step for each few bytes of it: a minute for four megabytes)
-              String((kind.startsWith('text grown') ? 1 : 4) << 20),
-            ],
-            { stdout: 'pipe', stderr: 'pipe', timeout: 60_000 }
-          )
-          const [out, err] = await Promise.all([
-            new Response(proc.stdout).text(),
-            new Response(proc.stderr).text(),
-          ])
-          if (!out.trim()) throw new Error(`no reading: ${err.slice(0, 500)}`)
-          const r = JSON.parse(out)
-          // apparatus: the limit is what stopped it, and it was measured just short of that
-          expect(r.stopped).toBe('Heap limit exceeded')
-          expect(r.error).toBeUndefined()
+          const r = await readAtLimit(command, dir, kind, TIMES)
+          // apparatus: the limit is what stopped it
+          expect(r.stopped).toStartWith('Heap limit exceeded')
+          if (process.env.ENGINE_BYTES_STATS)
+            console.log(engine, kind, r.times.toFixed(2))
           expect(r.times).toBeLessThan(TIMES)
+          // and it read something
+          expect(r.empty).toBe(false)
         },
         90_000
       )

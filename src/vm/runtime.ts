@@ -5154,6 +5154,28 @@ export const methodBudgets = {
       args,
       `expr.${name}`
     ),
+  /** The whole gate, as a program's call meets it: refused, it pays for the look. */
+  allow: (
+    name: string,
+    receiver: unknown,
+    args: unknown[],
+    ctx: RuntimeContext
+  ): boolean =>
+    allowCall(
+      ctx,
+      signatureOf(ctx, receiver, name, args),
+      receiver,
+      args,
+      `expr.${name}`
+    ),
+  allowGlobal: (
+    name: string,
+    args: unknown[],
+    ctx: RuntimeContext
+  ): boolean => {
+    checkArgs(ctx, GLOBAL_SIGS[name], args, `${name}()`, `expr.${name}`)
+    return allowCall(ctx, GLOBAL_SIGS[name], undefined, args, `expr.${name}`)
+  },
   globalBound: (name: string, args: unknown[], ctx: RuntimeContext): number => {
     const sig = GLOBAL_SIGS[name]
     checkArgs(ctx, sig, args, `${name}()`, `expr.${name}`)
@@ -6287,13 +6309,15 @@ function chargeInsertion(
   const cap = ctx.maxHeapBytes ?? MAX_HEAP_BYTES
   const { bytes, nodes } = estimateBytes(
     inserted,
-    Math.max(0, cap - ctx.heapAccount.bytes),
+    Math.max(0, cap - ctx.heapAccount.bytes) + LIST_BYTES,
     undefined,
     (ctx.heapAccount.names ??= new NameSequences())
   )
   if (!chargeHeapWalk(ctx, nodes, op)) return false
-  // (the list they were handed over in is not inserted)
-  return chargeHeap(ctx, bytes - LIST_BYTES, op, [])
+  // The list they were handed over in is not inserted: its bytes are taken off, so they were added to the
+  // room the walk had, or near the ceiling it stopped before the first value and counted nothing. And a
+  // measurement is told of them, since no root holds them yet.
+  return chargeHeap(ctx, bytes - LIST_BYTES, op, inserted)
 }
 
 /**

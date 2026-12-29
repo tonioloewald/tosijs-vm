@@ -12,17 +12,21 @@
  * helpers and sub-agents. Not timed; Node reads `dist/`, so build first.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'bun:test'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
+import { existsSync, rmSync } from 'fs'
 import { transpile } from '../ajs/core'
+import {
+  DIST,
+  ENGINES,
+  probeFolder,
+  readAtLimit,
+  type AtLimit,
+} from './read-at-limit.probe'
 
 const N = Number(process.env.MEMORY_N ?? 60)
 const SEED = Number(process.env.MEMORY_SEED ?? 1)
 /** What we promise: a run holds no more than this many times its limit. */
 const TIMES = 2.5
 const PARTS = 2
-const DIST = join(import.meta.dir, '..', '..', 'dist', 'ast.js')
 
 function rng(seed: number) {
   let a = (seed * 2654435761) >>> 0
@@ -69,6 +73,8 @@ function body(seed: number) {
       `('b' + i)${".concat('c')".repeat(1 + r.int(20))}`,
       `('a' + (i % 10))`,
       `String.fromCharCode(900 + (i % 99))`,
+      `'A'.toLowerCase()`,
+      `'ab'.replace('b', '')`,
       `('a' + i).padEnd(${r.int(80)}, 'yz')`,
       `('q' + i).repeat(${1 + r.int(5)})`,
       `('A' + i).toLowerCase()`,
@@ -184,37 +190,30 @@ const source = (seed: number) => {
   const { init, lines } = body(seed)
   return `function f({ n, text, text2, nums }) {\n let all = ${init}\n let i = 0\n while (i < n) {\n ${lines.join(
     '\n '
-  )}\n i = i + 1\n tick({ i })\n }\n measure({ i })\n return { n: 1 }\n}`
+  )}\n i = i + 1\n if (i % 8 === 0) tick({ i })\n }\n measure({ i })\n return { n: 1 }\n}`
 }
 
 let dir = ''
 beforeAll(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'memory-search-'))
-  const programs: Record<string, unknown> = {}
+  const args = {
+    text: 'lorem ipsum dolor '.repeat(20),
+    text2: '{"1000":1,"b":[1.5,{"77":2}]}',
+    nums: Array.from({ length: 200 }, (_, i) => i),
+  }
+  const programs: Record<string, AtLimit> = {}
   for (let seed = SEED; seed < SEED + N; seed++) {
     const { ast } = transpile(source(seed)) as any
     ast.inputSchema = undefined
-    programs[seed] = ast
+    // (at 1 MB, half a megabyte of Node's own for a program that goes on is much of the reading)
+    // fuel for the programs that reach the limit, which most do in a tenth of it
+    programs[seed] = { ast, args, fuel: 8e4, limit: 4 << 20 }
   }
-  writeFileSync(join(dir, 'programs.json'), JSON.stringify(programs))
-  const built = await Bun.build({
-    entrypoints: [join(import.meta.dir, 'memory-search.probe.ts')],
-    external: ['bun:jsc'],
-    target: 'bun',
-  })
-  expect(built.success).toBe(true)
-  writeFileSync(
-    join(dir, 'probe.mjs'),
-    (await built.outputs[0].text()).replace(/^\/\/ @bun\n/, '')
-  )
+  dir = await probeFolder(programs)
 })
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
 describe(`${N} random programs from ${SEED}, at their limit`, () => {
-  for (const [engine, command] of [
-    ['node', ['node', '--expose-gc']],
-    ['Bun', [process.execPath]],
-  ] as const)
+  for (const [engine, command] of ENGINES)
     it.concurrent(
       `hold what they counted (${engine})`,
       async () => {
@@ -222,32 +221,37 @@ describe(`${N} random programs from ${SEED}, at their limit`, () => {
           expect(process.env.CI).toBeUndefined()
           return
         }
-        const parts = await Promise.all(
-          Array.from({ length: PARTS }, async (_, part) => {
-            const proc = Bun.spawn(
-              [
-                ...command,
-                join(dir, 'probe.mjs'),
-                DIST,
-                join(dir, 'programs.json'),
-                String(part),
-                String(PARTS),
-              ],
-              { stdout: 'pipe', stderr: 'pipe' }
-            )
-            const [out, err] = await Promise.all([
-              new Response(proc.stdout).text(),
-              new Response(proc.stderr).text(),
-            ])
-            if (!out.trim()) throw new Error(`no reading: ${err.slice(0, 500)}`)
-            return JSON.parse(out) as Array<{ seed: string; times: number }>
+        const readings: Array<{
+          seed: number
+          times: number
+          empty: boolean
+        }> = []
+        let next = SEED
+        await Promise.all(
+          Array.from({ length: PARTS }, async () => {
+            while (next < SEED + N) {
+              const seed = next++
+              const { times, empty } = await readAtLimit(
+                command,
+                dir,
+                String(seed),
+                TIMES
+              )
+              if (!Number.isNaN(times)) readings.push({ seed, times, empty })
+            }
           })
         )
-        const readings = parts.flat().sort((a, b) => b.times - a.times)
+        readings.sort((a, b) => b.times - a.times)
         if (process.env.MEMORY_N)
-          console.log(engine, readings.length, readings.slice(0, 5))
+          console.log(
+            engine,
+            readings.length,
+            readings.slice(0, 5),
+            readings.slice(-3)
+          )
         if (N === 1) console.log(source(SEED))
         expect(readings.filter((r) => r.times > TIMES)).toEqual([])
+        expect(readings.filter((r) => r.empty)).toEqual([])
         // apparatus: most programs reach the limit and are measured
         if (N >= 50) expect(readings.length).toBeGreaterThan(N / 2)
       },

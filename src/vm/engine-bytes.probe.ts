@@ -1,11 +1,15 @@
 /**
- * Runs one program to its heap limit, and prints how many times the limit the engine then holds.
- * A probe for `engine-bytes.test.ts`, run in a process of its own on Node and on Bun:
- * `node --expose-gc probe.js <ast.js> <programs.json> <name>`.
+ * Runs one program to its heap limit, or to just short of it, and there measures how many times the limit
+ * the engine holds. A probe for `engine-bytes.test.ts` and `memory-search.test.ts` (`readAtLimit`), in a
+ * process of its own on Node or Bun: `node --expose-gc probe.mjs <ast.js> <programs.json> <name> [turns]`.
+ *
+ * Without `turns` it says how many the program takes to reach the limit. With it, the program runs that
+ * far, once, and is measured. The two are never one process: what a full run held may still be there when
+ * the next begins (Bun), or for good (Node), and a baseline read then hid all of it, or none.
  */
 import { readFileSync } from 'node:fs'
 
-const [vmFile, programs, name, limit] = process.argv.slice(2)
+const [vmFile, programs, name, turns] = process.argv.slice(2)
 const bun = (globalThis as any).Bun
 const heap = bun ? await import('bun:jsc' as string) : undefined
 const used = () => {
@@ -14,58 +18,48 @@ const used = () => {
 }
 
 const { AgentVM, defineAtom } = await import(vmFile)
-const LIMIT = Number(limit)
 const input = { type: 'object', properties: { i: { type: 'number' } } }
-let turns = 0
+const SHORT = 40
+let at = 0
 let held = 0
-const tick = defineAtom(
-  'tick',
-  input,
-  undefined,
-  async ({ i }: any) => void (turns = i),
-  { cost: 0 }
+const atom = (op: string, does: (i: number) => void) =>
+  defineAtom(op, input, undefined, async ({ i }: any) => does(i), { cost: 0 })
+const vm = new AgentVM(
+  {
+    // called now and then: the VM notes each call of a host's atom in a WeakMap, whose table of dead
+    // entries an engine empties when it likes (128 bytes a call on Node, and none of it the program's)
+    tick: atom('tick', (i) => void (at = i)),
+    measure: atom('measure', () => void (held = used())),
+  },
+  { coreAtoms: 'all' }
 )
-const measure = defineAtom(
-  'measure',
-  input,
-  undefined,
-  async () => void (held = used()),
-  { cost: 0 }
-)
-const vm = new AgentVM({ tick, measure }, { coreAtoms: 'all' })
-const ast = JSON.parse(readFileSync(programs, 'utf8'))[name]
+const { ast, args, fuel, limit } = JSON.parse(readFileSync(programs, 'utf8'))[
+  name
+]
 const run = (n: number) =>
   vm.run(
     ast,
-    { n, text: '{"1000":1}', nums: Array.from({ length: 1000 }, (_, i) => i) },
+    { ...args, n },
     {
-      fuel: 1e9,
-      maxHeapBytes: LIMIT,
+      fuel,
+      maxHeapBytes: limit,
       timeoutMs: 60_000,
       capabilities: { random: { next: Math.random } },
     }
   )
 
-// to the limit, for how many turns that is, and again to just short of it, where it is measured
-await run(50)
-const full = await run(1e9)
-const most = turns
-// The middle of three: an engine now and then keeps megabytes of finished work through a collection,
-// which counts against one reading, before the run or in it. What the run holds is there every time.
-const readings: number[] = []
-let error: string | undefined
-for (let i = 0; i < 3; i++) {
+if (turns === undefined) {
+  const full = await run(1e9)
+  console.log(JSON.stringify({ turns: at, stopped: full.error?.message }))
+} else {
+  // First as many turns in short runs, each letting go of what it held. An engine compiles a program that
+  // goes on, about 3 MB of code on Node, once: it is not what the run holds (a loop that keeps nothing
+  // has as much after 200,000 turns as after 38,000).
+  for (let i = 0; i < SHORT; i++) await run(Math.ceil(Number(turns) / SHORT))
   await new Promise((f) => setTimeout(f, 20))
-  const before = used()
-  const again = await run(Math.floor(most * 0.95))
-  error ??= again.error?.message
-  readings.push((held - before) / (LIMIT * 0.95))
+  const empty = used()
+  const r = await run(Number(turns))
+  console.log(
+    JSON.stringify({ error: r.error?.message, times: (held - empty) / limit })
+  )
 }
-console.log(
-  JSON.stringify({
-    turns: most,
-    stopped: full.error?.message.slice(0, 19),
-    error,
-    times: readings.sort((a, b) => a - b)[1],
-  })
-)

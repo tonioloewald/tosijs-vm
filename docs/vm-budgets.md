@@ -263,7 +263,7 @@ The VM keeps a running estimate of live memory and checks it at every gated allo
 - **Names.** Each name a scope binds costs about 400 bytes whatever it holds, a number included:
   its place in the scope and the VM's own record of it.
 - **Values, at what the engines hold for them.** An empty object is 56 bytes, an empty list 96, a slot
-  8, a fraction 16, and text 2 a character and 16 more, unless it is a single Latin character. A list counts at the
+  8, a fraction 16, and text 2 a character and 16 more. A list counts at the
   longest it has been.
 - **An object's keys.** A key costs 8 bytes and its text, or 64 and its text in an object with more
   than 16 keys, which the engines keep as a table of its own. An operation that builds an object

@@ -86,21 +86,26 @@ const FUEL = 100
 const FREE = 12 * N
 const KEYS_PER_FUEL = 2_000
 const unpaid = new Set<string>()
-function countLooks(name: string, price: (ctx: RuntimeContext) => unknown) {
+function countLooks(name: string, call: (ctx: RuntimeContext) => unknown) {
   const ctx = context(FUEL)
   listed = 0
   try {
-    price(ctx)
+    call(ctx)
   } catch {}
   const paid = Math.min(FUEL, FUEL - ctx.fuel.current)
   if (listed > FREE + paid * KEYS_PER_FUEL) unpaid.add(name)
 }
 let at = ''
-function read(name: string, price: (ctx: RuntimeContext) => unknown) {
+function read(
+  name: string,
+  price: (ctx: RuntimeContext) => unknown,
+  /** the same through the gate a program's call meets, which also pays for a refusal */
+  allow: (ctx: RuntimeContext) => unknown
+) {
   // said before it is tried: this process may die of it
   if (name !== at) writeSync(2, `${(at = name)}\n`)
   calls++
-  countLooks(name, price)
+  countLooks(name, allow)
   try {
     price(context(1e9))
     priced.add(name)
@@ -137,13 +142,19 @@ for (const receiver of receivers) {
   const kind = methodBudgets.kindOf(receiver)
   for (const method of methodBudgets.methodsOf(kind))
     for (const args of lists)
-      read(`${kind}.${method}`, (ctx) =>
-        methodBudgets.bound(method, receiver, args, ctx)
+      read(
+        `${kind}.${method}`,
+        (ctx) => methodBudgets.bound(method, receiver, args, ctx),
+        (ctx) => methodBudgets.allow(method, receiver, args, ctx)
       )
 }
 for (const name of methodBudgets.globals())
   for (const args of lists)
-    read(name, (ctx) => methodBudgets.globalBound(name, args, ctx))
+    read(
+      name,
+      (ctx) => methodBudgets.globalBound(name, args, ctx),
+      (ctx) => methodBudgets.allowGlobal(name, args, ctx)
+    )
 
 const all = [
   ...methodBudgets

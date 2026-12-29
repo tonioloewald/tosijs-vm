@@ -12,7 +12,10 @@ export const objectBytes = (keys: number): number =>
   OBJECT_BYTES + 8 * Math.max(0, 4 - keys)
 /** An empty list, and the slots an engine leaves ready when one is added. */
 export const LIST_BYTES = 96
-/** A string's header. An empty one, or one Latin character, is shared and takes none (`isShared`). */
+/**
+ * A string's header. Only the empty one takes none: the engines share a single letter too, but not one
+ * that `toLowerCase` (Node) or `replace` (Bun) made.
+ */
 export const TEXT_BYTES = 16
 /** A number that is no 32-bit whole number, where a slot holds a pointer to it. */
 export const FRACTION_BYTES = 16
@@ -38,11 +41,7 @@ export const whole = (text: string): string =>
  * also where text is made whole, whatever built it.
  */
 export const textBytes = (text: string): number =>
-  (isShared(text) ? 0 : TEXT_BYTES) + whole(text).length * 2
-
-/** The only texts both engines keep one copy of, however they are made: none, and one Latin character. */
-const isShared = (text: string): boolean =>
-  text.length === 0 || (text.length === 1 && text.charCodeAt(0) < 256)
+  (text.length > 0 ? TEXT_BYTES : 0) + whole(text).length * 2
 
 /** Does a slot hold a pointer to this number, not the number? */
 export const isFraction = (x: number): boolean => (x | 0) !== x
