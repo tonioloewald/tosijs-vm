@@ -241,7 +241,7 @@ export function searcher(
  * `'abc'.indexOf()` is -1 and `'undefined x'.includes()` is true. (For one build these threw an
  * engine's TypeError text instead; 0.14.7 review, m4.)
  */
-const needleOf = (p: string | undefined): string =>
+export const needleOf = (p: string | undefined): string =>
   p === undefined ? 'undefined' : p
 
 /** `s.indexOf(p, from)` as JavaScript computes it, in time linear in |s| + |p|, charged. */

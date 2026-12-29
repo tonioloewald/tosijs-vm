@@ -227,10 +227,12 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
     n: 1,
     why: "the engine's own ISO text for a Date, 24 characters",
   },
-  "src/vm/runtime.ts › format › replace › fmt .replace('YYYY', String(d.getUTCFullYear())) .replace('M":
+  "src/vm/runtime.ts › format › replace › fmt .replace('YYYY', year) .replace('MM', String(d.getUTCMon":
     { n: 4, why: SHORT_LITERAL },
-  "src/vm/runtime.ts › format › replace › fmt .replace('YYYY', String(d.getUTCFullYear()))":
-    { n: 1, why: SHORT_LITERAL },
+  "src/vm/runtime.ts › format › replace › fmt .replace('YYYY', year)": {
+    n: 1,
+    why: SHORT_LITERAL,
+  },
   'src/vm/runtime.ts › format › replace › fmt': { n: 1, why: SHORT_LITERAL },
   // --- the template atom
   'src/vm/runtime.ts › template › matchAll › resolvedTmpl': {
@@ -364,6 +366,7 @@ const HOST_NAMES: Record<string, string> = {
     'compares two values, once a name a traced step changed: text by its characters, as `!==` did',
   'ArrayBuffer.isView': NO_TEXT,
   'Number.isInteger': NO_TEXT,
+  'Number.isFinite': NO_TEXT,
   'Number.isSafeInteger': NO_TEXT,
   'Math.max': NO_TEXT,
   clearTimeout: NO_TEXT,
@@ -480,6 +483,10 @@ const HOST_SITES: Record<string, { n: number; why: string }> = {
     why: 'a name of at most ten characters, all digits: isIndexText has looked',
   },
   'src/vm/held-bytes.ts › jsonIndexBytes › Number': {
+    n: 1,
+    why: 'a name of at most ten characters, all digits: isIndexText has looked',
+  },
+  'src/vm/runtime.ts › chargeAssign › Number': {
     n: 1,
     why: 'a name of at most ten characters, all digits: isIndexText has looked',
   },

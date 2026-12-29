@@ -3210,17 +3210,15 @@ export const DATE_METHODS: Record<
     if (keyword === 'iso') return d.toISOString()
     if (keyword === 'date') return d.toISOString().split('T')[0]
     if (keyword === 'time') return d.toISOString().split('T')[1].split('.')[0]
-    const iso = d.toISOString()
-    return (
-      fmt
-        // four digits, or a sign and six, as the ISO text has it
-        .replace('YYYY', iso.slice(0, iso.indexOf('-', 1)))
-        .replace('MM', String(d.getUTCMonth() + 1).padStart(2, '0'))
-        .replace('DD', String(d.getUTCDate()).padStart(2, '0'))
-        .replace('HH', String(d.getUTCHours()).padStart(2, '0'))
-        .replace('mm', String(d.getUTCMinutes()).padStart(2, '0'))
-        .replace('ss', String(d.getUTCSeconds()).padStart(2, '0'))
-    )
+    // four digits, or a sign and six, as the ISO text has it: what is before the month
+    const year = d.toISOString().slice(0, -20)
+    return fmt
+      .replace('YYYY', year)
+      .replace('MM', String(d.getUTCMonth() + 1).padStart(2, '0'))
+      .replace('DD', String(d.getUTCDate()).padStart(2, '0'))
+      .replace('HH', String(d.getUTCHours()).padStart(2, '0'))
+      .replace('mm', String(d.getUTCMinutes()).padStart(2, '0'))
+      .replace('ss', String(d.getUTCSeconds()).padStart(2, '0'))
   },
   isBefore(this: GuestDate, other: unknown) {
     return this.timestamp < timeOf(other)
@@ -4659,14 +4657,18 @@ function checkArgs(sig: Sig, args: unknown[], what: string, op: string): void {
       `${what} takes at most ${sig.args.length} argument(s)`,
       op
     )
-  for (let i = args.length; i < sig.args.length; i++)
-    if (!argOk(sig.args[i], undefined))
-      throw new AgentError(
-        `${what} needs ${
-          sig.args.filter((type) => !argOk(type, undefined)).length
-        } argument(s)`,
-        op
-      )
+  // JavaScript reads a missing string as 'undefined', and so do the methods; where it needs an object
+  // it throws, in an engine's words
+  const missing = sig.args[args.length]
+  if (
+    missing === 'objOrArr' ||
+    missing === 'entries' ||
+    missing === 'arrayLike'
+  )
+    throw new AgentError(
+      `${what} needs ${ARG_NAMES[missing]} as argument ${args.length + 1}`,
+      op
+    )
   args.forEach((v, i) => {
     const type = i < sig.args.length ? sig.args[i] : sig.rest!
     if (!argOk(type, v))
@@ -5785,9 +5787,19 @@ function vmStringMethod(
   try {
     switch (method) {
       case 'replace':
-        return stringMethods.replace(s, args[0], args[1], meters)
+        return stringMethods.replace(
+          s,
+          stringMethods.needleOf(args[0]),
+          stringMethods.needleOf(args[1]),
+          meters
+        )
       case 'replaceAll':
-        return stringMethods.replaceAll(s, args[0], args[1], meters)
+        return stringMethods.replaceAll(
+          s,
+          stringMethods.needleOf(args[0]),
+          stringMethods.needleOf(args[1]),
+          meters
+        )
       case 'split':
         return stringMethods.split(s, args[0], args[1], meters)
       case 'normalize':

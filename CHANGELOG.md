@@ -68,7 +68,7 @@ Programs you have stored keep running: both versions of the format are read as b
   - `map`, `filter`, `find` and `reduce` don't visit what a callback adds to the list.
   - A `reduce` may come to `NaN`; that failed the run.
   - An agent's `return` of something other than an object can be caught, as any other error can.
-- **BREAKING: a method called without an argument it needs is refused**, as `'abc'.replace('a')` is.
+- `'abc'.replace('a')` replaces with the text `undefined`, as in JavaScript. It failed in the engine's words.
 - **BREAKING: `multipleOf` must be above 0**, and `add` on a date takes finite numbers.
 - **BREAKING: `runCode` checks the `inputSchema` and `outputSchema`** of the program it runs, as `agentRun` does.
 - `Schema.fromExample` takes an example with a field called `type`; `Date()` takes a JavaScript `Date` the

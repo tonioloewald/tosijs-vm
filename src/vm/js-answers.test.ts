@@ -591,6 +591,10 @@ describe('the answers that were wrong', () => {
       `return { a: Schema.isValid({ type: 'x', n: 1 }, Schema.fromExample({ type: 'invoice', n: 10 })) }`,
       { a: true },
     ],
+    'a replacement left out is the text undefined': [
+      `return { a: 'abc'.replace('a'), b: 'aa'.replaceAll('a'), c: 'abc'.replace() }`,
+      { a: 'undefinedbc', b: 'undefinedundefined', c: 'abc' },
+    ],
     'a year before 1000 has four digits': [
       `return { a: Date('0005-01-01T00:00:00Z').format('YYYY-MM-DD') }`,
       { a: '0005-01-01' },
@@ -613,9 +617,9 @@ describe('the answers that were wrong', () => {
       `const o = {}\n return { a: o.user.name }`,
       /Cannot read 'name' of undefined/,
     ],
-    'a call without its arguments': [
-      `return { a: 'abc'.replace('a') }`,
-      /replace\(\) needs 2 argument/,
+    'a call without the object it works on': [
+      `return { a: Object.keys() }`,
+      /keys\(\) needs an object or an array as argument 1/,
     ],
     'a multiple of nothing': [
       `return { a: Schema.isValid(42, { type: 'number', multipleOf: 0 }) }`,
