@@ -372,8 +372,9 @@ describe('a wide object counts at what it holds', () => {
     expect((await run(ast, { maxHeapBytes: 12 << 20 })).error).toBeUndefined()
   })
 
-  it('and small records count as before', async () => {
-    // 10,000 records of four keys: about 0.8 MB with their array
+  it('and small records do not pay the wide price', async () => {
+    // 10,000 records of four keys: about 1.1 MB with their array, which is what Node holds for them,
+    // and 3.4 MB at the wide price
     const { ast } = transpile(`function f() {
   const all = []
   let i = 0
@@ -384,7 +385,7 @@ describe('a wide object counts at what it holds', () => {
   }
   return { n: all.length }
 }`)
-    const r = await run(ast)
+    const r = await run(ast, { maxHeapBytes: 1_250_000 })
     expect(r.error).toBeUndefined()
   })
 })

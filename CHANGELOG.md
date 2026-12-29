@@ -39,9 +39,23 @@ Programs you have stored keep running: both versions of the format are read as b
   while it is held; the copy of its input a sub-agent gets; and with `trace: true`, the events and the
   copies they keep. A run that came close to its ceiling may be refused: raise `maxHeapBytes`. Building
   objects with many keys also takes more fuel, up to twice as much.
-- **Known: `maxHeapBytes` is an estimate.** The engine can hold up to about 7 times as much for a program
-  written to do that, and about twice for ordinary data. 0.14 is the same. The guide says how much
-  [headroom](https://vm.tosijs.net/vm-budgets/#leave-headroom) to leave.
+- **BREAKING: values count against `maxHeapBytes` at what the engines hold for them.** An object starts at
+  64 bytes and a list at 96, where both were 16; text of three characters or more has 16 bytes on top; a
+  fraction 16; and each new order or choice of names among a run's objects 160 a name. An object with
+  number-like names counts for the list the engine makes of them, up to 12 KB for one name, and a list that
+  was longer counts at its longest. A run of many small objects may need about three times the ceiling it
+  had.
+- **BREAKING: what the VM itself holds for a program counts too**: a return waiting for its `finally`, a
+  list a loop is reading, an entry in the run's own cache, a `memoize` key, and what a traced step returned.
+- **`maxHeapBytes` is still an estimate.** The guide says how to leave
+  [headroom](https://vm.tosijs.net/vm-budgets/#leave-headroom).
+- **BREAKING: a step that fails binds nothing.** The variable it would have set keeps its value.
+- **BREAKING: a bare call to a host's atom takes nothing from it.** Its return went into the trace unchecked.
+- **BREAKING: `omit` refuses text**, as `merge` does.
+- **A value that holds itself ends the run with an error** in `flat` and in a host atom's cost function.
+  Both could hang.
+- **`isBlockedUrl` reads more ways to write a private address**, and no longer blocks a name that only
+  starts like one, such as `10.example.com`.
 - **A trace event's `input` is a copy.** It was the program's own object, so a host that edited one, to
   redact it say, changed what the program did when run again.
 - **`agentRun`, `runCode`, `memoize` and `cache` have no timeout of their own.** They had one second, so a

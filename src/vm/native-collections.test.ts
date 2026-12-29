@@ -66,6 +66,10 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
     n: 1,
     why: 'JsonMeasure.stringBytes caches a string only up to V8_HASHED_LENGTH characters, and never number text',
   },
+  'src/vm/held-bytes.ts › seen › Set': {
+    n: 1,
+    why: "NameSequences' own hashes of names, each a letter and at most sixteen characters",
+  },
   'src/vm/runtime.ts › idle › Map': {
     n: 1,
     why: 'keyed by the objects JsonMeasure sized, never by text',

@@ -346,7 +346,7 @@ describe('a reconcile re-seeds what it counted (cumulative review 4, pinned in r
     return { n: a.length }
   }`
   it('rebinding a large value after a reconcile costs a pointer, not a walk', async () => {
-    const opts = { fuel: 1e7, maxHeapBytes: 200_000 }
+    const opts = { fuel: 1e7, maxHeapBytes: 240_000 }
     const few = await new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile(SRC(10)).ast,
       {},

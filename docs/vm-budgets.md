@@ -45,7 +45,7 @@ Every option is set per run, in the third argument to `vm.run`.
 | `fuel` | 1,000 | **Work.** Every step, expression node and allocated byte is charged (rates below). When fuel runs out the run ends with `Out of Fuel`. Fuel is the time budget for computation. |
 | `timeoutMs` | 60s, or twice the slowest registered atom's timeout if that is longer | **Wall-clock time**, including time spent waiting on a capability, which costs no fuel. The default does not depend on `fuel`. Whichever of the two runs out first ends the run. A run that is computing is stopped between steps: the VM looks at the clock every 64 steps, and (0.14.7) whenever 100 fuel has been spent since it last looked, so a run of long steps stops at the next one. Two limits to that: with `fuel: Infinity` no fuel is spent, so only the 64-step look applies; and one step that is already running finishes first, where a single expression that makes many calls is ONE step, bounded by its fuel and not by the deadline. |
 | `timeoutOverrides` | each atom's own `timeoutMs` (1s unless the atom says otherwise; none for an atom that runs steps or a program, such as `agentRun`, `runCode`, `memoize` and `cache`) | **One call's wall-clock time**, per atom (`{ httpFetch: 30_000 }`; `0` disables). |
-| `maxHeapBytes` | 64MB | **Peak live memory**: the bytes guest state holds at once. |
+| `maxHeapBytes` | 64MB | **Peak live memory**, as the VM estimates it: the bytes guest state holds at once. The engine can hold several times as much: see [Leave headroom](#leave-headroom). |
 | `membraneMaxBytes` | 4MB | **One value crossing the capability boundary**, in either direction: what an IO atom returns into the VM (the bytes copied), and what it hands out to a capability. Outbound (since 0.14.5) a value with a CYCLE is refused (JSON cannot express it), and what its shared references ADD when serialized (each shared object once per place it appears, measured as `JSON.stringify` writes it, in UTF-16 bytes) must fit this budget together with the copy, and what the fuel can pay; that excess is billed as fuel. That holds at every outbound door: a host store, `storeSet` and `cache` on the run's default store, every custom atom, a remote `agentRun`. With this and fuel both Infinity, the longest string a host can build still bounds it. (The run's result and trace do not read this budget: see the row below.) |
 | (the run's result and trace) | none to set | **What goes back to the host.** Not `membraneMaxBytes`: a cycle, or nesting past `maxDepth`, is refused; what shared references add when serialized must be paid for by the remaining fuel past the first 64 KB (3 x `maxHeapBytes` when fuel is Infinity); content past 8 x `maxHeapBytes` as JSON writes it is refused; and the result and trace together stay under the longest string a host can build. The trace is measured as one value and cut, with a warning, at the first event that would break these. On failure `result` is the error. |
 | `maxDepth` | 2,000 (a whole number of at least 1, or Infinity) | **How deep one value may nest**, in nested containers, at every door: a capability's input and return, the run's arguments, result and trace (0.14.5). At the exits (a capability's input, the result, the trace) a shared subtree counts at every depth it appears. The default stays under what Node 22's serializers can follow (`JSON.stringify` ~6,844 levels, `structuredClone` ~2,889). |
@@ -279,7 +279,7 @@ The VM keeps a running estimate of live memory and checks it at every gated allo
   and the error reports that total. The walk is charged as fuel, so a program that hovers near
   the ceiling and keeps reallocating fails by fuel rather than hanging.
 
-**What it over-counts, on purpose (it fails closed):**
+**What it over-counts, on purpose.** Where the VM can't tell which of two sizes is right, it takes the larger:
 
 - A long string held under several names counts once per name. A shared string cannot be told
   apart from an equal copy, and counting by value would let distinct equal strings count once.
@@ -298,23 +298,22 @@ the JavaScript collector. The promise is about peak *reachable* memory.
 ### Leave headroom
 
 `maxHeapBytes` bounds an **estimate**. JavaScript can't ask the engine what a value takes, so the VM counts
-what it can see: values, slots, names and text. What the process holds is a multiple of that:
+what it can see, at prices measured on Node and Bun. `engine-bytes.test.ts` fills a run to its ceiling with
+each of about twenty kinds of value and asks the engine what it holds. At most that is about twice the
+ceiling, and the test fails past two and a half times.
 
-| Program | The engine holds, for each byte of the ceiling |
-| --- | --- |
-| Ordinary data: text, lists, records | up to about 2 |
-| Written to hold as much as it can | up to about 7, the most we have measured |
+That covers the kinds we thought of, on the engines we tried. It keeps ordinary programs in bounds; it is
+not a wall. For programs you don't trust:
 
-The multiple doesn't grow with the program, so a lower ceiling lowers what the process holds in
-proportion. Garbage that hasn't been collected yet comes on top. For programs you don't trust:
-
-- Set `maxHeapBytes` to about an eighth of the memory you can give one run. The default, 64 MB, can mean
-  about 450 MB.
+- **Run them where running out of memory ends only them**: a worker with a memory limit of its own, or a
+  process.
+- Set `maxHeapBytes` well under that limit. Garbage that hasn't been collected yet comes on top.
 - Count every run that goes on at once in the same process: each has its own ceiling.
-- Keep fuel near what your programs need. Reaching the high multiples takes far more than the default.
-- Run them where running out of memory ends only them: a worker with a memory limit of its own, or a process.
+- Keep fuel near what your programs need.
 
-We mean to bring the second row down before 0.1.0.
+**An object keyed by a small number can be large.** Engines keep number-like names as a list, with room for
+every number up to the largest: on Node `{ '1000': x }` takes 12 KB, and counts for that. One object with a
+thousand ids is fine. A thousand objects with one each are not: write `{ id: 1000, value: x }`.
 
 ## What this means for your atoms
 

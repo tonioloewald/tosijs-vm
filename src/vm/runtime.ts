@@ -12,6 +12,21 @@ import {
   SET_MEMBER_BYTES,
   V8_HASHED_LENGTH,
 } from './guest-key-map'
+import {
+  ENTRY_BYTES,
+  FRACTION_BYTES,
+  LIST_BYTES,
+  NAME_STEP_BYTES,
+  NameSequences,
+  OBJECT_BYTES,
+  indexKeysBytes,
+  indexNamesBytes,
+  isFraction,
+  jsonIndexBytes,
+  noteLonger,
+  slotsHeld,
+  textBytes,
+} from './held-bytes'
 import { parseJsonText } from './json-text'
 import { copyOwn, entriesOf, valuesOf } from './own-keys'
 import {
@@ -489,6 +504,8 @@ export interface RuntimeContext {
     transient: number
     /** Values already measured into `bytes` this run (see `trackHeapWrite`'s value fast path). */
     measured?: WeakSet<object>
+    /** The sequences of names its objects have had (`NameSequences`), charged a step at a time. */
+    names?: NameSequences
   }
   /**
    * The run's HALT record (Tonio, 2026-10-04): a refusal at the capability boundary ends the run.
@@ -1937,6 +1954,8 @@ function readOwnData(
   let bytes = 0
   const keys = Object.keys(v)
   const enumerated = keys.length * 8
+  // before the copy is made: a host's list of small objects may take far more than its text
+  bytes += indexKeysBytes(keys)
   for (const k of keys) {
     meter.slot()
     const d = Object.getOwnPropertyDescriptor(v, k)
@@ -2426,8 +2445,8 @@ function holdStoreEntry(
   holdForRun(
     ctx,
     treeBytes(ctx, value).bytes +
-      2 * SLOT_BYTES +
-      (typeof key === 'string' ? 2 * key.length : SLOT_BYTES),
+      ENTRY_BYTES +
+      (typeof key === 'string' ? textBytes(key) : SLOT_BYTES),
     op,
     [value]
   )
@@ -2660,7 +2679,7 @@ export function resolveValue(val: any, ctx: RuntimeContext): any {
     const proto = Object.getPrototypeOf(val)
     if (proto === Object.prototype || proto === null) {
       const keys = Object.keys(val)
-      copyCharge(ctx, keys.length, 'resolve', slotBytesOf(keys.length))
+      copyCharge(ctx, keys.length, 'resolve', keys)
       const result: Record<string, any> = {}
       for (const key of keys)
         setGuestKey(result, key, resolveValue(ownDataValue(val, key), ctx))
@@ -2680,9 +2699,12 @@ function copyCharge(
   ctx: RuntimeContext,
   slots: number,
   op: string,
-  slot = SLOT_BYTES
+  /** the keys, for an object */
+  keys?: string[]
 ): void {
-  const bytes = 16 + slots * slot
+  const bytes = keys
+    ? 16 + slots * slotBytesOf(slots) + indexKeysBytes(keys)
+    : 16 + slots * SLOT_BYTES
   if (ctx.heapAccount) return allocate(ctx, bytes, op)
   if (ctx.fuel) {
     ctx.fuel.current -= bytes * FUEL_PER_ALLOCATED_BYTE
@@ -3688,11 +3710,17 @@ const keyCount = (x: unknown): number =>
 function mergedBytes(sources: unknown[]): number {
   const counts = sources.map(keyCount)
   const slot = slotBytesOf(counts.reduce((n, c) => n + c, 0))
+  // the number-like names of all of them, in the one object (a list's are its own indexes)
+  const indexes = sources.flatMap((x) =>
+    x !== null && typeof x === 'object' && !Array.isArray(x)
+      ? Object.keys(x).filter(isNumberText)
+      : []
+  )
   return sources.reduce((bytes: number, x, i) => {
     const own = shallowBytes(x)
     const wide = counts[i] * (Array.isArray(x) ? slot : slot - SLOT_BYTES)
     return bytes + Math.max(2 * own, own + wide)
-  }, 0)
+  }, indexNamesBytes(indexes))
 }
 
 /** What an object with these keys holds, at most (a key listed twice counts twice). */
@@ -3701,10 +3729,13 @@ function namedBytes(
   nameOf: (x: any) => unknown = (x) => x
 ): number {
   const slot = slotBytesOf(names.length)
-  return sumOf(names, (x) => {
-    const text = shallowBytes(nameOf(x))
-    return Math.max(2 * (text + SLOT_BYTES), text + slot)
-  })
+  return (
+    indexNamesBytes(names.map(nameOf)) +
+    sumOf(names, (x) => {
+      const text = shallowBytes(nameOf(x))
+      return Math.max(2 * (text + SLOT_BYTES), text + slot)
+    })
+  )
 }
 
 /** What a list `flatSlots` is in the middle of takes, in slots: its place in the walk. */
@@ -4213,8 +4244,8 @@ const SIGS: Record<string, Record<string, Sig>> = {
     // a parsed value is at most ~16 bytes per source character (`[0,0,…]`: a slot per 2 chars)
     parse: {
       args: ['str'],
-      bound: (_r, a) => 16 * a[0].length + 64,
-      work: 'output: reads each source character once; the bound charges 8 times the source',
+      bound: (_r, a) => 16 * a[0].length + jsonIndexBytes(a[0]) + 64,
+      work: 'output: reads each source character once; the bound reads each once more, and charges 8 times the source',
     },
     // no replacer: guest code holds no functions — enforced by the closed value domain
     // (`evaluateExpr`/`guestValue`), not assumed; an indent of a number or a string
@@ -5870,7 +5901,9 @@ function estimateBytes(
   value: any,
   cap: number,
   /** Filled with every object the walk counted (reconcile re-seeds `measured` from it). */
-  counted?: WeakSet<object>
+  counted?: WeakSet<object>,
+  /** The run's sequences of names: a step that is new to them is charged, and joins them. */
+  sequences?: NameSequences
 ): { bytes: number; nodes: number } {
   let bytes = 0
   let nodes = 0
@@ -5882,7 +5915,7 @@ function estimateBytes(
     if (v === null || v === undefined) continue
     const t = typeof v
     if (t === 'string') {
-      bytes += (v as string).length * 2
+      bytes += textBytes(v as string)
       continue
     }
     // The guest value domain, checked HERE — in the walk every bound value, every insertion and
@@ -5895,7 +5928,7 @@ function estimateBytes(
     if (seen.has(v)) continue
     seen.add(v)
     if (NAMESPACE_OBJECTS.has(v)) throw notGuestData()
-    bytes += 16
+    bytes += Array.isArray(v) ? LIST_BYTES : OBJECT_BYTES
     // a guest Set's membership index (VM-held): one more slot per item
     // a guest Set's membership index, which the walk cannot reach (SET_INDEX is a WeakMap): its
     // own cost, and each member's entry in the slot loop below (re-review 10, M2)
@@ -5910,8 +5943,12 @@ function estimateBytes(
       // reference to an already-counted object, used to cost nothing — so
       // `Array.from({ length: 4e6 })` held ~256MB under a 1MB cap (rc.2 fourth re-review B2).
       // The slot is charged here, by the container; the element adds only its own body.
+      bytes += (slotsHeld(v) - v.length) * SLOT_BYTES
       for (let i = 0; i < v.length && bytes <= cap; i++) {
         bytes += SLOT_BYTES
+        // (an engine may hold a list of numbers alone without the pointers, and may not)
+        if (typeof v[i] === 'number' && isFraction(v[i]))
+          bytes += FRACTION_BYTES
         // a guest Set member's index entry, and a long member's digest (guest-key-map.ts)
         if (setIndex) bytes += memberIndexBytes(v[i])
         stack.push(v[i])
@@ -5926,7 +5963,7 @@ function estimateBytes(
         }
     } else if (v instanceof Map) {
       for (const [k, mv] of v) {
-        bytes += 2 * SLOT_BYTES
+        bytes += ENTRY_BYTES
         stack.push(k)
         stack.push(mv)
         if (bytes > cap) break
@@ -5948,11 +5985,19 @@ function estimateBytes(
       // review L9). And it can stop at the cap.
       const keys = Object.keys(v)
       // a scope's names have a price of their own (`scopeNameBytes`), which covers the table
-      const slot = SCOPE_STATES.has(v) ? SLOT_BYTES : slotBytesOf(keys.length)
+      const scope = SCOPE_STATES.has(v)
+      const slot = scope ? SLOT_BYTES : slotBytesOf(keys.length)
+      bytes += indexKeysBytes(keys)
+      if (sequences && !scope && keys.length <= WIDE_KEYS)
+        bytes += sequences.add(keys) * NAME_STEP_BYTES
       for (const k of keys) {
         bytes += propertyBytes(k, slot)
         const d = Object.getOwnPropertyDescriptor(v, k)
-        if (d && 'value' in d) stack.push(d.value)
+        if (d && 'value' in d) {
+          if (typeof d.value === 'number' && isFraction(d.value))
+            bytes += FRACTION_BYTES
+          stack.push(d.value)
+        }
         if (bytes > cap) break
       }
     }
@@ -6088,10 +6133,13 @@ function chargeInsertion(
   const cap = ctx.maxHeapBytes ?? MAX_HEAP_BYTES
   const { bytes, nodes } = estimateBytes(
     inserted,
-    Math.max(0, cap - ctx.heapAccount.bytes)
+    Math.max(0, cap - ctx.heapAccount.bytes),
+    undefined,
+    (ctx.heapAccount.names ??= new NameSequences())
   )
   if (!chargeHeapWalk(ctx, nodes, op)) return false
-  return chargeHeap(ctx, bytes, op, [])
+  // (the list they were handed over in is not inserted)
+  return chargeHeap(ctx, bytes - LIST_BYTES, op, [])
 }
 
 /**
@@ -6115,7 +6163,7 @@ function repeatedStringBytes(
   args: unknown[]
 ): number {
   const len = arr.length
-  const strBytes = (x: unknown) => (typeof x === 'string' ? x.length * 2 : 0)
+  const strBytes = (x: unknown) => (typeof x === 'string' ? textBytes(x) : 0)
   // what the range held before: those occurrences go (the model counts a string per slot)
   const held = (from: number, n: number) => {
     let bytes = 0
@@ -6130,7 +6178,7 @@ function repeatedStringBytes(
     const n = Math.max(0, end - start)
     // NET growth: n copies of v, less the one chargeInsertion charged and what the range held
     // (re-review 8: fill(s) then fill(t) was refused for strings already gone)
-    return Math.max(0, (n - 1) * v.length * 2 - held(start, n))
+    return Math.max(0, (n - 1) * textBytes(v) - held(start, n))
   }
   // copyWithin(target, start, end): the copied range's strings, less what the target range held
   const target = clampIndex(toInt(args[0], 0), len)
@@ -6514,26 +6562,30 @@ function reconcileHeap(
   // one costs a pointer. Clearing without re-seeding re-walked a large value on every rebind near
   // the cap, quadratic (cumulative review 4).
   const counted = new WeakSet<object>()
+  // the engines drop a sequence with the last object that has it, and so does this
+  const names = new NameSequences()
   const { bytes, nodes } = estimateBytes(
     [...ctx.heapRoots, ...pending],
     cap,
-    counted
+    counted,
+    names
   )
   ctx.heapAccount.measured = counted
+  ctx.heapAccount.names = names
   // What each live scope's names hold beyond what the walk counts for a property: charged when
   // the name was bound (`setStateVar`), so a measurement without it would forgive the charge.
   // Listing them is a second look at each name, paid for like the walk's.
-  let names = 0
+  let bound = 0
   let listed = 0
   for (const root of ctx.heapRoots) {
-    if (bytes + names > cap) break
+    if (bytes + bound > cap) break
     if (!SCOPE_STATES.has(root)) continue
     const own = Object.keys(root)
     listed += own.length
-    for (const name of own) names += scopeNameBytes(name)
+    for (const name of own) bound += scopeNameBytes(name)
   }
   if (!chargeHeapWalk(ctx, nodes + listed, op)) return undefined
-  return bytes + names
+  return bytes + bound
 }
 
 function heapLimitError(total: number, cap: number, op: string): AgentError {
@@ -6610,7 +6662,9 @@ function trackHeapWrite(
   const headroom = Math.max(0, cap - ctx.heapAccount.bytes)
   const { bytes, nodes } = estimateBytes(
     appended ? value.slice(prevEntry!.witness) : value,
-    headroom
+    headroom,
+    undefined,
+    (ctx.heapAccount.names ??= new NameSequences())
   )
   // Charge for the walk: every evaluation step charges fuel >= c*(work it performs)
   // (`cost-invariant.test.ts`). Measured before this existed: 500 re-binds of a 300k-element
@@ -6840,7 +6894,7 @@ function copyAstData(
       return ownItems(v, (x) => copyAstData(x, ctx, ancestors))
     }
     const keys = Object.keys(v)
-    copyCharge(ctx, keys.length, 'expr.literal', slotBytesOf(keys.length))
+    copyCharge(ctx, keys.length, 'expr.literal', keys)
     const out: Record<string, unknown> = {}
     for (const k of keys)
       setGuestKey(out, k, copyAstData(ownDataValue(v, k), ctx, ancestors))
@@ -7063,13 +7117,19 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
 
     case 'array':
       // Before it is built: nothing else counts a value no name holds yet
-      allocate(ctx, 16 + node.elements.length * SLOT_BYTES, 'expr.array')
+      allocate(
+        ctx,
+        LIST_BYTES + node.elements.length * SLOT_BYTES,
+        'expr.array'
+      )
       return node.elements.map((el) => evaluateExpr(el, ctx))
 
     case 'object': {
       allocate(
         ctx,
-        16 + node.properties.length * slotBytesOf(node.properties.length),
+        OBJECT_BYTES +
+          node.properties.length * slotBytesOf(node.properties.length) +
+          indexNamesBytes(node.properties.map((p) => p.key)),
         'expr.object'
       )
       const result: Record<string, any> = {}
@@ -7218,7 +7278,11 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
         return undefined
       if (assigns && !chargeInsertion(ctx, args.slice(1), 'expr.assign'))
         return undefined
+      const list: unknown[] | undefined =
+        mutates && Array.isArray(obj) ? obj : undefined
+      const before = list ? list.length : 0
       const result = unshareDerived(ctx, obj, method, fn.apply(obj, args))
+      if (list) noteLonger(list, before)
       if (mutates) restampReceiver(ctx, node.object)
       if (assigns) restampReceiver(ctx, node.arguments[0])
       return result
@@ -11140,7 +11204,11 @@ export const memoize = defineAtom(
     // measurement never ran. Ten unbound ~200KB results sat under a 1MB cap. Charged BEFORE
     // the store, so a refused result is never left in the cache (seventeenth re-review). Its key too: a
     // program can make those as long as it likes, and keep one for every call.
-    if (!chargeInsertion(ctx, [k, result], 'memoize')) return undefined
+    if (
+      !chargeHeap(ctx, ENTRY_BYTES, 'memoize', [], ENTRY_BYTES) ||
+      !chargeInsertion(ctx, [k, result], 'memoize')
+    )
+      return undefined
     ctx.memo.set(k, result)
     return result
   },

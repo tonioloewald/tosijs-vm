@@ -221,6 +221,43 @@ const PRICES: Record<string, Row> = {
     count: (n) => n,
     heap: 'held',
   },
+  // --- what an engine keeps beyond slots and text, for each one an argument holds
+  'held-bytes.ts › OBJECT_BYTES': {
+    body: 'const held = heldBytes({}); return { held }',
+    args: (n) => ({ a: upTo(n).map(() => ({})) }),
+    count: (n) => n,
+    heap: 'held',
+  },
+  'held-bytes.ts › LIST_BYTES': {
+    body: 'const held = heldBytes({}); return { held }',
+    args: (n) => ({ a: upTo(n).map(() => []) }),
+    count: (n) => n,
+    heap: 'held',
+  },
+  'held-bytes.ts › TEXT_BYTES': {
+    body: 'const held = heldBytes({}); return { held }',
+    args: (n) => ({ a: upTo(n).map((i) => `text ${i}`) }),
+    count: (n) => n,
+    heap: 'held',
+  },
+  'held-bytes.ts › FRACTION_BYTES': {
+    body: 'const held = heldBytes({}); return { held }',
+    args: (n) => ({ a: upTo(n).map((i) => i + 0.5) }),
+    count: (n) => n,
+    heap: 'held',
+  },
+  'held-bytes.ts › NAME_STEP_BYTES': {
+    body: 'const held = heldBytes({}); return { held }',
+    args: (n) => ({ a: upTo(n).map((i) => ({ ['k' + i]: 1 })) }),
+    count: (n) => n,
+    heap: 'held',
+  },
+  'held-bytes.ts › ENTRY_BYTES': {
+    body: "let i = 0; while (i < n) { memoize({ key: 'k' + i, steps: [] }); i = i + 1 }; const held = heldBytes({}); return { held }",
+    args: (n) => ({ n }),
+    count: (n) => n,
+    heap: 'held',
+  },
   'runtime.ts › DATE_PRINT_BYTES': {
     body: "const y = a.join(''); return { n: 1 }",
     args: (n) => ({ a: upTo(n).map((i) => new Date(i)) }),

@@ -40,6 +40,8 @@ const ALLOWED: Record<string, string> = {
     'test apparatus: names the probe makes, all numbers',
   'index-names.probe.ts › <module> › Object.fromEntries':
     'test apparatus: names the probe makes, all numbers',
+  'engine-bytes.probe.ts › <module> › JSON.parse':
+    'test apparatus: reads the programs the test wrote',
   'index-names.probe.ts › patternPaces › out[name]':
     "test apparatus: the probe's own row titles",
   'runtime.ts › setGuestKey › obj[key]': 'the guarded write itself',
