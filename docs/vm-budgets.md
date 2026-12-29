@@ -306,7 +306,7 @@ the JavaScript collector. The promise is about peak *reachable* memory.
 `maxHeapBytes` bounds an **estimate**. JavaScript can't ask the engine what a value takes, so the VM counts
 what it can see, at prices measured on Node and Bun. `engine-bytes.test.ts` fills a run to its ceiling with
 each of about ninety kinds of value and asks the engine what it holds. (On Bun its heap figure leaves out
-the body of a short text, so the test adds the allocator's own count.) At most that is 2.4
+the body of a short text, so the test adds the allocator's own count.) At most that is 2.2
 times the ceiling, and the test fails past two and a half. `memory-search.test.ts` does the same with
 programs made at random, and `peak-memory.test.ts` measures what a call uses before it is refused. All
 three ran on Node 22 and Bun 1.4.
@@ -316,6 +316,8 @@ written to do.** Report it and we fix it. When you choose a ceiling:
 
 - Allow two and a half times `maxHeapBytes` for each run, and count every run that goes on at once in the
   same process: each has its own ceiling.
+- The engine's own overhead comes on top too: a few megabytes a process, more on Bun. With a ceiling of 4 MB
+  or less it can be larger than what the program holds.
 - Garbage that hasn't been collected yet comes on top.
 - A worker or a process with a memory limit of its own is a second line of defence. It contains a bug of
   ours that nobody has found yet.
