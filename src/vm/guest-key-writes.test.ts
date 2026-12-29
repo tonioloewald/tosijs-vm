@@ -42,6 +42,8 @@ const ALLOWED: Record<string, string> = {
     'test apparatus: names the probe makes, all numbers',
   'engine-bytes.probe.ts › <module> › JSON.parse':
     'test apparatus: reads the programs the test wrote',
+  'pricing-memory.probe.ts › <module> › Object.fromEntries':
+    'test apparatus: names the probe makes, for one short process',
   'memory-search.probe.ts › <module> › JSON.parse':
     'test apparatus: reads the programs the test wrote',
   'index-names.probe.ts › patternPaces › out[name]':

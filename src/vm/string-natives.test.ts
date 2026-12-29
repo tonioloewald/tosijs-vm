@@ -256,7 +256,7 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
     n: 1,
     why: HOST,
   },
-  'src/vm/runtime.ts › methodGate › replace › kind': { n: 1, why: HOST },
+  'src/vm/runtime.ts › signatureOf › replace › kind': { n: 1, why: HOST },
   'src/vm/runtime.ts › checkArgs › replace › type': { n: 1, why: HOST },
   'src/vm/vm.ts › run › includes › e.message': {
     n: 2,

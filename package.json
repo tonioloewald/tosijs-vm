@@ -77,6 +77,7 @@
       "src/vm/engine-bytes.test.ts",
       "src/vm/memory-search.test.ts",
       "src/vm/peak-memory.test.ts",
+      "src/vm/pricing-memory.test.ts",
       "src/vm/held-values.test.ts",
       "src/vm/cyclic-input.test.ts",
       "src/vm/host-boundary.test.ts",

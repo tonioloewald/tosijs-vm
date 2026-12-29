@@ -4627,12 +4627,7 @@ const KIND_NAMES: Record<string, string> = {
  * has its declared type, and the call's allocation — bounded from those same operands — is
  * returned for the caller to charge before it runs (I1), or `'vm'` for a VM-implemented method.
  */
-function methodGate(
-  receiver: unknown,
-  method: string,
-  args: unknown[],
-  ctx: RuntimeContext
-): number | 'vm' {
+function signatureOf(receiver: unknown, method: string, args: unknown[]): Sig {
   const kind = kindOf(receiver)
   // OWN entries only: `SIGS.number.hasOwnProperty` is Object.prototype's function, not a Sig
   const table = Object.prototype.hasOwnProperty.call(SIGS, kind)
@@ -4650,9 +4645,65 @@ function methodGate(
       `expr.${method}`
     )
   checkArgs(sig, args, `${method}()`, `expr.${method}`)
-  chargeWork(ctx, sig, receiver, args, `expr.${method}`)
+  return sig
+}
+
+/** The bytes a call may take, its work charged; or 'vm', for a method the VM does and charges itself. */
+function priceOf(
+  ctx: RuntimeContext,
+  sig: Sig,
+  receiver: unknown,
+  args: unknown[],
+  op: string
+): number | 'vm' {
+  chargeWork(ctx, sig, receiver, args, op)
   return sig.bound === 'vm' ? 'vm' : sig.bound(receiver, args, ctx)
 }
+
+/** Units for looking at one element or key of what a call was given: up to 31 ns, measured. */
+const LOOK_UNITS = 9
+
+/**
+ * THE one way an operation priced by its inputs is allowed: priced, and its price paid. False where the
+ * VM does it itself, and pays as it goes.
+ *
+ * One that is refused pays too, for each element and key that was looked at to find the price. It paid
+ * nothing, and a program may catch the refusal and ask again: a `Set` of a long list, too large for the
+ * ceiling, ran at 2,500 µs a unit of fuel.
+ */
+function allowPriced(
+  ctx: RuntimeContext,
+  inputs: unknown[],
+  price: () => number | 'vm',
+  op: string
+): boolean {
+  try {
+    const bytes = price()
+    if (bytes === 'vm') return false
+    allocate(ctx, bytes, op)
+    return true
+  } catch (e) {
+    if (ctx.fuel)
+      ctx.fuel.current -=
+        sumOf(inputs, keyCount) * LOOK_UNITS * STRING_FUEL_PER_CHAR
+    throw e
+  }
+}
+
+/** A call of the method table. */
+const allowCall = (
+  ctx: RuntimeContext,
+  sig: Sig,
+  receiver: unknown,
+  args: unknown[],
+  op: string
+): boolean =>
+  allowPriced(
+    ctx,
+    [receiver, ...args],
+    () => priceOf(ctx, sig, receiver, args, op),
+    op
+  )
 
 function checkArgs(sig: Sig, args: unknown[], what: string, op: string): void {
   if (args.length > sig.args.length && !sig.rest)
@@ -5049,6 +5100,9 @@ export const methodBudgets = {
   ],
   globals: (): string[] => Object.keys(GLOBAL_SIGS),
   kinds: (): string[] => Object.keys(SIGS),
+  methodsOf: (kind: string): string[] => Object.keys(SIGS[kind] ?? {}),
+  /** `Math`, `JSON`, … as a program reaches them. */
+  namespace: (name: string): unknown => builtins[name],
   kindOf: (r: unknown) => kindOf(r),
   /** The gate itself: types, then the bound. Throws where the VM would refuse. */
   bound: (
@@ -5056,11 +5110,18 @@ export const methodBudgets = {
     receiver: unknown,
     args: unknown[],
     ctx: RuntimeContext
-  ) => methodGate(receiver, name, args, ctx),
+  ) =>
+    priceOf(
+      ctx,
+      signatureOf(receiver, name, args),
+      receiver,
+      args,
+      `expr.${name}`
+    ),
   globalBound: (name: string, args: unknown[], ctx: RuntimeContext): number => {
     const sig = GLOBAL_SIGS[name]
     checkArgs(sig, args, `${name}()`, `expr.${name}`)
-    return (sig.bound as AllocBound)(undefined, args, ctx)
+    return priceOf(ctx, sig, undefined, args, `expr.${name}`) as number
   },
 }
 
@@ -5091,9 +5152,9 @@ function guestCall(
   args: unknown[],
   op: string
 ): any {
-  const bound = methodGate(receiver, method, args, ctx)
-  if (bound === 'vm') return vmMethod(ctx, receiver, method, args)
-  allocate(ctx, bound, op)
+  const sig = signatureOf(receiver, method, args)
+  if (!allowCall(ctx, sig, receiver, args, op))
+    return vmMethod(ctx, receiver, method, args)
   const granted = grantedSource(ctx, receiver, method)
   if (granted !== undefined) return granted
   const fn = intrinsicMethod(receiver, method)
@@ -7285,14 +7346,9 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
             : undefined
           if (!sig)
             throw new Error(`${node.callee}() is not available in AsyncJS`)
-          // typed like methods: every argument the type the native reads (see methodGate)
+          // typed like methods: every argument the type the native reads (see signatureOf)
           checkArgs(sig, args, `${node.callee}()`, `expr.${node.callee}`)
-          chargeWork(ctx, sig, undefined, args, `expr.${node.callee}`)
-          allocate(
-            ctx,
-            (sig.bound as AllocBound)(undefined, args, ctx),
-            `expr.${node.callee}`
-          ) // I1
+          allowCall(ctx, sig, undefined, args, `expr.${node.callee}`) // I1
           if (node.callee === 'Date' && args.length === 0)
             return builtins.Date(guestNow(ctx, 'Date()'))
           if (node.callee === 'filter')
@@ -7357,11 +7413,11 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
       const args = node.arguments.map((arg) => evaluateExpr(arg, ctx))
       // I1: bound what the call will allocate from its inputs, and charge it, BEFORE calling.
       // (It used to be charged from the RESULT — after `'x'.repeat(5e8)` had built 1GB.)
-      const bound = methodGate(obj, method, args, ctx)
-      if (bound === 'vm') return vmMethod(ctx, obj, method, args)
+      const sig = signatureOf(obj, method, args)
+      if (!allowCall(ctx, sig, obj, args, `expr.${method}`))
+        return vmMethod(ctx, obj, method, args)
       if (typeof fn !== 'function')
         throw new Error(`'${method}' is not a function`)
-      allocate(ctx, bound, `expr.${method}`)
       const granted = grantedSource(ctx, obj, method)
       if (granted !== undefined) return granted
       // An in-place insertion is checked and charged BEFORE it happens — one walk over what is
@@ -9850,12 +9906,14 @@ export const pick = defineAtom(
       for (const k of resolvedKeys)
         if (typeof k !== 'string') astName(k, "pick's key")
     // `pick` builds one property per key: bounded by the KEY LIST, charged before (I1).
-    allocate(
+    allowPriced(
       ctx,
-      Math.max(
-        4 * shallowBytes(resolvedKeys),
-        Array.isArray(resolvedKeys) ? namedBytes(resolvedKeys) : 0
-      ) + 64,
+      [resolvedKeys],
+      () =>
+        Math.max(
+          4 * shallowBytes(resolvedKeys),
+          Array.isArray(resolvedKeys) ? namedBytes(resolvedKeys) : 0
+        ) + 64,
       'pick'
     )
     const res: any = {}
@@ -9898,9 +9956,10 @@ export const omit = defineAtom(
     // given, twice (a name check and a Set): the list is charged as `pick` charges its own.
     // Charged by the object alone, 128,000 keys to omit from `{ a: 1 }` cost 1.6 fuel a call
     // and 4 ms (found by `hostile-pace.test.ts`, 0.14.7).
-    allocate(
+    allowPriced(
       ctx,
-      mergedBytes([resolvedObj]) + 4 * shallowBytes(keyList) + 64,
+      [resolvedObj, keyList],
+      () => mergedBytes([resolvedObj]) + 4 * shallowBytes(keyList) + 64,
       'omit'
     )
     const resolvedKeys = new NameSet()
@@ -9939,7 +9998,8 @@ export const merge = defineAtom(
           `merge's operand ${n} must be an object or an array`,
           'merge'
         )
-    allocate(ctx, mergedBytes([ra ?? {}, rb ?? {}]) + 64, 'merge')
+    const both = [ra ?? {}, rb ?? {}]
+    allowPriced(ctx, both, () => mergedBytes(both) + 64, 'merge')
     return copyOwn(copyOwn({}, ra), rb)
   },
   { docs: 'Merge Objects', cost: 1 }

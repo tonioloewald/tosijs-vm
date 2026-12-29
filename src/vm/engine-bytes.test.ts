@@ -78,6 +78,8 @@ const KINDS: Record<string, string> = {
     { length: 40 },
     () => "'a'"
   ).join(' + ')} + i`,
+  'text the VM draws at random':
+    "const o = random({ format: 'base36', length: 60 })",
   'text repeated': "const o = ('a' + (i % 10)).repeat(40)",
   'a list joined': "const o = ['a' + i, 'b', 'c' + i].join('')",
   'pieces of text': "const o = ('a' + i + ',b,c,d').split(',')",
@@ -148,7 +150,7 @@ for (const [engine, command] of [
               join(dir, 'programs.json'),
               kind,
               // (growing text takes a step for each few bytes of it: a minute for four megabytes)
-              String((kind.startsWith('text ') ? 1 : 4) << 20),
+              String((kind.startsWith('text grown') ? 1 : 4) << 20),
             ],
             { stdout: 'pipe', stderr: 'pipe', timeout: 60_000 }
           )

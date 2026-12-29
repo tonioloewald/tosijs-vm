@@ -474,6 +474,11 @@ declares an **allocation class**:
 `join` is in both of the last two because its result is the printed tree plus one separator per
 element, and a long separator can be the larger part.
 
+Working out a price is work too. It must keep no more than its arguments do, and a call that is refused
+pays for the elements and keys that were looked at, since a program may catch the refusal and ask again.
+`allowPriced` is the one place that does both, and `pricing-memory.test.ts` finds every other place that
+asks for memory, and prices every entry of the table in a small heap.
+
 **Work that allocates nothing is charged too** (0.14.5). An allocation class prices what a call
 builds, so a call that only scans was a constant: `parseInt` of a long string ran 654 ms per fuel,
 `Date.parse` 88, `localeCompare` 22 to 29, and a sort's comparisons were free. Every entry

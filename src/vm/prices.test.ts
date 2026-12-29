@@ -122,6 +122,12 @@ const PRICES: Record<string, Row> = {
   },
 
   // --- lists and objects
+  'runtime.ts › LOOK_UNITS': {
+    // refused: the joined text would be larger than any run may hold
+    body: 'try { const y = a.join(s) } catch (e) { const z = 1 }; return { n: 1 }',
+    args: (n) => ({ a: upTo(n), s: x(2e6) }),
+    count: (n) => n * CHAR,
+  },
   'runtime.ts › HEAP_WALK_FUEL_PER_NODE': {
     body: 'const y = a; return { n: 1 }',
     args: (n) => ({ a: upTo(n) }),

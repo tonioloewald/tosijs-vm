@@ -25,9 +25,20 @@ export const NAME_STEP_BYTES = 160
 /** An entry of a `Map`: its key, its value and its place in the table. */
 export const ENTRY_BYTES = 64
 
-/** The bytes `text` holds, wherever it stands. */
+/**
+ * The same text in one piece. An engine keeps `a + b` as a node that points at both, about 32 bytes, so
+ * text grown a character at a time held twelve times its length. Reading a character makes it whole, if
+ * the answer is used: `charCodeAt` is dropped where it isn't.
+ */
+export const whole = (text: string): string =>
+  text.charCodeAt(0) === 0xffff ? text.slice(0) : text
+
+/**
+ * The bytes `text` holds, wherever it stands. Every value a program keeps is measured by this, so it is
+ * also where text is made whole, whatever built it.
+ */
 export const textBytes = (text: string): number =>
-  (text.length > 2 ? TEXT_BYTES : 0) + text.length * 2
+  (text.length > 2 ? TEXT_BYTES : 0) + whole(text).length * 2
 
 /** Does a slot hold a pointer to this number, not the number? */
 export const isFraction = (x: number): boolean => (x | 0) !== x
@@ -244,11 +255,3 @@ export class NameSequences {
     return total
   }
 }
-
-/**
- * The same text in one piece. An engine keeps `a + b` as a node that points at both, about 32 bytes, so
- * text grown a character at a time held twelve times its length. Reading a character makes it whole, if
- * the answer is used: `charCodeAt` is dropped where it isn't.
- */
-export const whole = (text: string): string =>
-  text.charCodeAt(0) === 0xffff ? text.slice(0) : text

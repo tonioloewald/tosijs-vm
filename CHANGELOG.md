@@ -86,6 +86,8 @@ answer, or an error, where the old one was wrong. Look for BREAKING below. What 
   number.
 - **Text a program builds with `+` holds what it counts.** Built a piece at a time it held twelve times
   that.
+- **A call refused for its size costs fuel** for looking at what it was given. It was free, and a program can
+  catch the refusal and ask again: a `Set` of a long list ran 25 times slower than its fuel allows for.
 - `JSON.parse` costs fuel for reading its text even when what it would build is refused, and `agentRun`
   refuses a reply whose `error` is a getter.
 - A list that was added to at its front or inside counts half as long again, for the room Bun leaves in it.

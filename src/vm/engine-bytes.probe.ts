@@ -38,7 +38,12 @@ const run = (n: number) =>
   vm.run(
     ast,
     { n, text: '{"1000":1}', nums: Array.from({ length: 1000 }, (_, i) => i) },
-    { fuel: 1e9, maxHeapBytes: LIMIT, timeoutMs: 60_000 }
+    {
+      fuel: 1e9,
+      maxHeapBytes: LIMIT,
+      timeoutMs: 60_000,
+      capabilities: { random: { next: Math.random } },
+    }
   )
 
 // to the limit, for how many turns that is, and again to just short of it, where it is measured
