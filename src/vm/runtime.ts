@@ -2558,7 +2558,7 @@ export function resolveValue(val: any, ctx: RuntimeContext): any {
     const proto = Object.getPrototypeOf(val)
     if (proto === Object.prototype || proto === null) {
       const keys = Object.keys(val)
-      copyCharge(ctx, keys.length, 'resolve')
+      copyCharge(ctx, keys.length, 'resolve', slotBytesOf(keys.length))
       const result: Record<string, any> = {}
       for (const key of keys)
         setGuestKey(result, key, resolveValue(ownDataValue(val, key), ctx))
@@ -2574,8 +2574,13 @@ export function resolveValue(val: any, ctx: RuntimeContext): any {
  * estimate counts: 16 for the container and 8 per slot (0.14.4 re-review 4: the first charge
  * used the printers' units, which undercount nested containers and refused large literals).
  */
-function copyCharge(ctx: RuntimeContext, slots: number, op: string): void {
-  const bytes = 16 + slots * SLOT_BYTES
+function copyCharge(
+  ctx: RuntimeContext,
+  slots: number,
+  op: string,
+  slot = SLOT_BYTES
+): void {
+  const bytes = 16 + slots * slot
   if (ctx.heapAccount) return allocate(ctx, bytes, op)
   if (ctx.fuel) {
     ctx.fuel.current -= bytes * FUEL_PER_ALLOCATED_BYTE
@@ -3552,14 +3557,41 @@ function shallowBytes(x: unknown): number {
   return n
 }
 
-/** The same for what a value's keys hold once copied into an object, which may be a wide one. */
-const copiedBytes = (x: unknown): number =>
-  x !== null && typeof x === 'object' && !Array.isArray(x)
-    ? Math.max(2 * shallowBytes(x), ownKeysBytes(x))
-    : 2 * shallowBytes(x)
-
 const sumOf = (xs: any[], f: (x: any) => number) =>
   xs.reduce((n: number, x: any) => n + f(x), 0)
+
+const keyCount = (x: unknown): number =>
+  x === null || typeof x !== 'object'
+    ? 0
+    : Array.isArray(x)
+    ? x.length
+    : Object.keys(x).length
+
+/**
+ * What ONE object built from all these sources' keys holds, at most (a key two of them have counts
+ * twice). It is wide by the keys of all of them together. An array's elements are keys here.
+ */
+function mergedBytes(sources: unknown[]): number {
+  const counts = sources.map(keyCount)
+  const slot = slotBytesOf(counts.reduce((n, c) => n + c, 0))
+  return sources.reduce((bytes: number, x, i) => {
+    const own = shallowBytes(x)
+    const wide = counts[i] * (Array.isArray(x) ? slot : slot - SLOT_BYTES)
+    return bytes + Math.max(2 * own, own + wide)
+  }, 0)
+}
+
+/** What an object with these keys holds, at most (a key listed twice counts twice). */
+function namedBytes(
+  names: any[],
+  nameOf: (x: any) => unknown = (x) => x
+): number {
+  const slot = slotBytesOf(names.length)
+  return sumOf(names, (x) => {
+    const text = shallowBytes(nameOf(x))
+    return Math.max(2 * (text + SLOT_BYTES), text + slot)
+  })
+}
 
 const NONE: AllocBound = () => 0
 const CONST =
@@ -4066,13 +4098,12 @@ const SIGS: Record<string, Record<string, Sig>> = {
     assign: {
       args: ['objOrArr'],
       rest: 'objOrArr',
-      bound: (_r, a) => sumOf(a, copiedBytes) + 64,
+      bound: (_r, a) => mergedBytes(a) + 64,
       work: (_r, a) => sumOf(a, (x) => KEYS_A(undefined, [x])),
     },
     fromEntries: {
       args: ['entries'],
-      bound: (_r, a) =>
-        2 * sumOf(a[0], (e: any[]) => shallowBytes(e[0]) + SLOT_BYTES) + 64,
+      bound: (_r, a) => namedBytes(a[0], (e) => e[0]) + 64,
       work: 'output: one property write per entry, each counted by the bound',
     },
     hasOwn: fixed(NONE_SIG('objOrArr', 'prim'), 'one property lookup'),
@@ -4174,7 +4205,10 @@ const GLOBAL_SIGS: Record<string, Sig> = {
   filter: {
     args: ['any', 'any'],
     // the filtered copy (a tree); `guestFilter` admits the schema and charges the work
-    bound: (_r, a, ctx) => 2 * treeBytes(ctx, a[0]).bytes + 64,
+    bound: (_r, a, ctx) => {
+      const t = treeBytes(ctx, a[0])
+      return 2 * t.bytes + t.wideKeys * WIDE_SLOT_BYTES + 64
+    },
     work: 'output: guestFilter charges the work as it is done, and the bound the copy',
   },
 }
@@ -6083,6 +6117,8 @@ function treeBytes(
   truncated: boolean
   /** numbers among the scalars (an array's toLocaleString prints each long) */
   numbers: number
+  /** keys in objects that have more than WIDE_KEYS, which a copy holds at the wide price */
+  wideKeys: number
 } {
   // Stop at the HEADROOM left, not the whole cap: past it the caller refuses anyway, and a walk
   // to the full cap was up to `maxHeapBytes` of synchronous host work before any fuel was
@@ -6096,6 +6132,7 @@ function treeBytes(
   let slots = 0
   let nodes = 0
   let numbers = 0
+  let wideKeys = 0
   // The walk's WORK, charged as it goes (every 1024 units): a node, plus three for each key an
   // object node reads, plus a tenth per character `jsonLength` scans. Charged by nodes alone, an object of a
   // million keys or a 20M-character string was one node, and a catch loop repeated the walk for
@@ -6153,7 +6190,9 @@ function treeBytes(
     } else {
       // one descriptor at a time, charged per key, stopping at the ceiling (reading them all
       // at once materialised every descriptor before any of it was charged)
-      for (const k of Object.keys(contents)) {
+      const keys = Object.keys(contents)
+      if (keys.length > WIDE_KEYS) wideKeys += keys.length
+      for (const k of keys) {
         work += 3 // a key and its descriptor: ~60 to 120 ns, three walk units
         chargeWalk()
         bytes += (json ? jsonLength(k) : k.length) * 2 + 8
@@ -6175,6 +6214,7 @@ function treeBytes(
     depth,
     truncated,
     numbers,
+    wideKeys,
   }
 }
 
@@ -6592,7 +6632,7 @@ function copyAstData(
       return out
     }
     const keys = Object.keys(v)
-    copyCharge(ctx, keys.length, 'expr.literal')
+    copyCharge(ctx, keys.length, 'expr.literal', slotBytesOf(keys.length))
     const out: Record<string, unknown> = {}
     for (const k of keys)
       setGuestKey(out, k, copyAstData(ownDataValue(v, k), ctx, ancestors))
@@ -7736,7 +7776,10 @@ export function defineAtom<I extends Record<string, any>, O = any>(
     // it ends (`allocate`). Restored on the way out, so frames nest with the steps.
     const frame = { bytes: 0 }
     const outerFrame = ctx.allocFrame
-    ctx.allocFrame = frame
+    // What the trace holds beside the step until it ends: a frame of its own, since a bind inside
+    // the step (a catch's parameter) clears the step's.
+    const traceFrame = { bytes: 0 }
+    ctx.allocFrame = traceFrame
     try {
       // The host stack, at any nesting: a step's descent into nested scopes and calls is
       // synchronous until something awaits, so 600 nested blocks overflowed Node's stack once
@@ -7750,6 +7793,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
 
       // --- Tracing Start ---
       const stateBefore = ctx.trace ? stateCopyOf(ctx) : null
+      ctx.allocFrame = frame
       if (ctx.error) return // no room for it
       const fuelBefore = ctx.fuel.current
       let result: any
@@ -8146,7 +8190,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
     } finally {
       // The step is over: what it allocated is now either bound (charged to the estimate when
       // it was) or garbage, so its transient bytes are released.
-      ctx.heapAccount.transient -= frame.bytes
+      ctx.heapAccount.transient -= frame.bytes + traceFrame.bytes
       ctx.allocFrame = outerFrame
     }
   }
@@ -9280,7 +9324,14 @@ export const pick = defineAtom(
     const resolvedObj = resolveValue(obj, ctx)
     const resolvedKeys = resolveValue(keys, ctx)
     // `pick` builds one property per key: bounded by the KEY LIST, charged before (I1).
-    allocate(ctx, 4 * shallowBytes(resolvedKeys) + 64, 'pick')
+    allocate(
+      ctx,
+      Math.max(
+        4 * shallowBytes(resolvedKeys),
+        Array.isArray(resolvedKeys) ? namedBytes(resolvedKeys) : 0
+      ) + 64,
+      'pick'
+    )
     const res: any = {}
     if (resolvedObj && Array.isArray(resolvedKeys)) {
       // OWN properties only: `pick(o, ['constructor'])` read the inherited `Object` function and
@@ -9316,7 +9367,7 @@ export const omit = defineAtom(
     // and 4 ms (found by `hostile-pace.test.ts`, 0.14.7).
     allocate(
       ctx,
-      2 * shallowBytes(resolvedObj) + 4 * shallowBytes(keyList) + 64,
+      mergedBytes([resolvedObj]) + 4 * shallowBytes(keyList) + 64,
       'omit'
     )
     const resolvedKeys = new NameSet()
@@ -9355,11 +9406,7 @@ export const merge = defineAtom(
           `merge's operand ${n} must be an object or an array`,
           'merge'
         )
-    allocate(
-      ctx,
-      2 * (shallowBytes(ra ?? {}) + shallowBytes(rb ?? {})) + 64,
-      'merge'
-    )
+    allocate(ctx, mergedBytes([ra ?? {}, rb ?? {}]) + 64, 'merge')
     return copyOwn(copyOwn({}, ra), rb)
   },
   { docs: 'Merge Objects', cost: 1 }

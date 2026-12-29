@@ -223,6 +223,27 @@ describe("a trace's copies of the steps count against the heap ceiling", () => {
     expect(roomy.error).toBeUndefined()
   })
 
+  it('a name bound by a step that still runs does not release them', async () => {
+    // a version 1 catch binds its parameter in the scope it is in, then runs its steps
+    let inner: any = { op: 'varSet', key: 'last', value: 1 }
+    for (let d = 0; d < 60; d++)
+      inner = {
+        op: 'try',
+        try: [{ op: 'Error', args: ['x'] }],
+        catchParam: 'e',
+        catch: [inner],
+      }
+    const { steps } = inOneScope(0, 1000)
+    const deep = { op: 'seq', steps: [...steps.slice(0, -1), inner] }
+    // each level is two running steps, the try and its catch: 120 copies, about 8.5 MB
+    const at = { maxHeapBytes: 6 << 20 }
+    expect((await run(deep, at)).error).toBeUndefined()
+    const traced = await run(deep, { ...at, trace: true })
+    expect(String(traced.error?.message)).toMatch(HEAP)
+    const roomy = await run(deep, { maxHeapBytes: 1 << 24, trace: true })
+    expect(roomy.error).toBeUndefined()
+  })
+
   it('and a run costs the same fuel traced or not', async () => {
     const ast = inOneScope(20, 500)
     const opts = { maxHeapBytes: 1 << 26 }
@@ -269,6 +290,87 @@ describe('a wide object counts at what it holds', () => {
       expect(String((await at(2 << 20)).error?.message)).toMatch(HEAP)
       expect((await at(6 << 20)).error).toBeUndefined()
     })
+
+  // Never bound: a value no name holds is never walked, so only the bound its builder states
+  // counts it. Each row holds its objects in one expression.
+  const small = Array.from({ length: 100 }, (_, j) =>
+    Object.fromEntries(
+      Array.from({ length: 10 }, (_, i) => ['k' + (j * 10 + i), 1])
+    )
+  )
+  const spread = small.map((_, j) => `...small[${j}]`).join(', ')
+  for (const [build, keys] of [
+    ['Object.fromEntries(pairs)', 1000],
+    ['Object.assign({}, src)', 1000],
+    ['{ ...src }', 1000],
+    [`{ ${spread} }`, 1000],
+    ['JSON.parse(text)', 1000],
+    ['Object.fromEntries(pairs)', 17],
+    ['Object.assign({}, src)', 17],
+    ['JSON.parse(text)', 17],
+    ['Object.assign({}, tenA, tenB)', 20],
+  ] as const)
+    it(`held in one expression, ${keys} keys: ${build.slice(
+      0,
+      40
+    )}`, async () => {
+      const count = keys < 100 ? 400 : 40
+      const { ast } =
+        transpile(`function f({ src, pairs, text, small, tenA, tenB }) {
+  const n = [${Array(count).fill(build).join(', ')}].length
+  return { n }
+}`) as any
+      ast.inputSchema = undefined
+      const at = (maxHeapBytes: number) =>
+        vm.run(
+          ast,
+          { ...args(keys), small, tenA: small[0], tenB: small[1] },
+          { fuel: 1e6, maxHeapBytes }
+        )
+      // what the arguments hold, with room to spare, and the results at 64 bytes a key
+      const inputs = 40_000 + 20 * keys
+      expect(
+        String((await at(inputs + count * keys * 64)).error?.message)
+      ).toMatch(HEAP)
+      expect((await at(4 * (inputs + count * keys * 64))).error).toBeUndefined()
+    })
+
+  // version 1's atoms bind what they build, so it is one object that must fit beside its source
+  for (const [op, step] of [
+    ['merge', { a: 'src', b: 'tenA' }],
+    ['omit', { obj: 'src', keys: [] }],
+    ['pick', { obj: 'src', keys: 'names' }],
+  ] as const)
+    it(`${op} states what it builds before it builds it`, async () => {
+      const ast: any = {
+        op: 'seq',
+        steps: [
+          { op: 'varsImport', keys: ['src', 'tenA', 'names'] },
+          { op, ...step },
+        ],
+      }
+      const n = 4000
+      const a = { src: src(n), tenA: small[0], names: Object.keys(src(n)) }
+      const at = (maxHeapBytes: number) =>
+        vm.run(ast, a, { fuel: 1e6, maxHeapBytes })
+      // the arguments: about 74 bytes a key in `src`, 18 a name
+      const inputs = 95 * n
+      expect(String((await at(inputs + 60 * n)).error?.message)).toMatch(HEAP)
+      expect((await at(3 * (inputs + 60 * n))).error).toBeUndefined()
+    })
+
+  it("an AST's own wide data, copied for each place it is named", async () => {
+    // hand-built: an inline program a host passes may share its parts. Version 1 step data
+    const wide = src(1000)
+    const ast: any = {
+      op: 'seq',
+      steps: [{ op: 'varSet', key: 'x', value: Array(40).fill(wide) }],
+    }
+    const r = await run(ast, { maxHeapBytes: 2 << 20 })
+    expect(r.error?.op).toBe('resolve')
+    expect(String(r.error?.message)).toMatch(HEAP)
+    expect((await run(ast, { maxHeapBytes: 12 << 20 })).error).toBeUndefined()
+  })
 
   it('and small records count as before', async () => {
     // 10,000 records of four keys: about 0.8 MB with their array
