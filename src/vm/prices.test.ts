@@ -28,6 +28,8 @@ const CHECK = 0.00025 // SCHEMA_STEP_FUEL
 interface Row {
   /** the body of the program, or a version 1 program */
   body: string | object
+  /** functions the program has beside its own */
+  helpers?: string
   args?: (n: number) => Record<string, unknown>
   /** two sizes; the counts are compared between them, so what does not grow with n is left out */
   sizes?: [number, number]
@@ -276,6 +278,16 @@ const PRICES: Record<string, Row> = {
     count: (n) => n,
     heap: 'held',
   },
+  'runtime.ts › STEP_BYTES': {
+    // a call inside a call: the call, its body, the `if` and its block
+    helpers:
+      'function down(n) { if (n > 0) { const r = down(n - 1) }; return 0 }',
+    body: 'const r = down(n); return { n }',
+    args: (n) => ({ n }),
+    sizes: [100, 200],
+    count: (n) => 4 * n,
+    heap: true,
+  },
   'runtime.ts › DATE_PRINT_BYTES': {
     body: "const y = a.join(''); return { n: 1 }",
     args: (n) => ({ a: upTo(n).map((i) => new Date(i)) }),
@@ -478,7 +490,9 @@ function programOf(row: Row, n: number): any {
     return program
   }
   const names = Object.keys(row.args!(2)).join(', ')
-  return transpile(`function f({ ${names} }) { ${row.body} }`).ast
+  return transpile(
+    `${row.helpers ?? ''}\nfunction f({ ${names} }) { ${row.body} }`
+  ).ast
 }
 
 async function paid(vm: Vm, row: Row, n: number): Promise<number> {

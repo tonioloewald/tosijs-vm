@@ -270,8 +270,12 @@ The VM keeps a running estimate of live memory and checks it at every gated allo
   states its size at that price before it builds it. An object's keys in an order no object of the run
   has had cost 288 bytes each, once, and a new name its text once more. Number-like keys count for the
   list an engine makes of them: see [Leave headroom](#leave-headroom).
-- **What the VM holds for the program.** A `return` waiting for its `finally`, the list a loop is
-  reading, an entry in the run's own cache, a `memoize` key.
+- **What the VM holds for the program.** A `return` or an error waiting for its `finally`, what a loop is
+  reading and what it has made, an entry in the run's own cache, a `memoize` key, a stored program that is
+  running. A program can let go of its own name for such a value while the VM still has it, so each is a root
+  for as long as it is held. `held-locals.test.ts` lists every variable of every function that runs steps.
+- **Each step that runs others.** 3 KB, until it ends: a block inside a block, or a call, is two. With little
+  else held, 170 blocks inside each other reach 1 MB.
 - **A sub-agent's input.** `agentRun` and `runCode` hand the program they start a copy of its input's
   keys, which is counted while that program runs.
 - **A trace, and warnings.** The text of each `console.warn` is counted. With `trace: true`, each event is
@@ -281,10 +285,9 @@ The VM keeps a running estimate of live memory and checks it at every gated allo
   builds, which no variable holds yet. The frame is released when the step ends, or cleared when
   the step binds its result. The result is then counted as bound, and counting it in flight as
   well would double it, refusing a value just over half the ceiling.
-- **Measured as it builds.** Once a run has built a quarter of its ceiling since the last measurement (or half
-  of what it holds, if that is more), the VM measures, and raises the estimate if it was too low. So a place
-  that keeps a value and charges it wrong hides about a quarter of the ceiling, and not many of them. The walk
-  is charged as fuel.
+- **Measured as it builds.** Once a run has built a quarter of its ceiling since the last measurement, the VM
+  measures, and raises the estimate if it was too low. So a root that was charged wrong hides about a quarter
+  of the ceiling, and not many of them. It can't see what is no root. The walk is charged as fuel.
 - **Reconcile.** When the estimate plus in-flight bytes crosses the ceiling, the VM walks every
   root once, counting shared objects once, and replaces the estimate with that measurement. The
   run fails only if the measurement, plus in-flight bytes and the request, is over the ceiling,
@@ -311,8 +314,8 @@ the JavaScript collector. The promise is about peak *reachable* memory.
 `maxHeapBytes` bounds an **estimate**. JavaScript can't ask the engine what a value takes, so the VM counts
 what it can see, at prices measured on Node and Bun. `engine-bytes.test.ts` fills a run to its ceiling with
 each of about a hundred kinds of value and asks the engine what it holds. (On Bun its heap figure leaves out
-the body of a short text, so the test adds the allocator's own count.) At most that is 2.4
-times the ceiling, and the test fails past two and a half. `memory-search.test.ts` does the same with
+the body of a short text, so the test adds the allocator's own count.) The worst is just
+under two and a half times the ceiling, where the test fails: short warnings, on Bun, at 12 MB. `memory-search.test.ts` does the same with
 programs made at random, and `peak-memory.test.ts` measures what a call uses before it is refused. All
 three ran on Node 22 and Bun 1.4.
 

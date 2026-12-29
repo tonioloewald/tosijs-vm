@@ -550,6 +550,12 @@ export interface RuntimeContext {
   /** The allocation frame of the innermost step executing on this context (see `allocate`). */
   allocFrame?: { bytes: number }
   /**
+   * What the innermost step executing on this context holds until it ends, wherever its atom keeps it: its
+   * resolved input and, traced, its copy of the scope. A root as soon as the step runs steps of its own (see
+   * `exec`): the program can let go of its own reference in one of those, and the atom's is then all there is.
+   */
+  holding?: unknown[]
+  /**
    * Per name, the reference it was last MEASURED at (and its array length), so re-binding an
    * unchanged value costs nothing and a grown array costs only its tail. A CACHE for the cost of
    * measuring, never a source of refunds: nothing is subtracted from the estimate when a name is
@@ -2484,6 +2490,13 @@ function holdMessage(
     throw ctx.error ?? new AgentError('Heap limit exceeded', op)
 }
 
+/**
+ * What a step takes while it runs, in flight until it ends: its suspended functions, their promises and its
+ * scope. A nested block or call is two steps, and takes 6 to 9 KB on Node and 3.4 to 7 on Bun, measured; a
+ * program can nest thousands.
+ */
+const STEP_BYTES = 3072
+
 /** A trace event's own size, beyond the values it references: ten names, three numbers, its step's. */
 const TRACE_EVENT_BYTES = 512
 
@@ -2527,6 +2540,28 @@ function stateCopyOf(ctx: RuntimeContext): Record<string, any> | null {
 /** A loop's results array grew by one slot: an insertion into a root (I2). */
 function chargeResultSlot(ctx: RuntimeContext, op: string): void {
   if (!chargeHeap(ctx, SLOT_BYTES, op, [])) throw ctx.error ?? new Error(op)
+}
+
+/** A value the VM is about to keep that a program may never have given a name, which is what charges one. */
+function chargeUnbound(
+  ctx: RuntimeContext,
+  value: unknown,
+  op: string,
+  place = 0
+): void {
+  const counted =
+    typeof value === 'string'
+      ? false
+      : typeof value !== 'object' ||
+        value === null ||
+        ctx.heapAccount.measured?.has(value)
+  const ok = counted
+    ? place === 0 || chargeHeap(ctx, place, op, [value])
+    : chargeInsertion(ctx, [value], op, place)
+  if (!ok) throw ctx.error ?? new AgentError('Heap limit exceeded', op)
+  // in the estimate now, so the same one is not walked again (a stored program, run many times)
+  if (typeof value === 'object' && value !== null)
+    (ctx.heapAccount.measured ??= new WeakSet()).add(value)
 }
 
 /** Register further roots owned by `child` (released with it). */
@@ -6800,8 +6835,8 @@ function admitBytes(ctx: RuntimeContext, bytes: number, op: string): void {
 }
 
 /**
- * Measure, once a run has built a quarter of its ceiling since the last time (or half of what it holds, if
- * that is more: a walk is paid for, and this keeps them in step with the building). The estimate reaches
+ * Measure, once a run has built a quarter of its ceiling since the last time (a walk is paid for as fuel).
+ * The estimate reaches
  * the ceiling by itself where every charge is right, and each review found one that was not: a program
  * could keep a hundred ceilings there. Now a charge that is forgotten hides about a quarter.
  *
@@ -6811,7 +6846,7 @@ function admitBytes(ctx: RuntimeContext, bytes: number, op: string): void {
 function measureIfDue(ctx: RuntimeContext, op: string): void {
   const account = ctx.heapAccount
   const cap = ctx.maxHeapBytes ?? MAX_HEAP_BYTES
-  if ((account.built ?? 0) < Math.max(cap / 4, account.bytes / 2)) return
+  if ((account.built ?? 0) < cap / 4) return
   const live = reconcileHeap(ctx, [], op)
   if (live === undefined) return // out of fuel, and says so
   // with what is in flight, which the walk may have found too: a list a loop is reading is a root
@@ -7948,12 +7983,15 @@ function readOnce(e: unknown, key: string): unknown {
   }
 }
 
-/** The texts an error keeps: its message, and what was thrown, whose own message is not cut short. */
-function errorTexts(error: AgentError | undefined): string[] {
+/**
+ * An error to keep while other steps run: its message and its op. Not what was thrown (`cause`), which may
+ * be the host's own object, of any size, and quote as much of the program's text as it likes.
+ */
+function errorSetAside(error: AgentError): AgentError {
   const message = readOnce(error, 'message')
-  const thrown = readOnce(readOnce(error, 'cause'), 'message')
-  return [message, thrown === message ? undefined : thrown].filter(
-    (text): text is string => typeof text === 'string'
+  return new AgentError(
+    typeof message === 'string' ? message : reduceThrown(error),
+    reduceOp(error) ?? 'try'
   )
 }
 
@@ -8419,8 +8457,13 @@ export function defineAtom<I extends Record<string, any>, O = any>(
     const outerFrame = ctx.allocFrame
     // What the trace holds beside the step until it ends: a frame of its own, since a bind inside
     // the step (a catch's parameter) clears the step's.
-    const traceFrame = { bytes: 0 }
+    const traceFrame = { bytes: STEP_BYTES }
+    ctx.heapAccount.transient += STEP_BYTES
     ctx.allocFrame = traceFrame
+    const holding: unknown[] = []
+    const outerHolding = ctx.holding
+    if (outerHolding?.length) ctx.heapRoots.add(outerHolding)
+    ctx.holding = holding
     try {
       // The host stack, at any nesting: a step's descent into nested scopes and calls is
       // synchronous until something awaits, so 600 nested blocks overflowed Node's stack once
@@ -8437,9 +8480,12 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         await undefined
       // Skip if already in error state (monadic flow)
       if (ctx.error) return
+      // every nested body is a `seq`: the one place where nesting alone can reach the ceiling
+      if (op === 'seq' && !chargeHeap(ctx, 0, op, [])) return
 
       // --- Tracing Start ---
       const stateBefore = ctx.trace ? stateCopyOf(ctx) : null
+      if (stateBefore) holding.push(stateBefore)
       ctx.allocFrame = frame
       if (ctx.error) return // no room for it
       const fuelBefore = ctx.fuel.current
@@ -8566,6 +8612,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         // 2b. The outbound membrane, AFTER a fixed base cost: a refused call has paid for itself,
         // and the copy is charged by the bytes it moves (`egressValue`).
         if (!crossedFirst) callInput = cross()
+        if (atom.resolveInputs) holding.push(resolvedInput, callInput)
 
         // 3. Execution with Timeout (per-atom override > atom default)
         const overrideTimeout = ctx.timeoutOverrides?.[op]
@@ -8859,6 +8906,8 @@ export function defineAtom<I extends Record<string, any>, O = any>(
       // it was) or garbage, so its transient bytes are released.
       ctx.heapAccount.transient -= frame.bytes + traceFrame.bytes
       ctx.allocFrame = outerFrame
+      ctx.holding = outerHolding
+      if (holding.length) ctx.heapRoots.delete(holding)
       measureIfDue(ctx, op)
     }
   }
@@ -8995,6 +9044,7 @@ async function runBlock(
   if (!scoped) {
     for (const [k, v] of Object.entries(bind ?? {}))
       if (!setStateVar(ctx, k, v, 'catch')) return
+    letGo(bind)
     await seq.exec({ op: 'seq', steps } as any, ctx)
     return
   }
@@ -9002,6 +9052,7 @@ async function runBlock(
   try {
     for (const [k, v] of Object.entries(bind ?? {}))
       if (!setStateVar(block, k, v, 'catch')) return
+    letGo(bind)
     await seq.exec({ op: 'seq', steps } as any, block)
     // `output` is a per-context slot (the spread copies it), so a `return` in the block is
     // carried out explicitly; `error` is forwarded by `createChildScope` itself.
@@ -9009,6 +9060,11 @@ async function runBlock(
   } finally {
     releaseScope(block)
   }
+}
+
+/** The scope holds them now: kept here too, one the program let go of (`e = null`) stayed for the block. */
+function letGo(bind: Record<string, unknown> | undefined): void {
+  for (const k of Object.keys(bind ?? {})) delete bind![k]
 }
 
 export const iff = defineAtom(
@@ -9198,19 +9254,18 @@ export const tryCatch = defineAtom(
     // included: a halt ends the run (see `halt`). An exhausted budget is not extended: the
     // block's first step finds no fuel.
     if (step.finally && !ctx.halt.error) {
-      const pendingError = ctx.error
+      const pendingError = ctx.error && errorSetAside(ctx.error)
       const pendingOutput = ctx.output
       const pendingReturn = ctx.returned
       ctx.error = undefined
       ctx.output = undefined
       ctx.returned = false
-      // Held here and nowhere else while the block runs, so roots (see `holdRoot`). The error's text is
-      // charged too, since nothing bound it: calls nested in `finally` blocks each held one for nothing.
-      const texts = errorTexts(pendingError)
-      const release = holdRoot(ctx, pendingOutput, texts)
+      // Held here and nowhere else while the block runs, so roots (see `holdRoot`), and charged, since
+      // nothing may have bound them: calls nested in `finally` blocks each held one for nothing.
+      const pending = [pendingOutput, pendingError?.message]
+      const release = holdRoot(ctx, pending)
       try {
-        if (texts.length && !chargeInsertion(ctx, texts, 'try'))
-          throw ctx.error ?? new AgentError('Heap limit exceeded', 'try')
+        for (const value of pending) chargeUnbound(ctx, value, 'try')
         await runBlock(ctx, step.finally)
       } finally {
         release()
@@ -9692,12 +9747,15 @@ export const map = defineAtom(
       throw new Error('map: items is not an array')
     // The SOURCE is held too: a callback can rebind the name it came from, leaving this loop as
     // its only holder — invisible to the measurement (rc.2 fifth re-review B1).
-    const release = holdRoot(ctx, results, resolvedItems)
+    // And the item: the program can take it off the list and let go of its name while the body runs.
+    const now: { item?: unknown } = {}
+    const release = holdRoot(ctx, results, resolvedItems, now)
     try {
       // a `for...of` reads the list as it grows; `map` stops where the list ended when it began
       const count = resolvedItems.length
       for (let i = 0; i < resolvedItems.length && (loop || i < count); i++) {
         const item = resolvedItems[i]
+        now.item = item
         // Check abort signal for clean cancellation
         if (ctx.signal?.aborted) throw new Error('Execution aborted')
         // A LOOP body is the enclosing function's own code: its `return` is the agent's
@@ -9718,8 +9776,9 @@ export const map = defineAtom(
             }
             continue
           }
-          results.push(callbackResult(scopedCtx))
-          chargeResultSlot(ctx, 'map')
+          const made = callbackResult(scopedCtx)
+          chargeUnbound(ctx, made, 'map', SLOT_BYTES)
+          results.push(made)
         } finally {
           releaseScope(scopedCtx)
         }
@@ -9822,11 +9881,11 @@ export const reduce = defineAtom(
   s.any,
   async ({ items, as, accumulator, initial, steps }, ctx) => {
     const resolvedItems = resolveValue(items, ctx)
-    const resolvedInitial = resolveValue(initial, ctx)
+    const first = resolveValue(initial, ctx)
     if (!Array.isArray(resolvedItems))
       throw new Error('reduce: items is not an array')
 
-    let acc = resolvedInitial
+    let acc = first
     /**
      * The accumulator's ledger entry, carried ACROSS iterations.
      *
@@ -9842,13 +9901,18 @@ export const reduce = defineAtom(
      */
     let accEntry: HeapEntry | undefined
     // The accumulator lives in a JS local BETWEEN iterations: a root, through a box whose
-    // content changes as the accumulator is rebuilt (see `holdRoot`).
-    const held = { acc }
+    // content changes as the accumulator is rebuilt (see `holdRoot`). `first` is a local too, and lives as
+    // long as the loop, and so does each item for its turn.
+    const held: { acc: unknown; first: unknown; item?: unknown } = {
+      acc,
+      first,
+    }
     const release = holdRoot(ctx, held, resolvedItems)
     try {
       const count = resolvedItems.length
       for (let i = 0; i < Math.min(count, resolvedItems.length); i++) {
         const item = resolvedItems[i]
+        held.item = item
         // Check abort signal for clean cancellation
         if (ctx.signal?.aborted) throw new Error('Execution aborted')
         const scopedCtx = callbackScope(ctx)
@@ -11185,7 +11249,9 @@ export const agentRun = defineAtom(
         // ITS helpers, not the caller's: the spread handed a sub-agent the caller's local
         // functions, so a call by name ran the caller's body, or missed its own.
         childCtx.helpers = (ast as any).helpers
-        ownRoots(childCtx, childCtx.memo, childCtx.args)
+        // its program too, and the input as it was given: both are held until it ends
+        ownRoots(childCtx, childCtx.memo, childCtx.args, ast, rawInput)
+        chargeUnbound(ctx, ast, 'agentRun')
         holdToContract(ctx, (ast as any).inputSchema, resolvedInput, 'input')
         await seqAtom.exec(ast, childCtx)
 
@@ -11238,7 +11304,10 @@ export const agentRun = defineAtom(
         checkAstVersion(resolvedId, 'agentRun')
         childCtx.astVersion = astVersionOf(resolvedId) ?? AST_VERSION_LEGACY
         childCtx.helpers = (resolvedId as any).helpers // its own (see above)
-        ownRoots(childCtx, childCtx.memo, childCtx.args)
+        // (one written in a version 1 step is the host's, and not a value; any other was charged when it
+        // was made, or is still in flight)
+        const program = resolvedId === agentId ? undefined : resolvedId
+        ownRoots(childCtx, childCtx.memo, childCtx.args, program, rawInput)
         holdToContract(
           ctx,
           (resolvedId as any).inputSchema,
@@ -11486,7 +11555,15 @@ export const runCode = defineAtom(
         !Array.isArray(resolvedArgs)
           ? copyOwn(Object.create(null), resolvedArgs)
           : resolvedArgs
-      ownRoots(childCtx, childCtx.memo, childCtx.args)
+      ownRoots(
+        childCtx,
+        childCtx.memo,
+        childCtx.args,
+        ast,
+        resolvedArgs,
+        resolvedCode
+      )
+      chargeUnbound(ctx, ast, 'runCode')
       childCtx.output = undefined
       childCtx.returned = false
       childCtx.localCall = false // dynamic code is an agent, whatever scope started it
@@ -11622,11 +11699,14 @@ export const memoize = defineAtom(
 
     // A memoized body is a CALLBACK: its `return` is the value, and may be a scalar.
     const scopedCtx = callbackScope(ctx)
+    // the program can let go of the name its key came from
+    const release = holdRoot(ctx, k)
     let result: any
     try {
       await seq.exec({ op: 'seq', steps } as any, scopedCtx)
       result = callbackResult(scopedCtx)
     } finally {
+      release()
       releaseScope(scopedCtx)
     }
 
@@ -11671,6 +11751,41 @@ vm.Agent.cache(
 )
 ```
 */
+/** An entry that is still good. A function of its own, so that one which has expired isn't kept while the steps run. */
+async function cacheHit(
+  ctx: RuntimeContext,
+  store: any,
+  cacheKey: string
+): Promise<{ value: unknown } | undefined> {
+  const cached = await store.get(cacheKey, { signal: ctx.signal })
+
+  if (cached) {
+    // If object with timestamp?
+    // For simple store, we might store { val, exp }
+    // Let's assume we store { val, exp } if we manage TTL manually
+    // or capabilities handle TTL?
+    // Standard KV doesn't enforce TTL usually unless Redis.
+    // We implement soft TTL logic wrapper here.
+    if (
+      typeof cached === 'object' &&
+      Object.prototype.hasOwnProperty.call(cached, '_exp')
+    ) {
+      // Only a NUMBER is an expiry. A guest can write `cache:<key>` itself (`storeSet`), and
+      // `<` on an array converts it, expanded per path for a shared one: seconds and GBs for
+      // a few fuel, through the run's default store (0.14.5 re-review R1). Anything else is
+      // an entry this atom did not write: a miss, recomputed and overwritten.
+      const exp = replyField(cached, '_exp')
+      if (typeof exp === 'number' && cacheNow(ctx) < exp)
+        return { value: replyField(cached, 'val') }
+      // Expired, or not an expiry
+    } else {
+      // No expiry metadata, assume valid if exists (or legacy data)
+      return { value: cached }
+    }
+  }
+  return undefined
+}
+
 export const cache = defineAtom(
   'cache',
   s.object({
@@ -11703,40 +11818,19 @@ export const cache = defineAtom(
     const cacheKey = `cache:${k}`
     // the key the store sees, prefix included, is the name (re-review 9)
     admitName(ctx, cacheKey, 'the cache key with its "cache:" prefix', 'cache')
-    const cached = await store.get(cacheKey, { signal: ctx.signal })
-
-    if (cached) {
-      // If object with timestamp?
-      // For simple store, we might store { val, exp }
-      // Let's assume we store { val, exp } if we manage TTL manually
-      // or capabilities handle TTL?
-      // Standard KV doesn't enforce TTL usually unless Redis.
-      // We implement soft TTL logic wrapper here.
-      if (
-        typeof cached === 'object' &&
-        Object.prototype.hasOwnProperty.call(cached, '_exp')
-      ) {
-        // Only a NUMBER is an expiry. A guest can write `cache:<key>` itself (`storeSet`), and
-        // `<` on an array converts it, expanded per path for a shared one: seconds and GBs for
-        // a few fuel, through the run's default store (0.14.5 re-review R1). Anything else is
-        // an entry this atom did not write: a miss, recomputed and overwritten.
-        const exp = replyField(cached, '_exp')
-        if (typeof exp === 'number' && cacheNow(ctx) < exp)
-          return replyField(cached, 'val')
-        // Expired, or not an expiry
-      } else {
-        // No expiry metadata, assume valid if exists (or legacy data)
-        return cached
-      }
-    }
+    const hit = await cacheHit(ctx, store, cacheKey)
+    if (hit) return hit.value
 
     // A cached body is a CALLBACK: its `return` is the value, and may be a scalar.
     const scopedCtx = callbackScope(ctx)
+    // the program can let go of the name its key came from
+    const release = holdRoot(ctx, k, cacheKey)
     let result: any
     try {
       await seq.exec({ op: 'seq', steps } as any, scopedCtx)
       result = callbackResult(scopedCtx)
     } finally {
+      release()
       releaseScope(scopedCtx)
     }
 

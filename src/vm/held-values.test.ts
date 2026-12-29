@@ -175,8 +175,9 @@ function f() {
     )
     const vm = new AgentVM({ probe } as any)
     base = used()
-    const r = await vm.run(ast, {}, { fuel: 1e6, maxHeapBytes: MB })
+    const r = await vm.run(ast, {}, { fuel: 1e6, maxHeapBytes: 2 * MB })
     expect(r.error).toBeUndefined()
+    // (room for the 200 steps inside each other, too)
     // 100 lists of 40,000 slots: 32 MB if each waiting call keeps its own
     expect(held).toBeLessThan(8 * MB)
   })
@@ -404,5 +405,323 @@ describe('a failed step', () => {
     )
     expect(ran).toBe(false)
     expect(r.error).toBeDefined()
+  })
+})
+
+/** Ways in which a call keeps a quarter of the ceiling for itself, the program having let go of it. */
+describe('what an atom keeps while its steps run', () => {
+  const TEXT = "('é中' + n).repeat(20000)"
+  const inCalls = (body: string) => `function hold(n) {
+  if (n <= 0) { return 0 }
+  ${body}
+  return 0
+}
+function f() {
+  const r = hold(30)
+  return { i: 1 }
+}`
+  const HELD: Record<string, string> = {
+    "map's item": `const xs = [${TEXT}]
+  const r = xs.map((x) => { x = 0
+    xs.pop()
+    const q = hold(n - 1)
+    return 0 })`,
+    "for...of's item": `const xs = [${TEXT}]
+  for (let x of xs) { x = 0
+    xs.pop()
+    const q = hold(n - 1) }`,
+    "reduce's item": `const xs = [${TEXT}]
+  const r = xs.reduce((a, x) => { x = 0
+    xs.pop()
+    const q = hold(n - 1)
+    return 0 }, 0)`,
+    "reduce's first value": `let buf = ${TEXT}
+  const r = [1, 2].reduce((a, x) => {
+    if (x === 2) { a = 0
+      buf = 0
+      const q = hold(n - 1) }
+    return 0 }, buf)`,
+    "reduce's value so far": `const r = [1, 2].reduce((a, x) => {
+    if (x === 2) { a = 0
+      const q = hold(n - 1)
+      return 0 }
+    return ${TEXT} }, 0)`,
+    'a return that waits': `try { return ${TEXT} } finally { const q = hold(n - 1) }`,
+  }
+  for (const [name, body] of Object.entries(HELD))
+    for (const trace of [false, true])
+      it(`${trace ? 'traced: ' : ''}${name}`, () =>
+        refusedUnlessThereIsRoom(compiled(inCalls(body)), 256 * MB, { trace }))
+
+  it('traced: the scope a step started with, when its block lets go of a name', () =>
+    // (what a call is given is no step's change, so no event has it)
+    refusedUnlessThereIsRoom(
+      compiled(`function hold(n, buf) {
+  if (n > 0) { buf = 0
+    const q = hold(n - 1, ${TEXT}) }
+  return 0
+}
+function f() {
+  const r = hold(30, 'a')
+  return { i: 1 }
+}`),
+      256 * MB,
+      { trace: true }
+    ))
+
+  it("a sub-agent's program", async () => {
+    // each lets go of the only name for its own program, and starts another, as deep as they go
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
+    const { ast } = transpile(
+      `function g({ t, box, n }) {
+  Object.assign(box, { ast: 0 })
+  if (n > 0) {
+    const b = { ast: Object.assign({}, t, { pad: ('é中' + n).repeat(50000) }) }
+    const r = agentRun({ agentId: b.ast, input: { t, box: b, n: n - 1 } })
+  }
+  return { n }
+}`,
+      { atoms: vm.atoms as any }
+    ) as any
+    delete ast.inputSchema
+    delete ast.outputSchema
+    const run = (maxHeapBytes: number) =>
+      vm.run(
+        ast,
+        { t: JSON.parse(JSON.stringify(ast)), box: { ast: 0 }, n: 9 },
+        { fuel: 1e6, maxHeapBytes }
+      )
+    expect(String((await run(MB)).error?.message)).toMatch(HEAP)
+    expect((await run(64 * MB)).error).toBeUndefined()
+  })
+
+  /** The first letters of every text the run's roots reach, as a step inside `steps` finds them. */
+  const rooted = async (steps: any[], opts: Record<string, any> = {}) => {
+    let kept: string[] = []
+    const look = defineAtom(
+      'look',
+      undefined,
+      undefined,
+      async (_: any, ctx: any) => {
+        const texts = new Set<string>()
+        const seen = new Set<object>()
+        const walk = (v: any) => {
+          if (typeof v === 'string') texts.add(v.slice(0, 6))
+          else if (v && typeof v === 'object' && !seen.has(v)) {
+            seen.add(v)
+            for (const k of Object.keys(v)) walk(v[k])
+          }
+        }
+        for (const root of ctx.heapRoots) walk(root)
+        kept = [...texts]
+      },
+      { effects: 'vm', cost: 0 } as any
+    )
+    // a host's atom that runs steps of the program's
+    const during = defineAtom(
+      'during',
+      undefined,
+      undefined,
+      async ({ steps }: any, ctx: any) => {
+        for (const step of steps) await ctx.resolver(step.op).exec(step, ctx)
+      },
+      { effects: 'vm', cost: 0 } as any
+    )
+    const vm = new AgentVM({ look, during }, { coreAtoms: 'all' })
+    const r = await vm.run(
+      seq(...steps, {
+        op: 'return',
+        value: { $expr: 'object', properties: [] },
+      }) as any,
+      {},
+      { fuel: 1e5, ...opts }
+    )
+    expect(r.error).toBeUndefined()
+    return kept
+  }
+  const LOOK = { op: 'look' }
+
+  it('the source runCode was given, and the program it became', async () => {
+    const code = {
+      transpile: () => seq(LOOK, { op: 'seq', steps: [], pad: 'padding' }),
+    }
+    const kept = await rooted([{ op: 'runCode', code: lit('// source') }], {
+      capabilities: { code },
+    })
+    expect(kept).toContain('// sou')
+    expect(kept).toContain('paddin')
+  })
+
+  it("memoize's key, and cache's", async () => {
+    for (const op of ['memoize', 'cache'])
+      expect(
+        await rooted([{ op, key: lit('keykey'), steps: [LOOK] }])
+      ).toContain('keykey')
+  })
+
+  it('a stored program that is running', async () => {
+    const procedures = {
+      get: () => seq(LOOK, { op: 'seq', steps: [], pad: 'padding' }),
+      put: () => '',
+      delete: () => {},
+      sweep: () => {},
+    }
+    const run = {
+      op: 'agentRun',
+      agentId: lit('proc_1'),
+      input: { $expr: 'object', properties: [] },
+    }
+    expect(await rooted([run], { capabilities: { procedures } })).toContain(
+      'paddin'
+    )
+  })
+
+  it("the input of a host's atom that runs steps", async () => {
+    expect(
+      await rooted([{ op: 'during', text: lit('input!'), steps: [LOOK] }])
+    ).toContain('input!')
+  })
+
+  it('and the program a transpiler or a store hands over is charged', async () => {
+    // ten inside each other, which is as many as there may be, of 200 KB
+    const pad = (at: number) => ({
+      op: 'seq',
+      steps: [],
+      pad: `${at}`.repeat(50_000),
+    })
+    let made = 0
+    const next = (step: any) => (++made % 9 ? [step, pad(made + 10)] : [])
+    const code = {
+      transpile: () => seq(...next({ op: 'runCode', code: lit('x') })),
+    }
+    const run = {
+      op: 'agentRun',
+      agentId: lit('proc_1'),
+      input: { $expr: 'object', properties: [] },
+    }
+    const procedures = {
+      get: () => seq(...next(run)),
+      put: () => '',
+      delete: () => {},
+      sweep: () => {},
+    }
+    for (const [step, capabilities] of [
+      [{ op: 'runCode', code: lit('x') }, { code }],
+      [run, { procedures }],
+    ] as const) {
+      made = 0
+      await refusedUnlessThereIsRoom(seq(step), 64 * MB, { capabilities })
+    }
+  })
+
+  /** What the run holds in its innermost call, in bytes: Bun's own count. */
+  const heldBy = async (
+    source: string,
+    atoms: Record<string, any> = {}
+  ): Promise<number> => {
+    let inside = 0
+    const used = () => {
+      Bun.gc(true)
+      return process.memoryUsage().heapUsed
+    }
+    const probe = defineAtom(
+      'probe',
+      ANY as any,
+      undefined,
+      async () => void (inside = used()),
+      { cost: 0 }
+    )
+    const vm = new AgentVM({ probe, ...atoms } as any, { coreAtoms: 'all' })
+    const { ast } = transpile(source, { atoms: vm.atoms as any }) as any
+    delete ast.inputSchema
+    // the second of two: the first clears what the rows before this one left
+    let held = 0
+    for (let turn = 0; turn < 2; turn++) {
+      const r = await vm.run(ast, {}, { fuel: 1e6, maxHeapBytes: 64 * MB })
+      expect(r.error).toBeUndefined()
+      await new Promise((done) => setTimeout(done, 0))
+      held = inside - used()
+    }
+    expect(held).toBeGreaterThan(0)
+    return held
+  }
+  const DEEP = 40
+  const probed = (body: string) => `function hold(n) {
+  if (n <= 0) { probe({ i: 1 })
+    return 0 }
+  ${body}
+  return 0
+}
+function f() {
+  try { const r = hold(${DEEP}) } catch (e) { return { i: 1 } }
+  return { i: 1 }
+}`
+
+  it('let go of: the text a catch was given', async () => {
+    let body = 'const q = hold(n - 1)'
+    for (let i = 0; i < 8; i++)
+      body = `try { Error(('é中' + n).repeat(4000)) } catch (e) { e = 0\n ${body} }`
+    const held = await heldBy(probed(body))
+    // 320 texts of 16 KB, 5 MB, on top of 640 blocks at 4 to 7 KB
+    expect(held).toBeLessThan(5 * MB)
+  })
+
+  const THROWN: Record<string, (text: string) => never> = {
+    'a string': (text) => {
+      throw 'no such: ' + text
+    },
+    'a plain object': (text) => {
+      throw { message: 'failed', text }
+    },
+    'an error with a field': (text) => {
+      throw Object.assign(new Error('failed'), { config: { data: text } })
+    },
+    'an error with a cause': (text) => {
+      throw new Error('failed', { cause: new Error('no such: ' + text) })
+    },
+    'an error that quotes it': (text) => {
+      throw new Error('no such: ' + text)
+    },
+  }
+  for (const [name, fail] of Object.entries(THROWN))
+    it(`let go of: what a host's atom threw, ${name}`, async () => {
+      const find = defineAtom(
+        'find',
+        s.object({ text: s.string }),
+        undefined,
+        async ({ text }: any) => fail(text)
+      )
+      const held = await heldBy(
+        probed(
+          "try { find({ text: ('é中' + n).repeat(100000) }) } finally { const q = hold(n - 1) }"
+        ),
+        { find }
+      )
+      // 40 texts of 400 KB or more
+      expect(held).toBeLessThan(3 * MB)
+    })
+
+  it('and a step that binds nothing takes it too', () => {
+    // hand-built: one `seq` in another, 400 deep
+    let steps: any[] = []
+    for (let i = 0; i < 400; i++) steps = [{ op: 'seq', steps }]
+    return refusedUnlessThereIsRoom(seq(...steps), 4 * MB)
+  })
+
+  it('nesting alone: a block takes room, however little is in it', async () => {
+    const nested = (source: string) =>
+      refusedUnlessThereIsRoom(compiled(source), 64 * MB)
+    let body = 'const q = hold(n - 1)'
+    for (let i = 0; i < 4; i++)
+      body = `try { Error('x') } catch (e) { ${body} }`
+    await nested(`function hold(n) {
+  if (n <= 0) { return 0 }
+  ${body}
+  return 0
+}
+function f() {
+  const r = hold(200)
+  return { i: 1 }
+}`)
   })
 })
