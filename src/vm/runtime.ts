@@ -1298,6 +1298,17 @@ export class JsonMeasure {
     private maxDepth = DEFAULT_MAX_DEPTH
   ) {}
 
+  /**
+   * What sharing adds to the keys JSON leaves out. Nothing is printed for one, so no size here
+   * counts it, and whoever prints the object still looks at it, once for every path.
+   */
+  get idleExcess(): number {
+    return this.idleExpanded - this.idleHere
+  }
+  private idle = new Map<object, number>()
+  private idleHere = 0
+  private idleExpanded = 0
+
   /** Count bytes of own content, and say whether the pass is now past its limit. */
   private add(bytes: number): boolean {
     this.distinct += bytes
@@ -1336,10 +1347,12 @@ export class JsonMeasure {
     const top = this.leafBytes(value)
     if (top >= 0) return top === Infinity || this.add(top) ? Infinity : top
     const known = this.sizes.get(value as object)
-    if (known !== undefined)
-      return this.heights.get(value as object)! > this.maxDepth
-        ? JSON_TOO_DEEP
-        : known
+    if (known !== undefined) {
+      if (this.heights.get(value as object)! > this.maxDepth)
+        return JSON_TOO_DEEP
+      this.idleExpanded += this.idle.get(value as object) ?? 0
+      return known
+    }
     type Frame = {
       v: any
       arr: boolean
@@ -1349,6 +1362,8 @@ export class JsonMeasure {
       count: number
       own: number
       kids: number
+      /** what looking at its omitted keys comes to, its children's included (`idleExcess`) */
+      idle: number
       /** the tallest child object's height */
       h: number
     }
@@ -1366,6 +1381,7 @@ export class JsonMeasure {
         count: 0,
         own: 0,
         kids: 0,
+        idle: 0,
         h: 0,
       }
     }
@@ -1383,10 +1399,8 @@ export class JsonMeasure {
           const k = f.keys![at]
           x = f.v[k]
           if (jsonOmitted(x)) {
-            // nothing is printed for it, and whoever prints the object still looks at it, once for
-            // every path that reaches it: counted as the least a key can print
-            f.own += OMITTED_KEY_BYTES
-            if (this.add(OMITTED_KEY_BYTES)) return Infinity
+            f.idle += OMITTED_KEY_BYTES
+            this.idleHere += OMITTED_KEY_BYTES
             continue
           }
           const kb = this.stringBytes(k)
@@ -1405,6 +1419,7 @@ export class JsonMeasure {
             const h = this.heights.get(x as object)!
             if (stack.length + h > this.maxDepth) return JSON_TOO_DEEP
             f.kids += size
+            f.idle += this.idle.get(x as object) ?? 0
             if (h > f.h) f.h = h
           } else if (onPath.has(x as object)) return JSON_CYCLE
           else if (stack.length >= this.maxDepth) return JSON_TOO_DEEP
@@ -1424,17 +1439,21 @@ export class JsonMeasure {
       const size = f.own + f.kids
       this.sizes.set(f.v, size)
       this.heights.set(f.v, f.h + 1)
+      if (f.idle > 0) this.idle.set(f.v, f.idle)
       this.objects++
       const parent = stack[stack.length - 1]
-      if (!parent) return size
+      if (!parent) {
+        this.idleExpanded += f.idle
+        return size
+      }
       parent.kids += size
+      parent.idle += f.idle
       if (f.h + 1 > parent.h) parent.h = f.h + 1
     }
   }
 }
 
-/** What a key JSON leaves out counts for in `JsonMeasure`: reading it takes about what printing two
- * characters does. */
+/** A look at a key JSON leaves out (`idleExcess`), in bytes: about what printing two characters takes. */
 const OMITTED_KEY_BYTES = 4
 
 /** The expanded JSON bytes of one value (JSON_CYCLE for a cycle): a convenience over JsonMeasure. */
@@ -2685,10 +2704,12 @@ function ownDataValue(v: object, key: string): unknown {
 /** An AST array's elements, each read as `ownDataValue` reads it. A hole stays a hole. */
 function ownItems(list: unknown[], take: (x: unknown) => unknown): unknown[] {
   const out: unknown[] = []
-  out.length = list.length
+  // pushed, not written into a list of a set length: Node copies a list that ever had a gap with a
+  // deeper recursion, and a result at the default `maxDepth` could not be cloned
   for (let i = 0; i < list.length; i++)
     if (Object.prototype.hasOwnProperty.call(list, i))
-      out[i] = take(ownDataValue(list, String(i)))
+      out.push(take(ownDataValue(list, String(i))))
+    else out.length++
   return out
 }
 
@@ -7370,7 +7391,8 @@ export function egressValue(
   if (
     expanded < 0 ||
     expanded === Infinity ||
-    (crossed.bytes ?? 0) + excess > doorBudget
+    (crossed.bytes ?? 0) + excess > doorBudget ||
+    measure.idleExcess > HOST_STRING_CAP
   ) {
     // a top-level string crosses without a copy, so nothing was charged for it above
     walked = Math.max(walked, crossed.bytes ?? 0)
@@ -7390,7 +7412,7 @@ export function egressValue(
     return bill(new AgentError(`'${op}': ${subject} ${why}`, op))
   }
   // Billed as it will be serialized: what sharing adds past the copy (re-review 3, F1)
-  if (chargeWalkFuel(ctx, Math.max(0, excess)))
+  if (chargeWalkFuel(ctx, Math.max(0, excess) + measure.idleExcess))
     throw haltRun(ctx, new AgentError('Out of Fuel', op))
   return crossed.value
 }

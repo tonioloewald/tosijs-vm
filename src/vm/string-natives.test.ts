@@ -270,6 +270,10 @@ const REGEXES: Record<string, { n: number; why: string }> = {
       n: 1,
       why: 'does a derived string hold a control character JSON writes as six: ONE class and nothing else, so one pass that stops at the first; the method that made the string charged its length',
     },
+  'src/vm/runtime.ts › isBlockedIPv4 › /^\\d+\\.\\d+\\.\\d+\\.\\d+$/': {
+    n: 1,
+    why: 'is a host name a dotted quad: anchored, and each run of digits must end at a dot, so there is one way to read it; the URL is at most URL_MAX characters',
+  },
   'src/vm/runtime.ts › LONE_SURROGATE › /[\\ud800-\\udbff](?![\\udc00-\\udfff])|(?<![\\ud800-\\udbff])[\\udc00-\\udfff]/':
     {
       n: 1,
