@@ -5,7 +5,7 @@
  */
 import { readFileSync } from 'node:fs'
 
-const [vmFile, programs, name] = process.argv.slice(2)
+const [vmFile, programs, name, limit] = process.argv.slice(2)
 const bun = (globalThis as any).Bun
 const heap = bun ? await import('bun:jsc' as string) : undefined
 const used = () => {
@@ -14,7 +14,7 @@ const used = () => {
 }
 
 const { AgentVM, defineAtom } = await import(vmFile)
-const LIMIT = 4 << 20
+const LIMIT = Number(limit)
 const input = { type: 'object', properties: { i: { type: 'number' } } }
 let turns = 0
 let held = 0

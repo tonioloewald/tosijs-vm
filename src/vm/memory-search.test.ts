@@ -65,6 +65,8 @@ function body(seed: number) {
       `\`\${i}-\${i}\``,
       `'${'x'.repeat(r.int(60))}' + i`,
       `text.slice(i % 50, i % 50 + ${r.int(40)})`,
+      `(i${" + 'a'".repeat(1 + r.int(40))})`,
+      `('b' + i)${".concat('c')".repeat(1 + r.int(20))}`,
       `('a' + i).padEnd(${r.int(80)}, 'yz')`,
       `('q' + i).repeat(${1 + r.int(5)})`,
       `('A' + i).toLowerCase()`,

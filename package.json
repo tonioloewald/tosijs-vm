@@ -73,7 +73,14 @@
       "src/vm/heap-roots.test.ts",
       "src/vm/equality-no-host-code.test.ts",
       "src/vm/vm-budgets.test.ts",
-      "src/vm/prices.test.ts"
+      "src/vm/prices.test.ts",
+      "src/vm/engine-bytes.test.ts",
+      "src/vm/memory-search.test.ts",
+      "src/vm/peak-memory.test.ts",
+      "src/vm/held-values.test.ts",
+      "src/vm/cyclic-input.test.ts",
+      "src/vm/host-boundary.test.ts",
+      "src/pattern/pattern-memory.test.ts"
     ]
   },
   "scripts": {

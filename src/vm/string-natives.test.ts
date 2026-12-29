@@ -168,6 +168,14 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
     n: 1,
     why: 'the generated table of pictographic code points (emoji-ranges.ts), a constant of ours, split once when the module loads',
   },
+  'src/vm/held-bytes.ts › textEnd › indexOf › text': {
+    n: 1,
+    why: 'one character, from where the last one was found: a text is read once, and parseBound has charged that',
+  },
+  'src/vm/held-bytes.ts › digitsOf › includes › raw': {
+    n: 1,
+    why: 'one character, in at most sixty',
+  },
   'src/vm/json-text.ts › escapes › includes › text': {
     n: 1,
     why: 'text about to be parsed as JSON, and paid for by its caller, searched once for a backslash',
@@ -483,6 +491,10 @@ const HOST_SITES: Record<string, { n: number; why: string }> = {
     why: 'a name of at most ten characters, all digits: isIndexText has looked',
   },
   'src/vm/held-bytes.ts › jsonIndexBytes › Number': {
+    n: 1,
+    why: 'a name of at most ten characters, all digits: isIndexText has looked',
+  },
+  'src/vm/runtime.ts › mergedBytes › Number': {
     n: 1,
     why: 'a name of at most ten characters, all digits: isIndexText has looked',
   },

@@ -9,7 +9,8 @@ work with 0.14.10's schema checks merged in.
 
 ### If you use the VM from tjs-lang 0.14
 
-Programs you have stored keep running: both versions of the format are read as before. What differs:
+Both versions of the format are read as before, so programs you have stored still run. A few get another
+answer, or an error, where the old one was wrong. Look for BREAKING below. What differs:
 
 - **Import** `AgentVM` and `defineAtom` from `tosijs-vm/ast`.
 - **A VM has the pure core and your own atoms.** Name ours that reach outside:
@@ -67,6 +68,8 @@ Programs you have stored keep running: both versions of the format are read as b
     array.
   - `map`, `filter`, `find` and `reduce` don't visit what a callback adds to the list.
   - A `reduce` may come to `NaN`; that failed the run.
+  - `map` gives as many items as the list had when it began, and `find` looks at as many, whatever a
+    callback takes off the list.
   - An agent's `return` of something other than an object can be caught, as any other error can.
 - `'abc'.replace('a')` replaces with the text `undefined`, as in JavaScript. It failed in the engine's words.
 - **BREAKING: `multipleOf` must be above 0**, and `add` on a date takes finite numbers.
@@ -81,10 +84,14 @@ Programs you have stored keep running: both versions of the format are read as b
 - **BREAKING: `hash` never returns a weaker digest than it was asked for.** Where there is no WebCrypto, as
   on a page served over plain http, SHA-256 still works and the others are refused. All returned a 32-bit
   number.
+- **Text a program builds with `+` holds what it counts.** Built a piece at a time it held twelve times
+  that.
+- `JSON.parse` costs fuel for reading its text even when what it would build is refused, and `agentRun`
+  refuses a reply whose `error` is a getter.
 - A list that was added to at its front or inside counts half as long again, for the room Bun leaves in it.
 - **`patternFindAll`, `patternSplit` and `patternReplaceAll` stop at `maxHeapBytes`** as they find matches,
   and each match costs fuel for the memory it takes. `patternReplaceAll` searches twice, and pays for both.
-  A pattern that makes lists is stopped there too, as it makes them.
+  A pattern that makes lists is stopped there too, as it makes them, and each capture of a match counts.
 - **A program nested thousands of blocks deep runs.** Blocks of version 1 overflowed the stack at about 600.
 - **`isBlockedUrl` reads more ways to write a private address**, and no longer blocks a name that only
   starts like one, such as `10.example.com`.
@@ -115,6 +122,9 @@ says they **did**. Two matter for safety: write a guard as `if (!ok) { Error('de
   of any one word. A long name was repeated whole.
 - **BREAKING: `console.error` stops the program**, as `Error()` does and as the docs always
   said. It did nothing. A program already compiled is unchanged until you compile it again.
+- **BREAKING: a bare `return` in a callback or a helper gives `undefined`**, and so does a block that ends
+  without one, whatever it named a variable. It gave `{}`, or a variable called `result`.
+- `Object.assign` as a statement is no longer warned about: it changes its first argument.
 - **`console.log` and `console.warn` reach the host** when its VM has `consoleLog` and `consoleWarn` and it
   compiles with `atoms: vm.atoms`: both add to the trace, and `warn` to `warnings`. They did nothing,
   though the docs said they reported. A VM without those atoms ignores them, as before.

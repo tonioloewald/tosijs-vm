@@ -33,6 +33,12 @@ const KINDS: Record<string, string> = {
   'one new name': `const o = ${named(1, () => "'k' + i")}`,
   'four new names': `const o = ${named(4, (j) => `'k${j}_' + i`)}`,
   'sixteen new names': `const o = ${named(16, (j) => `'k${j}_' + i`)}`,
+  'seventeen new names': `const o = ${named(17, (j) => `'k${j}_' + i`)}`,
+  'forty new names': `const o = ${named(40, (j) => `'k${j}_' + i`)}`,
+  'a long name, new in its middle, before fifteen others': `const o = ${named(
+    16,
+    (j) => (j ? `'k${j}'` : "'x'.repeat(32) + (100000000 + i) + 'y'.repeat(32)")
+  )}`,
   'the same names in another order': `const o = ${named(
     8,
     (j) => `'n' + ((i * ${2 * j + 1} + Math.floor(i / 97) * ${j * j}) % 97)`
@@ -49,6 +55,8 @@ const KINDS: Record<string, string> = {
   'a list that was emptied': 'const o = nums.slice(0)\n o.splice(0, 1000)',
   'a list shifted down to one':
     'const o = nums.slice(0)\n o.splice(1, 998)\n o.shift()',
+  'a list of one, popped': 'const o = [i]\n o.pop()',
+  'a list set past its end': "const o = [i]\n Object.assign(o, { '1': i })",
   'a list added to at its front': 'const o = nums.slice(0, 181)\n o.unshift(i)',
   'a list added to inside': 'const o = nums.slice(0, 181)\n o.splice(1, 0, i)',
   'number-like names, one small enough for a list and one too far for it':
@@ -56,6 +64,22 @@ const KINDS: Record<string, string> = {
   fractions: 'const o = i + 0.5',
   'fractions among others': "const o = ['a', i + 0.5, i + 0.25]",
   'short text': "const o = 'k' + i",
+  'text grown a character at a time':
+    "let o = ''\n for (const x of nums.slice(0, 60)) o = o + 'a'",
+  'text grown two characters at a time':
+    "let o = ''\n for (const x of nums.slice(0, 60)) o += 'ab'",
+  'text grown by a callback':
+    "const o = nums.slice(0, 60).reduce((s, x) => s + 'a', '')",
+  'text grown by concat':
+    "let o = ''\n for (const x of nums.slice(0, 60)) o = o.concat('a')",
+  'text grown in a template':
+    "let o = ''\n for (const x of nums.slice(0, 60)) o = `${o}a`",
+  'text of many pieces': `const o = ${Array.from(
+    { length: 40 },
+    () => "'a'"
+  ).join(' + ')} + i`,
+  'text repeated': "const o = ('a' + (i % 10)).repeat(40)",
+  'a list joined': "const o = ['a' + i, 'b', 'c' + i].join('')",
   'pieces of text': "const o = ('a' + i + ',b,c,d').split(',')",
   'a Set of one': 'const o = Set([i])',
   'a Set that was cleared': 'const o = Set(nums)\n o.clear()',
@@ -123,6 +147,8 @@ for (const [engine, command] of [
               DIST,
               join(dir, 'programs.json'),
               kind,
+              // (growing text takes a step for each few bytes of it: a minute for four megabytes)
+              String((kind.startsWith('text ') ? 1 : 4) << 20),
             ],
             { stdout: 'pipe', stderr: 'pipe', timeout: 60_000 }
           )

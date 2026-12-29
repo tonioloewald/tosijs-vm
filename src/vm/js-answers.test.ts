@@ -14,7 +14,7 @@
  */
 import { describe, it, expect } from 'bun:test'
 import { transpile } from '../ajs/core'
-import { AgentVM, defineAtom } from './ast'
+import { AgentVM, createChildScope, defineAtom } from './ast'
 
 const N = Number(process.env.ANSWERS_N ?? 3000)
 const SEED = Number(process.env.ANSWERS_SEED ?? 1)
@@ -583,6 +583,10 @@ describe('the answers that were wrong', () => {
       `const l = [1]\n const a = l.map((x) => { l.push(x)\n return x })\n return { a, l }`,
       { a: [1], l: [1, 1] },
     ],
+    'and as many, whatever is taken off the list': [
+      `const l = [1, 2, 3]\n const a = l.map((x) => { l.pop()\n return x })\n const m = [1, 2, 3]\n const f = m.find((x) => m.pop() === 9)\n return { n: a.length, a0: a[0], a2: a[2], l, m, f }`,
+      { n: 3, a0: 1, a2: undefined, l: [1], m: [], f: undefined },
+    ],
     'a chain stops at its `?.`': [
       `const o = null\n return { a: o?.b.c, b: o?.b.c.trim(), c: o?.[0].x }`,
       { a: undefined, b: undefined, c: undefined },
@@ -650,6 +654,45 @@ describe('the answers that were wrong', () => {
     expect(String((r.result as any).caught)).toMatch(/must return an object/)
   })
 
+  it("a host's atom that runs steps, and clears `output` between them, gets each answer", async () => {
+    const answers = (own: boolean) =>
+      defineAtom(
+        'answers',
+        { type: 'object', properties: { steps: {}, list: {} } },
+        undefined,
+        async ({ list }: any, ctx) => {
+          const scope = own ? createChildScope(ctx) : ctx
+          const out: unknown[] = []
+          for (const v of list) {
+            scope.output = undefined
+            const value =
+              v === null
+                ? { $expr: 'ident', name: 'nothing' }
+                : {
+                    $expr: 'object',
+                    properties: [
+                      { key: 'v', value: { $expr: 'literal', value: v } },
+                    ],
+                  }
+            const steps = [{ op: 'return', value }]
+            await ctx.resolver('seq')!.exec({ op: 'seq', steps } as any, scope)
+            out.push(scope.output?.v ?? 'none')
+          }
+          scope.output = undefined
+          return out
+        }
+      )
+    for (const own of [true, false]) {
+      const vm = new AgentVM({ answers: answers(own) })
+      const { ast } = transpile(
+        `function main() { const r = answers({ list: [1, null, 2, 3] })\n return { r } }`,
+        { atoms: vm.atoms as any }
+      )
+      const r = await vm.run(ast, {})
+      expect(r.error).toBeUndefined()
+      expect(r.result).toEqual({ r: [1, 'none', 2, 3] })
+    }
+  })
   it("a host's atom that sets `output` ends the program, as it did", async () => {
     const leave = defineAtom(
       'leave',

@@ -3,7 +3,7 @@
  * estimate counts (`estimateBytes`). Measured on Node and Bun by `engine-bytes.test.ts`, which holds
  * these to what the engines really take.
  */
-import { isNumberText } from './guest-key-map'
+import { isNumberText, NameMap, V8_HASHED_LENGTH } from './guest-key-map'
 
 /** An object's header. */
 export const OBJECT_BYTES = 24
@@ -41,7 +41,7 @@ export const isIndexText = (k: unknown): boolean =>
  * that key, unless it is 1,024 or more past it or the list would be mostly empty: then a table of the
  * keys there are. Added smallest first they stretch it furthest, so that is what is counted.
  */
-function indexTableBytes(indexes: number[]): number {
+export function indexTableBytes(indexes: number[]): number {
   if (indexes.length === 0) return 0
   const sorted = Float64Array.from(indexes).sort()
   const grown = (k: number) => Math.floor((k + 1) * 1.5) + 16
@@ -87,34 +87,76 @@ export function indexKeysBytes(keys: readonly string[]): number {
 }
 
 /**
- * What the number-like names in a JSON text come to once it is parsed, all its objects together.
- * One pass, before `JSON.parse` makes any of them: one call can make thousands.
+ * What the number-like names in a JSON text come to once it is parsed, all its objects together, or
+ * more than `limit` when it is. One pass, before `JSON.parse` makes any of them: one call can make
+ * thousands. The text may be anything, so the pass keeps nothing for an object until it has such a
+ * name: it kept a list for each `{`, and a text of those alone took half a gigabyte.
  */
-export function jsonIndexBytes(text: string): number {
+export function jsonIndexBytes(text: string, limit: number): number {
   let total = 0
-  const open: number[][] = []
-  for (let i = 0; i < text.length; i++) {
+  let depth = 0
+  // the names of the objects still open, one after another, and for each that has any, how deep it
+  // is and where its names start
+  const names: number[] = []
+  const open: number[] = []
+  const close = () => {
+    total += indexTableBytes(names.splice(open.pop() as number))
+    open.pop()
+  }
+  for (let i = 0; i < text.length && total <= limit; i++) {
     const c = text.charCodeAt(i)
-    if (c === 0x7b) open.push([])
-    else if (c === 0x7d) total += indexTableBytes(open.pop() ?? [])
-    else if (c === 0x22) {
-      let name = ''
-      for (i++; i < text.length && text.charCodeAt(i) !== 0x22; i++) {
-        let digit = text[i]
-        if (digit === '\\') {
-          // a digit may be written \u0031, and nothing else a number is made of is ever escaped
-          digit = text.slice(i + 1, i + 5) === 'u003' ? text[i + 5] ?? '' : 'x'
-          i += digit === 'x' ? 1 : 5
-        }
-        if (name.length < 11) name += digit
-      }
+    if (c === 0x7b) depth++
+    else if (c === 0x7d) {
+      if (open.length > 0 && open[open.length - 2] === depth) close()
+      depth--
+    } else if (c === 0x22) {
+      const start = i + 1
+      i = textEnd(text, start)
+      // ten digits at most, each of them six characters if it is escaped
+      const first = text.charCodeAt(start)
+      if (
+        i - start > 60 ||
+        !((first >= 0x30 && first <= 0x39) || first === 0x5c)
+      )
+        continue
       let next = i + 1
       while (text.charCodeAt(next) <= 0x20) next++
-      if (text[next] === ':' && open.length > 0 && isIndexText(name))
-        open[open.length - 1].push(Number(name))
+      if (text.charCodeAt(next) !== 0x3a) continue
+      const name = digitsOf(text.slice(start, i))
+      if (!isIndexText(name)) continue
+      if (open.length === 0 || open[open.length - 2] !== depth)
+        open.push(depth, names.length)
+      names.push(Number(name))
     }
   }
+  // a parser may have made the objects a text leaves open
+  while (open.length > 0 && total <= limit) close()
   return total
+}
+
+/** Where a JSON string that starts at `from` ends: its closing quote, or the end of the text. */
+function textEnd(text: string, from: number): number {
+  for (let at = from; ; at++) {
+    at = text.indexOf('"', at)
+    if (at < 0) return text.length
+    let slashes = 0
+    while (at - slashes > from && text.charCodeAt(at - 1 - slashes) === 0x5c)
+      slashes++
+    if (slashes % 2 === 0) return at
+  }
+}
+
+/** A JSON string's digits: one may be written \u0031, and nothing else in a number is escaped. */
+function digitsOf(raw: string): string {
+  if (!raw.includes('\\')) return raw
+  let digits = ''
+  for (let i = 0; i < raw.length; i++)
+    if (raw[i] !== '\\') digits += raw[i]
+    else if (raw.slice(i + 1, i + 5) === 'u003') {
+      digits += raw[i + 5] ?? ''
+      i += 5
+    } else return ''
+  return digits
 }
 
 /** Lists that were longer once. An engine may keep the room, so the longest a list was counts. */
@@ -141,42 +183,72 @@ export function noteRoom(list: unknown[], slots: number): void {
 export const slotsHeld = (list: unknown[]): number =>
   Math.max(list.length, LONGEST.get(list) ?? 0)
 
-/** The sequences of names a run's objects have had, so that each step is charged once. */
+/**
+ * The sequences of names a run's objects have had, so that each step is charged once.
+ *
+ * A step is the names before it and its own name, both exact: by a hash of them, names made to meet
+ * were charged as one, and a run held seven times its ceiling. So each name has a number, and each
+ * sequence, and a step is a pair of those.
+ */
 export class NameSequences {
-  /** by a hash of the names so far: two that met would be charged as one */
-  private seen = new Set<string>()
+  private names = new NameMap<number>()
+  /** for each name, by its number: the sequence it first followed, and the one it made of that */
+  private after: number[] = []
+  private made: number[] = []
+  /** every other step, by the two numbers */
+  private steps = new NameMap<number>()
   private last: readonly string[] = []
+  /** the sequence each of `last`'s names ended */
+  private ends: number[] = []
+  private count = 0
 
-  /** How many steps of this object's names are new. `names` are its `Object.keys`. */
+  /** The sequence `name` makes of the sequence `at`, and the bytes that adds. */
+  private step(at: number, name: string): [sequence: number, bytes: number] {
+    // V8 would compare a longer one with every other (guest-key-map.ts). It is new each time: its text
+    // costs two hundred times the step
+    if (name.length > V8_HASHED_LENGTH) return [++this.count, NAME_STEP_BYTES]
+    const id = this.names.get(name)
+    if (id === undefined) {
+      this.names.set(name, this.after.length)
+      this.after.push(at)
+      this.made.push(++this.count)
+      // its text, which this record holds from now on
+      return [this.count, NAME_STEP_BYTES + textBytes(name)]
+    }
+    if (this.after[id] === at) return [this.made[id], 0]
+    const key = `s${at.toString(36)}_${id.toString(36)}`
+    const known = this.steps.get(key)
+    if (known !== undefined) return [known, 0]
+    this.steps.set(key, ++this.count)
+    return [this.count, NAME_STEP_BYTES]
+  }
+
+  /** What this object's names add. `names` are its `Object.keys`. */
   add(names: readonly string[]): number {
-    const last = this.last
+    const { last, ends } = this
     let same = 0
     while (same < names.length && names[same] === last[same]) same++
     if (same === names.length && same === last.length) return 0
-    this.last = names
-    const steps: string[] = []
-    let a = 0x811c9dc5
-    let b = 0x1b873593
-    for (const name of names) {
-      if (isIndexText(name)) continue
-      // the ends of a long name, and its length: such a name's text already costs more than its step
-      const skip = name.length > 64 ? name.length - 64 : 0
-      for (let i = 0; i < name.length; i++) {
-        if (i === 32) i += skip
-        const c = name.charCodeAt(i)
-        a = Math.imul(a ^ c, 0x01000193)
-        b = Math.imul(b ^ c, 0x5bd1e995)
-        b ^= b >>> 13
+    let total = 0
+    ends.length = same
+    let at = same > 0 ? ends[same - 1] : 0
+    for (let i = same; i < names.length; i++) {
+      if (!isIndexText(names[i])) {
+        const [next, bytes] = this.step(at, names[i])
+        at = next
+        total += bytes
       }
-      a = Math.imul(a ^ (0x10000 + name.length), 0x01000193)
-      b = Math.imul(b ^ (0x20000 + name.length), 0x5bd1e995)
-      steps.push('s' + (a >>> 0).toString(36) + '_' + (b >>> 0).toString(36))
+      ends.push(at)
     }
-    let fresh = 0
-    for (let i = steps.length - 1; i >= 0 && !this.seen.has(steps[i]); i--) {
-      this.seen.add(steps[i])
-      fresh++
-    }
-    return fresh
+    this.last = names
+    return total
   }
 }
+
+/**
+ * The same text in one piece. An engine keeps `a + b` as a node that points at both, about 32 bytes, so
+ * text grown a character at a time held twelve times its length. Reading a character makes it whole, if
+ * the answer is used: `charCodeAt` is dropped where it isn't.
+ */
+export const whole = (text: string): string =>
+  text.charCodeAt(0) === 0xffff ? text.slice(0) : text

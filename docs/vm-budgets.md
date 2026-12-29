@@ -45,7 +45,7 @@ Every option is set per run, in the third argument to `vm.run`.
 | `fuel` | 1,000 | **Work.** Every step, expression node and allocated byte is charged (rates below). When fuel runs out the run ends with `Out of Fuel`. Fuel is the time budget for computation. |
 | `timeoutMs` | 60s, or twice the slowest registered atom's timeout if that is longer | **Wall-clock time**, including time spent waiting on a capability, which costs no fuel. The default does not depend on `fuel`. Whichever of the two runs out first ends the run. A run that is computing is stopped between steps: the VM looks at the clock every 64 steps, and (0.14.7) whenever 100 fuel has been spent since it last looked, so a run of long steps stops at the next one. Two limits to that: with `fuel: Infinity` no fuel is spent, so only the 64-step look applies; and one step that is already running finishes first, where a single expression that makes many calls is ONE step, bounded by its fuel and not by the deadline. |
 | `timeoutOverrides` | each atom's own `timeoutMs` (1s unless the atom says otherwise; none for an atom that runs steps or a program, such as `agentRun`, `runCode`, `memoize` and `cache`) | **One call's wall-clock time**, per atom (`{ httpFetch: 30_000 }`; `0` disables). |
-| `maxHeapBytes` | 64MB | **Peak live memory**, as the VM estimates it: the bytes guest state holds at once. The engine can hold several times as much: see [Leave headroom](#leave-headroom). |
+| `maxHeapBytes` | 64MB | **Peak live memory**, as the VM estimates it: the bytes guest state holds at once. The engine can hold up to two and a half times as much: see [Leave headroom](#leave-headroom). |
 | `membraneMaxBytes` | 4MB | **One value crossing the capability boundary**, in either direction: what an IO atom returns into the VM (the bytes copied), and what it hands out to a capability. Outbound (since 0.14.5) a value with a CYCLE is refused (JSON cannot express it), and what its shared references ADD when serialized (each shared object once per place it appears, measured as `JSON.stringify` writes it, in UTF-16 bytes) must fit this budget together with the copy, and what the fuel can pay; that excess is billed as fuel. That holds at every outbound door: a host store, `storeSet` and `cache` on the run's default store, every custom atom, a remote `agentRun`. With this and fuel both Infinity, the longest string a host can build still bounds it. (The run's result and trace do not read this budget: see the row below.) |
 | (the run's result and trace) | none to set | **What goes back to the host.** Not `membraneMaxBytes`: a cycle, or nesting past `maxDepth`, is refused; what shared references add when serialized must be paid for by the remaining fuel past the first 64 KB (3 x `maxHeapBytes` when fuel is Infinity); content past 8 x `maxHeapBytes` as JSON writes it is refused; and the result and trace together stay under the longest string a host can build. The trace is measured as one value and cut, with a warning, at the first event that would break these. On failure `result` is the error. |
 | `maxDepth` | 2,000 (a whole number of at least 1, or Infinity) | **How deep one value may nest**, in nested containers, at every door: a capability's input and return, the run's arguments, result and trace (0.14.5). At the exits (a capability's input, the result, the trace) a shared subtree counts at every depth it appears. The default stays under what Node 22's serializers can follow (`JSON.stringify` ~6,844 levels, `structuredClone` ~2,889). |
@@ -262,9 +262,16 @@ The VM keeps a running estimate of live memory and checks it at every gated allo
   from it: a true measurement replaces it when it reaches the ceiling.
 - **Names.** Each name a scope binds costs about 400 bytes whatever it holds, a number included:
   its place in the scope and the VM's own record of it.
+- **Values, at what the engines hold for them.** An empty object is 56 bytes, an empty list 96, a slot
+  8, a fraction 16, and text 2 a character and 16 more from three characters on. A list counts at the
+  longest it has been.
 - **An object's keys.** A key costs 8 bytes and its text, or 64 and its text in an object with more
   than 16 keys, which the engines keep as a table of its own. An operation that builds an object
-  states its size at that price before it builds it.
+  states its size at that price before it builds it. An object's keys in an order no object of the run
+  has had cost 160 bytes each, once, and a new name its text once more. Number-like keys count for the
+  list an engine makes of them: see [Leave headroom](#leave-headroom).
+- **What the VM holds for the program.** A `return` waiting for its `finally`, the list a loop is
+  reading, an entry in the run's own cache, a `memoize` key.
 - **A sub-agent's input.** `agentRun` and `runCode` hand the program they start a copy of its input's
   keys, which is counted while that program runs.
 - **A trace.** With `trace: true`, each event is counted, and so is one copy of each step's fields,
@@ -283,11 +290,10 @@ The VM keeps a running estimate of live memory and checks it at every gated allo
 
 - A long string held under several names counts once per name. A shared string cannot be told
   apart from an equal copy, and counting by value would let distinct equal strings count once.
-- A concatenation counts its result in full, although JavaScript engines such as V8 build a rope
-  (a lazy concatenation that points at its parts instead of copying them). The engine may flatten
-  the rope later, copying it while the parts are still held, and that copy happens outside any
-  gate. So `s = s.slice(1) + 'a'` can peak at about twice the string in real memory, which is why
-  the VM counts the full result.
+- A concatenation counts its result in full while its parts still count. JavaScript engines build a
+  node that points at the parts, about 32 bytes for each `+`, and copy the text together when something
+  reads it. The VM has it copied at once: text grown a character at a time held twelve times what it
+  counted.
 - Printing counts a value as a **tree**: see [`tree` bounds](#the-method-table). A structure that
   shares sub-arrays is small in memory and enormous when joined, and the join's bound is the
   printed size.
@@ -299,8 +305,10 @@ the JavaScript collector. The promise is about peak *reachable* memory.
 
 `maxHeapBytes` bounds an **estimate**. JavaScript can't ask the engine what a value takes, so the VM counts
 what it can see, at prices measured on Node and Bun. `engine-bytes.test.ts` fills a run to its ceiling with
-each of about twenty kinds of value and asks the engine what it holds. At most that is about twice the
-ceiling, and the test fails past two and a half times.
+each of about forty kinds of value and asks the engine what it holds. At most that is 2.4
+times the ceiling, and the test fails past two and a half. `memory-search.test.ts` does the same with
+programs made at random, and `peak-memory.test.ts` measures what a call uses before it is refused. All
+three ran on Node 22 and Bun 1.4.
 
 **A program that holds more than two and a half times its ceiling is a security bug, whatever it was
 written to do.** Report it and we fix it. When you choose a ceiling:
@@ -324,7 +332,7 @@ them. These are the budget rules.
 input is copied out through the membrane and validated against that schema; its return is copied
 in, capped by `membraneMaxBytes`, then charged at the bind like any other value. Return JSON data
 plus `Date`, nothing else. `defineAtom` refuses an IO atom with no input schema (use `s.object({})`
-for none), and refuses `pattern`, `patternProperties` or `format: 'uri'` in any atom's input or
+for none), and refuses `pattern`, `patternProperties` or a `format` it doesn't check (`uri`, say) in any atom's input or
 output schema, IO or pure: the VM checks schemas itself, runs no regular expressions, and will
 not hand a guest's string to the host's URL parser, whose work the boundary cannot charge.
 
@@ -443,7 +451,7 @@ thinner](#atoms-fewer-thinner)).
 | Capability inputs (outbound) | the copy of what an IO atom hands a capability | the membrane builds the copy as it reads the value (JSON plus `Date`), inside `membraneMaxBytes` and what the fuel can pay, then charges it through `allocate()`. A refused copy is billed the bytes read before the refusal. A refusal ends the run, so it costs at most one copy attempt per run |
 | Run arguments | the copy of `vm.run`'s arguments | `argsMaxBytes` and the run's fuel, then I2 at the bind |
 | Binds and insertions | variables, `push` and other mutators, memo stores, loop results | I2 |
-| AST data (`[...]`, `{...}` held by an AST) | a copy per evaluation, never the AST's own | each container charged before it is built, 16 bytes plus 8 a slot (`copyCharge`, in `resolveValue` and `astData`); a v2 AST refuses an array or object held as data in an expression (0.14.4) |
+| AST data (`[...]`, `{...}` held by an AST) | a copy per evaluation, never the AST's own | each container charged before it is built (`copyCharge`, in `resolveValue` and `astData`); a v2 AST refuses an array or object held as data in an expression (0.14.4) |
 
 ### The method table
 

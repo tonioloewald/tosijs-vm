@@ -46,6 +46,12 @@ describe("a host's reply is read without running it", () => {
     const r = await run(loud(ran, { fuelUsed: 1, error: null, result: 2 }))
     expect(ran).toEqual([])
     expect(r.error).toBeDefined()
+    // (the count is data and the failure is not: it was taken for a success)
+    const hidden = Object.defineProperty({ fuelUsed: 1, result: 2 }, 'error', {
+      enumerable: true,
+      get: () => 'no',
+    })
+    expect((await run(hidden)).error).toBeDefined()
     expect((await run({ fuelUsed: 1, result: 2 })).result).toEqual({ x: 2 })
     expect(
       String((await run({ fuelUsed: 1, error: { message: 'no' } })).error)

@@ -119,7 +119,8 @@ bun test src/vm/ast-fixtures.test.ts -t 'v1'
   code. Rebuild after changing `src`.
 - `typecheck` doesn't cover `*.test.ts`.
 - `HOSTILE_PACE_ONLY=<regex>` narrows `hostile-pace.test.ts` to some rows. `FUZZ_SEED`/`FUZZ_N`
-  (`guest-fuzz`) and `SCHEMA_SEED`/`SCHEMA_N` (`schema-check`) replay or widen the generated cases.
+  (`guest-fuzz`), `SCHEMA_SEED`/`SCHEMA_N` (`schema-check`), `ANSWERS_SEED`/`ANSWERS_N` (`js-answers`) and
+  `MEMORY_SEED`/`MEMORY_N` (`memory-search`) replay or widen the generated cases.
 - `UPDATE_AST_FIXTURES=1` and `UPDATE_CORE_ATOM_INPUTS=1`, each with its own test file, regenerate
   `ast-fixtures/v2.json` and `core-atom-inputs.ts`. Read the diff. `v1.json` and
   `v2-0.14.1.json` are frozen: never regenerate them.

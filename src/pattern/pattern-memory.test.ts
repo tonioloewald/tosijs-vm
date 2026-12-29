@@ -10,7 +10,10 @@ import { describe, it, expect } from 'bun:test'
 import { pattern } from 'tosijs-pattern'
 import { transpile } from '../ajs/core'
 import { AgentVM } from '../vm/ast'
+import { readFileSync } from 'fs'
+import { join } from 'path'
 import { counted, patternAtoms } from './index'
+import { KEEPS_NOTHING } from './kept'
 
 const vm = new AgentVM(patternAtoms)
 const compile = (call: string) =>
@@ -70,6 +73,57 @@ describe('a list the pattern itself makes stops there too', () => {
       expect(r.error).toBeUndefined()
       expect((r.result as any).r.value).toEqual((rows.parse(t) as any).value)
     }
+  })
+})
+
+describe('and so does whatever else it keeps for each step', () => {
+  const p = pattern as any
+  const parse = compile('patternParse({ pattern: p, text: t })')
+  const findAll = CALLS.findAll
+  let manyNames = p.optional(p.text('z')).as('first')
+  for (let i = 0; i < 300; i++)
+    manyNames = manyNames.group(p.optional(p.text('z')).as('c' + i))
+  const kinds: Record<string, [pattern: any, text: string, ast?: any]> = {
+    repeat: [p.oneOrMore(p.anyChar().as('x')).as('xs'), 'a'.repeat(120_000)],
+    quoted: [p.quoted('"', { escape: 'double' }), `"${'""'.repeat(200_000)}"`],
+    indentedBlock: [
+      p.text('a').indentedBlock(),
+      'a' + '\n'.repeat(200_000) + ' b',
+    ],
+    'many captures in a match': [manyNames, 'y'.repeat(3_000), findAll],
+  }
+  for (const [name, [q, t, ast]] of Object.entries(kinds))
+    it(name, async () => {
+      const before = counted.steps
+      const args = { p: q.toJSON(), t }
+      const r = await vm.run(ast ?? parse, args, {
+        fuel: 1e6,
+        maxHeapBytes: 1 << 20,
+      })
+      expect(String(r.error?.message)).toMatch(/Heap limit exceeded/)
+      expect(counted.steps - before).toBeLessThan(100_000)
+    })
+
+  it('every kind of node the library has is one that keeps nothing, or is measured', () => {
+    const source = readFileSync(
+      join(import.meta.dir, '../../node_modules/tosijs-pattern/src/nodes.ts'),
+      'utf8'
+    )
+    const found = new Set(
+      [...source.matchAll(/kind: '(\w+)'/g)].map((m) => m[1])
+    )
+    expect(found.size).toBeGreaterThan(20)
+    const keeps = [
+      'capture', // its item's value: one match's
+      'columns',
+      'indentedBlock',
+      'quoted',
+      'repeat',
+      'separatedBy',
+    ]
+    expect([...found].filter((k) => !KEEPS_NOTHING.has(k)).sort()).toEqual(
+      keeps
+    )
   })
 })
 

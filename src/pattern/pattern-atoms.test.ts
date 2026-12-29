@@ -801,7 +801,9 @@ describe('the battery is written the way a host writes its own atoms', () => {
         if (
           (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
           node.moduleSpecifier &&
-          ts.isStringLiteral(node.moduleSpecifier)
+          ts.isStringLiteral(node.moduleSpecifier) &&
+          // its own files are read here too
+          !files.includes(node.moduleSpecifier.text.replace('./', '') + '.ts')
         )
           imports.push(node.moduleSpecifier.text)
         if (

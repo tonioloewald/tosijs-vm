@@ -30,6 +30,7 @@ import {
   AgentError,
   type RuntimeContext,
 } from 'tosijs-vm/ast'
+import { bytesPerStep } from './kept'
 
 /**
  * For this package's own compiler, which is not in this version; tjs-lang's ignores `builders`. Until
@@ -87,20 +88,6 @@ function nodesIn(pattern: unknown): number {
   return n
 }
 
-/** Does the pattern make a list as it searches: the items of a list, or the cells of a table? */
-function makesLists(pattern: unknown): boolean {
-  const stack: unknown[] = [pattern]
-  while (stack.length) {
-    const v = stack.pop()
-    if (v === null || typeof v !== 'object') continue
-    if (LISTING.has((v as any).kind)) return true
-    if (Array.isArray(v)) for (const child of v) stack.push(child)
-    else for (const k of Object.keys(v)) stack.push((v as any)[k])
-  }
-  return false
-}
-const LISTING: ReadonlySet<unknown> = new Set(['separatedBy', 'columns'])
-
 /** What every atom here costs before it runs: a base, and the pattern's reading. */
 const readingCost = (input: { pattern?: unknown }): number =>
   0.1 + nodesIn(input.pattern) * FUEL_PER_PATTERN_NODE
@@ -112,11 +99,6 @@ type Limits = Options & { maxSteps: number; meter: { steps: number } }
 /** Makes one call of the library's, with the limits it is to keep to. */
 type Search = <T>(call: (limits: Limits) => T) => T
 
-/**
- * What a list being made may hold for each step it took: 29 bytes, measured, for a list of lists of
- * single characters.
- */
-const BYTES_PER_LIST_STEP = 32
 /** The steps a list is allowed for at first. */
 const FIRST_LIST_STEPS = 4_000
 
@@ -129,18 +111,18 @@ const FIRST_LIST_STEPS = 4_000
 function searchWithin(
   ctx: RuntimeContext,
   op: string,
-  lists: boolean,
+  kept: number,
   maxSteps: number,
   meter: { steps: number }
 ): Search {
-  let allowed = lists ? 0 : maxSteps
+  let allowed = kept > 0 ? 0 : maxSteps
   const allow = (steps: number) => {
     const next = Math.min(maxSteps, steps)
-    allocate(ctx, (next - allowed) * BYTES_PER_LIST_STEP, op)
+    allocate(ctx, (next - allowed) * kept, op)
     allowed = next
   }
   return (call) => {
-    if (lists && allowed === 0) allow(FIRST_LIST_STEPS)
+    if (kept > 0 && allowed === 0) allow(FIRST_LIST_STEPS)
     for (;;)
       try {
         return call({ meter, maxSteps: Math.max(1, allowed - meter.steps) })
@@ -178,7 +160,7 @@ function metered<T>(
   }
   let out: T
   try {
-    out = run(p, searchWithin(ctx, op, makesLists(pattern), maxSteps, meter))
+    out = run(p, searchWithin(ctx, op, bytesPerStep(pattern), maxSteps, meter))
   } catch (e) {
     charge()
     if (e instanceof PatternBudgetError) {
@@ -201,6 +183,8 @@ function metered<T>(
 
 /** A match as an object, its captures' two objects included, before its text. */
 const MATCH_BYTES = 512
+/** One more capture: its place in the match's two objects, and its text's own header. */
+const CAPTURE_BYTES = 96
 /** A piece of the text, in a list. */
 const PIECE_BYTES = 64
 
@@ -222,9 +206,10 @@ function* eachMatch(
     )
     if (!m) return
     let chars = m.text.length
-    for (const name of Object.keys(m.texts))
+    const names = Object.keys(m.texts)
+    for (const name of names)
       chars += String((m.texts as Record<string, unknown>)[name]).length
-    allocate(ctx, MATCH_BYTES + 2 * chars, op)
+    allocate(ctx, MATCH_BYTES + names.length * CAPTURE_BYTES + 2 * chars, op)
     yield m
     // an empty match is not found twice: the next try starts one whole character past it
     from =

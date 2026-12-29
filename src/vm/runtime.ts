@@ -23,6 +23,7 @@ import {
   indexNamesBytes,
   isFraction,
   isIndexText,
+  indexTableBytes,
   jsonIndexBytes,
   noteLonger,
   noteRoom,
@@ -30,6 +31,7 @@ import {
   objectBytes,
   slotsHeld,
   textBytes,
+  whole,
 } from './held-bytes'
 import { parseJsonText } from './json-text'
 import { copyOwn, entriesOf, valuesOf } from './own-keys'
@@ -446,7 +448,7 @@ export interface RuntimeContext {
   defaultStore?: NonNullable<Capabilities['store']>
   resolver: (op: string) => Atom<any, any> | undefined
   output?: any
-  /** Has the program, helper or callback returned? `output` can't say: it may have returned undefined. */
+  /** Has the program, helper or callback returned `undefined`? Any other return is in `output`. */
   returned?: boolean
   error?: AgentError // Monadic error - when set, subsequent atoms are skipped
   memo?: Map<string, any>
@@ -3735,23 +3737,47 @@ const keyCount = (x: unknown): number =>
     : Object.keys(x).length
 
 /**
+ * What `JSON.parse` may build from a text. Its length alone may refuse it; if not, the names in it
+ * are looked at, which is paid for first, since the answer may be a refusal the program catches.
+ */
+function parseBound(ctx: RuntimeContext, text: string): number {
+  const values = 16 * text.length + 64
+  const cap = ctx.maxHeapBytes ?? MAX_HEAP_BYTES
+  if (values > cap) return values
+  if (ctx.fuel && (ctx.fuel.current -= text.length * STRING_FUEL_PER_CHAR) <= 0)
+    throw new AgentError('Out of Fuel', 'expr.JSON.parse')
+  return values + jsonIndexBytes(text, cap)
+}
+
+/**
  * What ONE object built from all these sources' keys holds, at most (a key two of them have counts
  * twice). It is wide by the keys of all of them together. An array's elements are keys here.
  */
 function mergedBytes(sources: unknown[]): number {
-  const counts = sources.map(keyCount)
-  const slot = slotBytesOf(counts.reduce((n, c) => n + c, 0))
+  // A source named twice is looked at once: this list is of number-like names, as numbers, and two
+  // hundred references to one object listed fifty thousand names two hundred times.
+  const seen = new Map<unknown, { count: number; own: number }>()
+  const indexes: number[] = []
+  let total = 0
+  for (const x of sources) {
+    let known = seen.get(x)
+    if (known === undefined) {
+      seen.set(x, (known = { count: keyCount(x), own: shallowBytes(x) }))
+      if (x !== null && typeof x === 'object' && !Array.isArray(x))
+        for (const k of Object.keys(x))
+          if (isIndexText(k)) indexes.push(Number(k))
+    }
+    total += known.count
+  }
+  const slot = slotBytesOf(total)
   // the number-like names of all of them, in the one object (a list's are its own indexes)
-  const indexes = sources.flatMap((x) =>
-    x !== null && typeof x === 'object' && !Array.isArray(x)
-      ? Object.keys(x).filter(isNumberText)
-      : []
-  )
-  return sources.reduce((bytes: number, x, i) => {
-    const own = shallowBytes(x)
-    const wide = counts[i] * (Array.isArray(x) ? slot : slot - SLOT_BYTES)
-    return bytes + Math.max(2 * own, own + wide)
-  }, indexNamesBytes(indexes))
+  let bytes = indexTableBytes(indexes)
+  for (const x of sources) {
+    const { count, own } = seen.get(x) as { count: number; own: number }
+    const wide = count * (Array.isArray(x) ? slot : slot - SLOT_BYTES)
+    bytes += Math.max(2 * own, own + wide)
+  }
+  return bytes
 }
 
 /** What an object with these keys holds, at most (a key listed twice counts twice). */
@@ -4250,8 +4276,8 @@ const SIGS: Record<string, Record<string, Sig>> = {
     // a parsed value is at most ~16 bytes per source character (`[0,0,…]`: a slot per 2 chars)
     parse: {
       args: ['str'],
-      bound: (_r, a) => 16 * a[0].length + jsonIndexBytes(a[0]) + 64,
-      work: 'output: reads each source character once; the bound reads each once more, and charges 8 times the source',
+      bound: (_r, a, ctx) => parseBound(ctx, a[0]),
+      work: 'output: reads each source character once; the bound reads each once more, and is charged for that',
     },
     // no replacer: guest code holds no functions — enforced by the closed value domain
     // (`evaluateExpr`/`guestValue`), not assumed; an indent of a number or a string
@@ -5365,7 +5391,8 @@ function unshareDerived(
   result: unknown
 ): unknown {
   if (typeof receiver !== 'string' || !SLICING_STRING_METHODS.has(method))
-    return result
+    // `concat`, `repeat` or a list's `join` may give text in pieces
+    return typeof result === 'string' ? whole(result) : result
   return unsharePieces(ctx, result, receiver, 0)
 }
 
@@ -6019,7 +6046,7 @@ function estimateBytes(
       const slot = scope ? SLOT_BYTES : slotBytesOf(keys.length)
       bytes += objectBytes(keys.length) - objectBytes(4) + indexKeysBytes(keys)
       if (sequences && !scope && keys.length <= WIDE_KEYS)
-        bytes += sequences.add(keys) * NAME_STEP_BYTES
+        bytes += sequences.add(keys)
       for (const k of keys) {
         bytes += propertyBytes(k, slot)
         const d = Object.getOwnPropertyDescriptor(v, k)
@@ -6396,6 +6423,7 @@ function evaluateSum(node: any, ctx: RuntimeContext): unknown {
       bound += stringFormBound(ctx, values[j])
     allocate(ctx, bound, 'expr.concat')
     while (i < values.length) acc = acc + values[i++]
+    acc = whole(acc)
     // the operands are consumed into the result, whose bound covers them
     if (frame) {
       const operandBytes = Math.max(0, frame.bytes - bound - before)
@@ -8506,9 +8534,6 @@ export function defineAtom<I extends Record<string, any>, O = any>(
           callController?.abort(CALL_OVER)
         }
 
-        // a host's atom ends the program by setting `output`, which is all it can know to do
-        if (!core && ctx.output !== undefined) ctx.returned = true
-
         // Host data nobody asked for does not cross: a bare call's return was put in the trace as
         // the host's own object, unchecked, and reading the trace ran its getters.
         if (!step.result && (atom.effects === 'io' || !core)) result = undefined
@@ -8675,7 +8700,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
 
 The root atom for all agent programs. Executes steps in order.
 
-- Stops on `return` (when `ctx.returned` is set)
+- Stops on `return`
 - Stops on error (monadic error flow)
 - Cost: 0.1
 
@@ -8708,18 +8733,27 @@ const unknownAtom = (op: unknown): string =>
 export const REGEX_LEFT =
   'Regular expressions left the VM in 0.15: this AST was compiled before that, and this VM has no regex engine'
 
+/**
+ * A host's atom may run steps, and reads and clears `output` to do it: that is all it knows of. So
+ * `output` stays what says a program returned, and `returned` only what `output` can't say.
+ */
 function returnWith(ctx: RuntimeContext, value: unknown): void {
   ctx.output = value
-  ctx.returned = true
+  ctx.returned = value === undefined
 }
+
+const hasReturned = (ctx: RuntimeContext): boolean =>
+  ctx.output !== undefined || ctx.returned === true
 
 export const seq = defineAtom(
   'seq',
   s.object({ steps: s.array(s.any) }),
   undefined,
   async ({ steps }, ctx) => {
+    // steps begun after a return of `undefined` are a host's atom's next ones: ours don't go on
+    if (ctx.returned) ctx.returned = false
     for (const step of steps) {
-      if (ctx.returned) return // Return check
+      if (hasReturned(ctx)) return // Return check
       if (ctx.error) return // Monadic error - skip remaining steps
       const atom = ctx.resolver(astName(step.op, "A step's op"))
       if (!atom) throw new Error(unknownAtom(step.op))
@@ -8773,7 +8807,7 @@ async function runBlock(
     await seq.exec({ op: 'seq', steps } as any, block)
     // `output` is a per-context slot (the spread copies it), so a `return` in the block is
     // carried out explicitly; `error` is forwarded by `createChildScope` itself.
-    if (block.returned) returnWith(ctx, block.output)
+    if (hasReturned(block)) returnWith(ctx, block.output)
   } finally {
     releaseScope(block)
   }
@@ -8831,7 +8865,7 @@ export const whileLoop = defineAtom(
       if (ctx.signal?.aborted) throw new Error('Execution aborted')
       if ((ctx.fuel.current -= 0.1) <= 0) throw new Error('Out of Fuel')
       await runBlock(ctx, step.body, blockScoped)
-      if (ctx.returned) return
+      if (hasReturned(ctx)) return
       if (ctx.error) return // Propagate monadic errors out of the loop
     }
   },
@@ -8979,7 +9013,7 @@ export const tryCatch = defineAtom(
       } finally {
         release()
       }
-      if (ctx.error === undefined && !ctx.returned) {
+      if (ctx.error === undefined && !hasReturned(ctx)) {
         ctx.error = pendingError
         ctx.output = pendingOutput
         ctx.returned = pendingReturn
@@ -9248,7 +9282,7 @@ export const scope = defineAtom(
     try {
       await seq.exec({ op: 'seq', steps } as any, scopedCtx)
       // Propagate output/return up
-      if (scopedCtx.returned) returnWith(ctx, scopedCtx.output)
+      if (hasReturned(scopedCtx)) returnWith(ctx, scopedCtx.output)
     } finally {
       releaseScope(scopedCtx)
     }
@@ -9420,7 +9454,7 @@ function callbackScope(
 /** What a callback produced: its `return`, else the `result` an expression body binds. */
 function callbackResult(ctx: RuntimeContext): unknown {
   // its OWN `result`: one of the program's around it was handed to a callback that returned nothing
-  return ctx.returned ? ctx.output : ownValue(ctx.state, 'result')
+  return hasReturned(ctx) ? ctx.output : ownValue(ctx.state, 'result')
 }
 
 /*#
@@ -9476,7 +9510,7 @@ export const map = defineAtom(
           // a failed step ends the loop: the rest did nothing, and charged nothing for it
           if (ctx.error) return undefined
           if (loop) {
-            if (scopedCtx.returned) {
+            if (hasReturned(scopedCtx)) {
               returnWith(ctx, scopedCtx.output)
               return results
             }
@@ -9487,6 +9521,11 @@ export const map = defineAtom(
         } finally {
           releaseScope(scopedCtx)
         }
+      }
+      // as long as the list was, whatever a callback took off it
+      while (!loop && results.length < count) {
+        results.push(undefined)
+        chargeResultSlot(ctx, 'map')
       }
     } finally {
       release()
@@ -9664,7 +9703,8 @@ export const find = defineAtom(
     const release = holdRoot(ctx, resolvedItems)
     try {
       const count = resolvedItems.length
-      for (let i = 0; i < Math.min(count, resolvedItems.length); i++) {
+      // (one the callback took off the list is visited as undefined, as in JavaScript)
+      for (let i = 0; i < count; i++) {
         const item = resolvedItems[i]
         // Check abort signal for clean cancellation
         if (ctx.signal?.aborted) throw new Error('Execution aborted')
@@ -11033,6 +11073,9 @@ export const agentRun = defineAtom(
     // Check if this is a RunResult (has fuelUsed property) - unwrap it
     if (typeof replyField(result, 'fuelUsed') === 'number') {
       // It's a RunResult - check for error and propagate
+      // a getter was taken for no error at all, and a failure for a success
+      if (Object.getOwnPropertyDescriptor(result as object, 'error')?.get)
+        throw new Error("Sub-agent failed: its reply's 'error' is a getter")
       const failure = replyField(result, 'error')
       if (failure) throw new Error(reduceThrown(failure) || 'Sub-agent failed')
       return replyField(result, 'result')
