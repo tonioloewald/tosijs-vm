@@ -54,6 +54,26 @@ Programs you have stored keep running: both versions of the format are read as b
 - **BREAKING: `omit` refuses text**, as `merge` does.
 - **A value that holds itself ends the run with an error** in `flat` and in a host atom's cost function.
   Both could hang.
+- **BREAKING: some answers that differed from JavaScript's are now the same**, for stored programs too:
+  - `return undefined`, or a `return` of a field that isn't there, returns. It carried on with the next step.
+  - `reduce` takes a `null` or `undefined` its callback gives. It kept the value before.
+  - `find` gives `undefined` when nothing matches, and `map` where its callback gives nothing. Both gave
+    `null`. A program that tests `=== null` needs `== null`; a result with such a field no longer has it
+    once it is JSON.
+  - A callback that returns nothing no longer picks up a variable called `result` from around it.
+  - Reading a member of `null` or `undefined` is an error. It gave `undefined`: write `a?.b` for that. The
+    rest of a chain is then skipped too, so `a?.b.c` is safe.
+  - `Object.assign` changes its first argument and returns it. It returned a new object, and made one of an
+    array.
+  - `map`, `filter`, `find` and `reduce` don't visit what a callback adds to the list.
+  - A `reduce` may come to `NaN`; that failed the run.
+  - An agent's `return` of something other than an object can be caught, as any other error can.
+- **BREAKING: a method called without an argument it needs is refused**, as `'abc'.replace('a')` is.
+- **BREAKING: `multipleOf` must be above 0**, and `add` on a date takes finite numbers.
+- **BREAKING: `runCode` checks the `inputSchema` and `outputSchema`** of the program it runs, as `agentRun` does.
+- `Schema.fromExample` takes an example with a field called `type`; `Date()` takes a JavaScript `Date` the
+  host passed in; years before 1000 are written with four digits; and the `template` atom reads an
+  expression for its `vars`.
 - **BREAKING: `defineAtom` refuses a schema `format` the VM doesn't check**, such as `ipv6` or `time`. It
   was accepted and never enforced. The VM checks `email`, `uuid`, `ipv4`, `date`, `date-time` and `emoji`.
 - **BREAKING: `context.requestDepth` must be a whole number, 0 or more**, or `httpFetch` is refused. If you

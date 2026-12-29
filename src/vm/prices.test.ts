@@ -136,8 +136,9 @@ const PRICES: Record<string, Row> = {
     // a copy of an object with more than 16 keys, held
     body: 'const y = { ...o }; const held = heldBytes({}); return { held }',
     args: (n) => ({ o: keyed(n, 1) }),
-    // where `o` is bound, where the spread (an Object.assign) takes its keys, and where `y` is bound
-    count: (n) => 3 * n,
+    // where `o` is bound, where the spread (an Object.assign) takes its keys, where its first
+    // argument gains them (it may be one the program holds already), and where `y` is bound
+    count: (n) => 4 * n,
     heap: 'held',
   },
   'runtime.ts › SCALAR_STRING_BYTES': {

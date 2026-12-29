@@ -51,7 +51,7 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
     n: 1,
     why: 'after allocate() charged its bound; String() only when JSON.stringify gave undefined',
   },
-  'src/vm/runtime.ts › evaluateCallable › String() › prop': {
+  'src/vm/runtime.ts › name › String() › prop': {
     n: 1,
     why: 'after primitiveOperand refused an object key',
   },

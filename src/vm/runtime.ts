@@ -22,6 +22,7 @@ import {
   indexKeysBytes,
   indexNamesBytes,
   isFraction,
+  isIndexText,
   jsonIndexBytes,
   noteLonger,
   objectBytes,
@@ -443,6 +444,8 @@ export interface RuntimeContext {
   defaultStore?: NonNullable<Capabilities['store']>
   resolver: (op: string) => Atom<any, any> | undefined
   output?: any
+  /** Has the program, helper or callback returned? `output` can't say: it may have returned undefined. */
+  returned?: boolean
   error?: AgentError // Monadic error - when set, subsequent atoms are skipped
   memo?: Map<string, any>
   trace?: TraceEvent[]
@@ -2402,8 +2405,9 @@ const propertyBytes = (name: string, slot = SLOT_BYTES): number =>
   slot + name.length * 2
 
 /** A copy of an object's own keys, as the heap walk would count it. O(keys). */
-function ownKeysBytes(o: object): number {
-  const keys = Object.keys(o)
+const ownKeysBytes = (o: object): number => keysBytes(Object.keys(o))
+
+function keysBytes(keys: string[]): number {
   const slot = slotBytesOf(keys.length)
   let bytes = objectBytes(keys.length) + indexKeysBytes(keys)
   for (const k of keys) bytes += propertyBytes(k, slot)
@@ -2620,11 +2624,14 @@ export function resolveName(val: string, ctx: RuntimeContext): any {
         )
       }
     }
-    let current = ctx.state[parts[0]]
+    // a binding, never what every object inherits: `toString.name` read the host's function
+    let current = scopeHas(ctx.state, parts[0])
+      ? ctx.state[parts[0]]
+      : undefined
     // If root variable exists, try to traverse
     if (current !== undefined) {
       for (let i = 1; i < parts.length; i++) {
-        current = guestMember(current, parts[i])
+        current = guestValue(guestMember(current, parts[i]))
       }
       // a dot-path is a value read too: it must not hand out a host function
       return guestValue(current)
@@ -2888,7 +2895,7 @@ function convertExampleToSchema(
     typeof example === 'object' &&
     example !== null &&
     'type' in example &&
-    (typeof example.type === 'string' ||
+    ((typeof example.type === 'string' && SCHEMA_TYPES.has(example.type)) ||
       (Array.isArray(example.type) && isTypeList(example.type, pay)))
   ) {
     return example
@@ -3122,6 +3129,8 @@ function timestampOf(v: unknown): number {
   else if (typeof v === 'string')
     t = v.length > DATE_TEXT_MAX ? NaN : new globalThis.Date(v).getTime()
   else if (isGuestDate(v)) t = v.timestamp
+  // a Date the host handed over crosses as one
+  else if (v instanceof globalThis.Date) t = v.getTime()
   else if (isPlainObject(v)) {
     const d = Object.getOwnPropertyDescriptor(v, 'timestamp')
     if (d && typeof d.value === 'number') t = d.value
@@ -3201,13 +3210,17 @@ export const DATE_METHODS: Record<
     if (keyword === 'iso') return d.toISOString()
     if (keyword === 'date') return d.toISOString().split('T')[0]
     if (keyword === 'time') return d.toISOString().split('T')[1].split('.')[0]
-    return fmt
-      .replace('YYYY', String(d.getUTCFullYear()))
-      .replace('MM', String(d.getUTCMonth() + 1).padStart(2, '0'))
-      .replace('DD', String(d.getUTCDate()).padStart(2, '0'))
-      .replace('HH', String(d.getUTCHours()).padStart(2, '0'))
-      .replace('mm', String(d.getUTCMinutes()).padStart(2, '0'))
-      .replace('ss', String(d.getUTCSeconds()).padStart(2, '0'))
+    const iso = d.toISOString()
+    return (
+      fmt
+        // four digits, or a sign and six, as the ISO text has it
+        .replace('YYYY', iso.slice(0, iso.indexOf('-', 1)))
+        .replace('MM', String(d.getUTCMonth() + 1).padStart(2, '0'))
+        .replace('DD', String(d.getUTCDate()).padStart(2, '0'))
+        .replace('HH', String(d.getUTCHours()).padStart(2, '0'))
+        .replace('mm', String(d.getUTCMinutes()).padStart(2, '0'))
+        .replace('ss', String(d.getUTCSeconds()).padStart(2, '0'))
+    )
   },
   isBefore(this: GuestDate, other: unknown) {
     return this.timestamp < timeOf(other)
@@ -3404,12 +3417,11 @@ export const builtins: Record<string, any> = Object.assign(
         },
         // Not the native `Object.assign`: it would invoke the `__proto__` SETTER for a source
         // that has an own `__proto__` key (e.g. from `JSON.parse`) — see `setGuestKey`.
+        // It changes its first argument and returns it (`chargeAssign` has allowed for that).
         assign: (target: any, ...sources: any[]) => {
-          const out: Record<string, any> = {}
-          for (const src of [target, ...sources])
-            if (src != null)
-              for (const k of Object.keys(src)) setGuestKey(out, k, src[k])
-          return out
+          for (const src of sources)
+            for (const k of Object.keys(src)) setGuestKey(target, k, src[k])
+          return target
         },
         hasOwn: (obj: any, prop: string) => Object.hasOwn(obj, prop),
       },
@@ -4572,9 +4584,8 @@ function argOk(type: string, v: unknown): boolean {
       // per key, stopping at the first that is not a number (L9: not every descriptor at once)
       return (
         isPlainObject(v) &&
-        Object.keys(v).every(
-          (k) =>
-            typeof Object.getOwnPropertyDescriptor(v, k)?.value === 'number'
+        Object.keys(v).every((k) =>
+          Number.isFinite(Object.getOwnPropertyDescriptor(v, k)?.value)
         )
       )
     case 'entries':
@@ -4648,6 +4659,14 @@ function checkArgs(sig: Sig, args: unknown[], what: string, op: string): void {
       `${what} takes at most ${sig.args.length} argument(s)`,
       op
     )
+  for (let i = args.length; i < sig.args.length; i++)
+    if (!argOk(sig.args[i], undefined))
+      throw new AgentError(
+        `${what} needs ${
+          sig.args.filter((type) => !argOk(type, undefined)).length
+        } argument(s)`,
+        op
+      )
   args.forEach((v, i) => {
     const type = i < sig.args.length ? sig.args[i] : sig.rest!
     if (!argOk(type, v))
@@ -4940,7 +4959,10 @@ const GUEST_SCHEMA_KEYWORDS: Record<
   maximum: finiteNumber,
   exclusiveMinimum: finiteNumber,
   exclusiveMaximum: finiteNumber,
-  multipleOf: finiteNumber,
+  multipleOf: (w: SchemaWalk, x: unknown) =>
+    typeof x === 'number' && Number.isFinite(x) && x > 0
+      ? undefined
+      : refuseSchema(w, 'not a number above 0'),
   minLength: finiteNumber,
   maxLength: finiteNumber,
   minItems: finiteNumber,
@@ -6207,6 +6229,55 @@ function repeatedStringBytes(
   return Math.max(0, held(start, count) - held(target, count))
 }
 
+/**
+ * Allow for what `Object.assign` puts into its first argument, before it does: the sources' values,
+ * and the names the target gains, at the price of the wider object it becomes. O(all their keys),
+ * which the call's bound has charged.
+ */
+function chargeAssign(ctx: RuntimeContext, args: object[]): boolean {
+  const [target, ...sources] = args
+  let growth = 0
+  if (Array.isArray(target)) {
+    let length = target.length
+    for (const src of sources)
+      for (const k of Object.keys(src)) {
+        if (!isIndexText(k))
+          throw new AgentError(
+            `Object.assign cannot give an array a property that is not an index: '${quoted(
+              k
+            )}'`,
+            'expr.assign'
+          )
+        length = Math.max(length, Number(k) + 1)
+      }
+    // every slot up to the last, gaps too
+    growth = (length - target.length) * SLOT_BYTES
+    allocate(ctx, growth, 'expr.assign')
+  } else {
+    // a name two of the sources add is counted once: `seen` has every name, `names` lists them
+    const names = Object.keys(target)
+    const before = names.length
+    const seen = new GuestKeySet<string>(names)
+    for (const src of sources)
+      for (const k of Object.keys(src))
+        if (!seen.has(k)) {
+          seen.add(k)
+          names.push(k)
+        }
+    if (names.length > before) {
+      growth = keysBytes(names) - ownKeysBytes(target)
+      // its names in an order of its own
+      const steps = (names.length - before) * NAME_STEP_BYTES
+      if (!chargeHeap(ctx, steps, 'expr.assign', [])) return false
+    }
+  }
+  return (
+    chargeInsertion(ctx, sources, 'expr.assign') &&
+    // (while the call runs, its bound stands for this too)
+    chargeHeap(ctx, Math.max(0, growth), 'expr.assign', [])
+  )
+}
+
 /** Re-stamp the receiver's binding AFTER an insertion, so a later re-bind of the same reference
  * is not charged for the growth a second time. */
 function restampReceiver(ctx: RuntimeContext, receiver: unknown): void {
@@ -6835,8 +6906,12 @@ function chargeForText(ctx: RuntimeContext, text: string, op: string): boolean {
  * `evaluateCallable` and check their own results.
  */
 export function evaluateExpr(node: ExprNode, ctx: RuntimeContext): any {
-  return guestValue(evaluateCallable(node, ctx))
+  const value = evaluateCallable(node, ctx)
+  return value === SHORT_CIRCUIT ? undefined : guestValue(value)
 }
+
+/** What a chain comes to once a `?.` in it found nothing: `a?.b.c` is undefined if `a` is. */
+const SHORT_CIRCUIT = Symbol('short-circuit')
 
 /** Refuse a host function or builtin namespace as a guest value. */
 export function guestValue<T>(v: T): T {
@@ -6983,10 +7058,10 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
       // may be a namespace (`Math.PI`); the member's own result is checked by `evaluateExpr`
       const obj = evaluateCallable(node.object, ctx)
 
-      // Short-circuit for optional chaining
-      if (node.optional && (obj === null || obj === undefined)) {
-        return undefined
-      }
+      // Short-circuit for optional chaining: the whole chain, not this link
+      if (obj === SHORT_CIRCUIT) return obj
+      if (node.optional && (obj === null || obj === undefined))
+        return SHORT_CIRCUIT
 
       // Property is either a static string or a computed expression node (e.g. arr[i])
       const prop =
@@ -6996,7 +7071,17 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
       // A key is a string or a number. An object key was converted with ToString — an array's
       // full string form, built for free (rc.2 sixth re-review B2).
       primitiveOperand(prop, 'a computed key', 'expr.member')
-      assertSafeProperty(String(prop))
+      const name = String(prop)
+      assertSafeProperty(name)
+
+      // as JavaScript does; it gave `undefined`, and a misspelled field went on as if it were data
+      if (obj === null || obj === undefined)
+        throw new AgentError(
+          `Cannot read '${quoted(name)}' of ${
+            obj === null ? 'null' : 'undefined'
+          }`,
+          'expr.member'
+        )
 
       const value = guestMember(obj, prop)
       // A member read never hands guest code a host FUNCTION: a method is something to call, not
@@ -7219,10 +7304,10 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
       // — the receiver may be a namespace; the call's RESULT is checked by `evaluateExpr`
       const obj = evaluateCallable(node.object, ctx)
 
-      // Short-circuit for optional chaining
-      if (node.optional && (obj === null || obj === undefined)) {
-        return undefined
-      }
+      // Short-circuit for optional chaining: the whole chain, not this link
+      if (obj === SHORT_CIRCUIT) return obj
+      if (node.optional && (obj === null || obj === undefined))
+        return SHORT_CIRCUIT
 
       const method = node.method
       assertSafeProperty(method)
@@ -7295,8 +7380,7 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
         !chargeHeapBefore(ctx, memberIndexBytes(args[0]), method)
       )
         return undefined
-      if (assigns && !chargeInsertion(ctx, args.slice(1), 'expr.assign'))
-        return undefined
+      if (assigns && !chargeAssign(ctx, args as object[])) return undefined
       const list: unknown[] | undefined =
         mutates && Array.isArray(obj) ? obj : undefined
       const before = list ? list.length : 0
@@ -7317,6 +7401,24 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
 }
 
 // --- Atom Factory ---
+
+/**
+ * Is `schema` one that says "any value", or "a list of any values", of a value that is one? A guest
+ * value may be `NaN`, which a schema with nothing in it refuses, as tosijs-schema does: so a
+ * `reduce` that came to `NaN` failed the run.
+ */
+function takesAnything(schema: unknown, value: unknown): boolean {
+  const empty = (x: unknown) =>
+    x !== null && typeof x === 'object' && Object.keys(x).length === 0
+  const list = schema as { type?: unknown; items?: unknown }
+  return (
+    empty(schema) ||
+    (Array.isArray(value) &&
+      list.type === 'array' &&
+      empty(list.items) &&
+      Object.keys(list).length === 2)
+  )
+}
 
 /** The input a user callback sees: the step minus the VM's own fields. */
 function withoutControlKeys(step: Record<string, any>): Record<string, any> {
@@ -8425,7 +8527,11 @@ export function defineAtom<I extends Record<string, any>, O = any>(
           // charge for reading it made a linear program cost the square of its length.
           else if (result !== undefined) {
             const admittedOut = outputSchemaOrHalt(ctx, op)
-            if (admittedOut && !checkSchema(result, admittedOut)) {
+            if (
+              admittedOut &&
+              !takesAnything(admittedOut, result) &&
+              !checkSchema(result, admittedOut)
+            ) {
               ctx.error = new AgentError(
                 `Output validation failed for '${op}'`,
                 op
@@ -8593,13 +8699,18 @@ const unknownAtom = (op: unknown): string =>
 export const REGEX_LEFT =
   'Regular expressions left the VM in 0.15: this AST was compiled before that, and this VM has no regex engine'
 
+function returnWith(ctx: RuntimeContext, value: unknown): void {
+  ctx.output = value
+  ctx.returned = true
+}
+
 export const seq = defineAtom(
   'seq',
   s.object({ steps: s.array(s.any) }),
   undefined,
   async ({ steps }, ctx) => {
     for (const step of steps) {
-      if (ctx.output !== undefined) return // Return check
+      if (ctx.returned) return // Return check
       if (ctx.error) return // Monadic error - skip remaining steps
       const atom = ctx.resolver(astName(step.op, "A step's op"))
       if (!atom) throw new Error(unknownAtom(step.op))
@@ -8653,7 +8764,7 @@ async function runBlock(
     await seq.exec({ op: 'seq', steps } as any, block)
     // `output` is a per-context slot (the spread copies it), so a `return` in the block is
     // carried out explicitly; `error` is forwarded by `createChildScope` itself.
-    if (block.output !== undefined) ctx.output = block.output
+    if (block.returned) returnWith(ctx, block.output)
   } finally {
     releaseScope(block)
   }
@@ -8711,7 +8822,7 @@ export const whileLoop = defineAtom(
       if (ctx.signal?.aborted) throw new Error('Execution aborted')
       if ((ctx.fuel.current -= 0.1) <= 0) throw new Error('Out of Fuel')
       await runBlock(ctx, step.body, blockScoped)
-      if (ctx.output !== undefined) return
+      if (ctx.returned) return
       if (ctx.error) return // Propagate monadic errors out of the loop
     }
   },
@@ -8740,11 +8851,8 @@ export const ret = defineAtom(
   s.any,
   s.any,
   async (step: any, ctx) => {
-    // If in error state, propagate the error as the output
-    if (ctx.error) {
-      ctx.output = ctx.error
-      return ctx.error
-    }
+    // In error state nothing returns: the run ends with the error
+    if (ctx.error) return ctx.error
 
     // New style: return has explicit value
     if ('value' in step) {
@@ -8766,12 +8874,12 @@ export const ret = defineAtom(
           }`,
           'return'
         )
+        // an error like any other, which a `catch` around it can take: nothing was returned
         ctx.error = err
-        ctx.output = err
         return err
       }
 
-      ctx.output = res
+      returnWith(ctx, res)
       return res
     }
 
@@ -8806,7 +8914,7 @@ export const ret = defineAtom(
         // If filter fails, keep original result (validation already passed above)
       }
     }
-    ctx.output = res
+    returnWith(ctx, res)
     return res
   },
   { docs: 'Return', cost: 0.1 }
@@ -8851,8 +8959,10 @@ export const tryCatch = defineAtom(
     if (step.finally && !ctx.halt.error) {
       const pendingError = ctx.error
       const pendingOutput = ctx.output
+      const pendingReturn = ctx.returned
       ctx.error = undefined
       ctx.output = undefined
+      ctx.returned = false
       // held here and nowhere else while the block runs: a root (see `holdRoot`)
       const release = holdRoot(ctx, pendingOutput)
       try {
@@ -8860,9 +8970,10 @@ export const tryCatch = defineAtom(
       } finally {
         release()
       }
-      if (ctx.error === undefined && ctx.output === undefined) {
+      if (ctx.error === undefined && !ctx.returned) {
         ctx.error = pendingError
         ctx.output = pendingOutput
+        ctx.returned = pendingReturn
       }
     }
   },
@@ -9128,7 +9239,7 @@ export const scope = defineAtom(
     try {
       await seq.exec({ op: 'seq', steps } as any, scopedCtx)
       // Propagate output/return up
-      if (scopedCtx.output !== undefined) ctx.output = scopedCtx.output
+      if (scopedCtx.returned) returnWith(ctx, scopedCtx.output)
     } finally {
       releaseScope(scopedCtx)
     }
@@ -9200,6 +9311,7 @@ export const callLocal = defineAtom(
       args: Object.create(null),
       consts: new NameSet(),
       output: undefined,
+      returned: false,
       error: undefined,
       localCall: true,
       callDepth: depth,
@@ -9292,12 +9404,14 @@ function callbackScope(
   if (opts.loop) return child
   child.localCall = true
   child.output = undefined
+  child.returned = false
   return child
 }
 
 /** What a callback produced: its `return`, else the `result` an expression body binds. */
 function callbackResult(ctx: RuntimeContext): unknown {
-  return ctx.output !== undefined ? ctx.output : ctx.state['result']
+  // its OWN `result`: one of the program's around it was handed to a callback that returned nothing
+  return ctx.returned ? ctx.output : ownValue(ctx.state, 'result')
 }
 
 /*#
@@ -9335,7 +9449,10 @@ export const map = defineAtom(
     // its only holder — invisible to the measurement (rc.2 fifth re-review B1).
     const release = holdRoot(ctx, results, resolvedItems)
     try {
-      for (const item of resolvedItems) {
+      // a `for...of` reads the list as it grows; `map` stops where the list ended when it began
+      const count = resolvedItems.length
+      for (let i = 0; i < resolvedItems.length && (loop || i < count); i++) {
+        const item = resolvedItems[i]
         // Check abort signal for clean cancellation
         if (ctx.signal?.aborted) throw new Error('Execution aborted')
         // A LOOP body is the enclosing function's own code: its `return` is the agent's
@@ -9350,13 +9467,13 @@ export const map = defineAtom(
           // a failed step ends the loop: the rest did nothing, and charged nothing for it
           if (ctx.error) return undefined
           if (loop) {
-            if (scopedCtx.output !== undefined) {
-              ctx.output = scopedCtx.output
+            if (scopedCtx.returned) {
+              returnWith(ctx, scopedCtx.output)
               return results
             }
             continue
           }
-          results.push(callbackResult(scopedCtx) ?? null)
+          results.push(callbackResult(scopedCtx))
           chargeResultSlot(ctx, 'map')
         } finally {
           releaseScope(scopedCtx)
@@ -9406,7 +9523,9 @@ export const filter = defineAtom(
     // its only holder — invisible to the measurement (rc.2 fifth re-review B1).
     const release = holdRoot(ctx, results, resolvedItems)
     try {
-      for (const item of resolvedItems) {
+      const count = resolvedItems.length
+      for (let i = 0; i < Math.min(count, resolvedItems.length); i++) {
+        const item = resolvedItems[i]
         // Check abort signal for clean cancellation
         if (ctx.signal?.aborted) throw new Error('Execution aborted')
         if (clockDue(ctx) && !(await atClock(ctx, 'filter'))) return undefined
@@ -9477,7 +9596,9 @@ export const reduce = defineAtom(
     const held = { acc }
     const release = holdRoot(ctx, held, resolvedItems)
     try {
-      for (const item of resolvedItems) {
+      const count = resolvedItems.length
+      for (let i = 0; i < Math.min(count, resolvedItems.length); i++) {
+        const item = resolvedItems[i]
         // Check abort signal for clean cancellation
         if (ctx.signal?.aborted) throw new Error('Execution aborted')
         const scopedCtx = callbackScope(ctx)
@@ -9495,7 +9616,7 @@ export const reduce = defineAtom(
             return undefined
           await seq.exec({ op: 'seq', steps } as any, scopedCtx)
           if (ctx.error) return undefined
-          acc = callbackResult(scopedCtx) ?? acc
+          acc = callbackResult(scopedCtx)
           held.acc = acc
           accEntry = scopedCtx.heapPerKey?.get(accumulator)
         } finally {
@@ -9513,7 +9634,7 @@ export const reduce = defineAtom(
 /*#
 ## find
 
-Returns first item matching condition, or null.
+Returns the first item matching a condition, or `undefined` if none does, as in JavaScript.
 
 ```javascript
 const admin = users.find(u => u.role === "admin")
@@ -9533,7 +9654,9 @@ export const find = defineAtom(
       throw new Error('find: items is not an array')
     const release = holdRoot(ctx, resolvedItems)
     try {
-      for (const item of resolvedItems) {
+      const count = resolvedItems.length
+      for (let i = 0; i < Math.min(count, resolvedItems.length); i++) {
+        const item = resolvedItems[i]
         // Check abort signal for clean cancellation
         if (ctx.signal?.aborted) throw new Error('Execution aborted')
         if (clockDue(ctx) && !(await atClock(ctx, 'find'))) return undefined
@@ -9553,7 +9676,7 @@ export const find = defineAtom(
     } finally {
       release()
     }
-    return null
+    return undefined
   },
   { docs: 'Find in Array', timeoutMs: 0, cost: 1 }
 )
@@ -9638,13 +9761,17 @@ export const template = defineAtom(
     // (v2 compiles template literals to `+`; this op is for v1 ASTs.)
     // Each placeholder's value is resolved once, from the template's OWN vars — `{{constructor}}`
     // read the inherited `Object` and printed its source.
+    // `vars` is a record of expressions, or one expression that gives the record
+    const whole = vars !== null && typeof vars === 'object' && '$expr' in vars
+    const given = whole ? resolveValue(vars, ctx) : undefined
+    const valueOf = (key: string) =>
+      whole ? ownValue(given, key) : resolveValue(ownValue(vars, key), ctx)
     const values = new NameMap<unknown>()
     let placeholders = 0
     let bound = resolvedTmpl.length * 2 + 64
     for (const [, key] of resolvedTmpl.matchAll(/\{\{(\w+)\}\}/g)) {
       admitName(ctx, key, 'a placeholder name', 'template')
-      if (!values.has(key))
-        values.set(key, resolveValue(ownValue(vars, key), ctx) ?? '')
+      if (!values.has(key)) values.set(key, valueOf(key) ?? '')
       bound += stringFormBound(ctx, values.get(key)) // every occurrence is a copy
       placeholders++
     }
@@ -10782,6 +10909,7 @@ export const agentRun = defineAtom(
         // poison — the caller's entries by choosing the same key.
         memo: new NameMap(),
         output: undefined,
+        returned: false,
         error: undefined,
         // A sub-agent is an AGENT, under the agent's return rule — never a callback's
         // exemption inherited from the `map` it was started in.
@@ -10836,6 +10964,7 @@ export const agentRun = defineAtom(
         // poison — the caller's entries by choosing the same key.
         memo: new NameMap(),
         output: undefined,
+        returned: false,
         error: undefined,
         // A sub-agent is an AGENT, under the agent's return rule — never a callback's
         // exemption inherited from the `map` it was started in.
@@ -11101,9 +11230,17 @@ export const runCode = defineAtom(
           : resolvedArgs
       ownRoots(childCtx, childCtx.memo, childCtx.args)
       childCtx.output = undefined
+      childCtx.returned = false
       childCtx.localCall = false // dynamic code is an agent, whatever scope started it
       childCtx.runCodeDepth = currentDepth + 1 // Increment depth for nested calls
 
+      holdToContract(
+        ctx,
+        (ast as any).inputSchema,
+        resolvedArgs,
+        'input',
+        'runCode'
+      )
       // Execute the transpiled code in the child context
       await seq.exec(ast as any, childCtx)
 
@@ -11115,6 +11252,13 @@ export const runCode = defineAtom(
         return
       }
 
+      holdToContract(
+        ctx,
+        (ast as any).outputSchema,
+        childCtx.output,
+        'result',
+        'runCode'
+      )
       // Return the output from the dynamic code
       return childCtx.output
     } finally {
@@ -11639,22 +11783,18 @@ function holdToContract(
   ctx: RuntimeContext,
   schema: unknown,
   value: unknown,
-  which: 'input' | 'result'
+  which: 'input' | 'result',
+  op = 'agentRun'
 ): void {
   if (schema === undefined) return
-  const { schema: admitted, work } = toCheck(
-    ctx,
-    value,
-    schema,
-    'agentRun',
-    false
-  )
+  const whose = op === 'agentRun' ? "sub-agent's" : "program's"
+  const { schema: admitted, work } = toCheck(ctx, value, schema, op, false)
   if (!checkSchema(value, admitted, undefined, work))
     throw new AgentError(
       which === 'input'
-        ? "Input validation failed: the sub-agent's arguments do not match its declared inputs"
-        : "Result does not match the sub-agent's declared result type",
-      'agentRun'
+        ? `Input validation failed: the ${whose} arguments do not match its declared inputs`
+        : `Result does not match the ${whose} declared result type`,
+      op
     )
 }
 

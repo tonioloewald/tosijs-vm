@@ -401,6 +401,8 @@ export interface TransformContext {
   helperTransforming?: Set<string>
   /** Every function's declared return annotation (source), by name: helpers' are enforced. */
   helperReturnTypes?: Record<string, string>
+  /** Compiling a helper's or a callback's body: its `return` is not the agent's. */
+  inner?: boolean
   /**
    * Inside a helper with a declared result, its name and the result's JSON Schema: each
    * `return` checks its value against it (2026-11-14). Cleared in callback bodies, whose
@@ -427,6 +429,7 @@ export function createChildContext(parent: TransformContext): TransformContext {
     builderCalls: parent.builderCalls,
     helperReturnTypes: parent.helperReturnTypes,
     returnCheck: parent.returnCheck,
+    inner: parent.inner,
   }
 }
 

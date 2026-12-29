@@ -957,25 +957,6 @@ function transformExpressionStatement(
 
   // Function call (side effect)
   if (expr.type === 'CallExpression') {
-    // `Object.assign(o, x)` as a statement does nothing in AJS: it returns a NEW object and
-    // never changes `o`, so its result is the whole effect, and here it is discarded (#4107).
-    const callee = (expr as any).callee
-    if (
-      callee?.type === 'MemberExpression' &&
-      callee.object?.type === 'Identifier' &&
-      callee.object.name === 'Object' &&
-      callee.property?.name === 'assign'
-    ) {
-      const target = (expr as any).arguments[0]
-      const name = target?.type === 'Identifier' ? target.name : 'o'
-      ctx.warnings.push({
-        message:
-          `Object.assign does not change its first argument in AJS; it returns a new object, ` +
-          `and this statement discards it. Keep the result: ${name} = Object.assign(${name}, …)`,
-        line: getLocation(stmt).line,
-        column: getLocation(stmt).column,
-      })
-    }
     const { step, resultVar } = transformExpressionToStep(
       consoleAtomCall(expr as CallExpression, ctx) ?? expr,
       ctx
@@ -1768,7 +1749,11 @@ function transformReturnStatement(
 ): BaseNode | BaseNode[] {
   if (ctx.returnCheck) return checkedHelperReturn(stmt, ctx, ctx.returnCheck)
   if (!stmt.argument) {
-    return { op: 'return', value: {} }
+    // an agent returns an object; a helper or a callback, nothing, as in JavaScript
+    return {
+      op: 'return',
+      value: ctx.inner ? { $expr: 'ident', name: 'undefined' } : {},
+    }
   }
 
   // Check if the return expression requires a preceding step (e.g., atom call)
@@ -2449,6 +2434,7 @@ function ensureHelperTransformed(
       helperTransforming: ctx.helperTransforming,
       helperReturnTypes: ctx.helperReturnTypes,
       returnCheck: helperReturnCheck(name, fn, ctx),
+      inner: true,
     }
     // The declared result's schema is bound ONCE, at the helper's entry, and every return's
     // check names it: emitted at each return, the AST grew as returns × schema, so 8 KB of
@@ -2514,6 +2500,7 @@ function transformMethodCall(
 
         const childCtx = createChildContext(ctx)
         childCtx.returnCheck = undefined // a callback's return is its own
+        childCtx.inner = true
         childCtx.locals.set(paramName, { kind: 'any' })
 
         let steps: BaseNode[]
@@ -2532,6 +2519,7 @@ function transformMethodCall(
             ),
             ...transformBlock(callback.body, childCtx),
           ]
+          endCallback(steps, [paramName])
         } else {
           // Expression body: x => x * 2
           const { step, resultVar: exprResult } = transformExpressionToStep(
@@ -2571,6 +2559,7 @@ function transformMethodCall(
 
         const childCtx = createChildContext(ctx)
         childCtx.returnCheck = undefined // a callback's return is its own
+        childCtx.inner = true
         childCtx.locals.set(paramName, { kind: 'any' })
 
         // For filter, the callback should return a boolean expression
@@ -2616,6 +2605,7 @@ function transformMethodCall(
 
         const childCtx = createChildContext(ctx)
         childCtx.returnCheck = undefined // a callback's return is its own
+        childCtx.inner = true
         childCtx.locals.set(paramName, { kind: 'any' })
 
         let condition: any
@@ -2660,6 +2650,7 @@ function transformMethodCall(
 
         const childCtx = createChildContext(ctx)
         childCtx.returnCheck = undefined // a callback's return is its own
+        childCtx.inner = true
         childCtx.locals.set(accName, { kind: 'any' })
         childCtx.locals.set(itemName, { kind: 'any' })
 
@@ -2679,6 +2670,7 @@ function transformMethodCall(
             ),
             ...transformBlock(callback.body, childCtx),
           ]
+          endCallback(steps, [accName, itemName])
         } else {
           // Expression body: (acc, x) => acc + x
           const { step, resultVar: exprResult } = transformExpressionToStep(
@@ -2823,6 +2815,23 @@ function refuseCallbackParams(
         param,
         `A parameter of a '${method}' callback must be a plain name. Name the item, and read what you need from it: (item) => item.name`
       )
+}
+
+/**
+ * End a callback's block that may run out without a `return`, if it has a `result` of its own. The VM
+ * takes that name for the callback's answer, since it is how an expression body gives one, and
+ * JavaScript's answer is undefined.
+ */
+function endCallback(steps: BaseNode[], params: string[]): void {
+  if (steps[steps.length - 1]?.op === 'return') return
+  const binds = (st: any) =>
+    (st.key === 'result' && st.op !== 'varAssign') ||
+    (st.result === 'result' && !st.resultAssign)
+  if (params.includes('result') || steps.some(binds))
+    steps.push({
+      op: 'return',
+      value: { $expr: 'ident', name: 'undefined' },
+    } as BaseNode)
 }
 
 /** A callback method's callback must be written in place, not passed by name (#4107). */

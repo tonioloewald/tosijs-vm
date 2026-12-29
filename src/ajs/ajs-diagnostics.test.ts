@@ -81,10 +81,10 @@ describe('AJS diagnostics (#4107)', () => {
       )
     ).toMatch(/'helper' is the entry[\s\S]*move it to the end/)
   })
-  it('(12) a discarded Object.assign is warned about', () => {
+  it('(12) a bare Object.assign changes its first argument, so it is not warned about', () => {
     expect(
       warned('function f(o: {}) { Object.assign(o, { a: 1 }); return { o } }')
-    ).toMatch(/o = Object\.assign\(o, …\)/)
+    ).toBe('')
   })
   it('(13) assigning a const is refused at transpile time', () => {
     expect(

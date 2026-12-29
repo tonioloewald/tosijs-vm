@@ -32,7 +32,7 @@ export const textBytes = (text: string): number =>
 /** Does a slot hold a pointer to this number, not the number? */
 export const isFraction = (x: number): boolean => (x | 0) !== x
 
-const isIndexText = (k: unknown): boolean =>
+export const isIndexText = (k: unknown): boolean =>
   isNumberText(k) && ((k as string).length === 1 || (k as string)[0] !== '0')
 
 /**
