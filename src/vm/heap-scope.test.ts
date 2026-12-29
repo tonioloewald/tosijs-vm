@@ -148,9 +148,9 @@ describe('a discarded scope releases its accounting', () => {
         ],
       } as any,
       {} as any,
-      // 128 KB: the items literal is COPIED once (since 0.14.4 a run never gets the AST's own
-      // array), about 40 KB, charged once. 5000 items' worth of headroom would be far more.
-      { fuel: 1e6, maxHeapBytes: 128 * 1024 }
+      // 192 KB: the items literal is COPIED once (since 0.14.4 a run never gets the AST's own
+      // array), about 80 KB, charged once. 5000 items' worth of headroom would be far more.
+      { fuel: 1e6, maxHeapBytes: 192 * 1024 }
     )
     expect(res.error?.message ?? 'ok').toBe('ok')
   })

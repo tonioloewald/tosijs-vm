@@ -2436,13 +2436,13 @@ function holdRoot(ctx: RuntimeContext, ...holders: unknown[]): VoidFunction {
 /**
  * Something the run keeps until it ends (its default store, its warnings, its trace: roots
  * registered by vm.run) grew by `bytes`: charged to the estimate like a bind, refused past the
- * ceiling (0.14.4 security review M7).
+ * ceiling (0.14.4 security review M7). `pending` is what no root holds yet, or [] where one does, and
+ * `bytes` must have it too: naming it only lets a measurement find it.
  */
 function holdForRun(
   ctx: RuntimeContext,
   bytes: number,
   op: string,
-  /** What no root holds yet, or [] where one does. `bytes` must have it too: this only finds it again. */
   pending: unknown[],
   /** Of `bytes`, what is not made yet, so that no measurement can see it (see `chargeHeap`). */
   unmade = 0
@@ -2477,7 +2477,7 @@ function holdMessage(
   value: unknown,
   op: string,
   place: number,
-  /** Of the value's bytes, what the running step has in flight. */
+  /** Of its bytes, what the running step has in flight. */
   inFlight = 0
 ): void {
   if (!chargeInsertion(ctx, [value], op, place, inFlight))
@@ -6314,6 +6314,8 @@ function receiverRoot(node: any, ctx: RuntimeContext): string | undefined {
  * measurement corrects before any run fails. The same walk refuses a value that is not guest
  * data; doing it BEFORE the insertion means a refused value is never left inside a structure a
  * guest `catch` could reach (seventeenth re-review). `restampReceiver` runs after.
+ *
+ * `inFlight` is the part of all this that the running step has in flight already: see `chargeHeap`.
  */
 function chargeInsertion(
   ctx: RuntimeContext,
@@ -6321,10 +6323,9 @@ function chargeInsertion(
   op: string,
   /**
    * What the insertion makes beside them: slots, names, copies. ONE charge for all of it: a second one,
-   * made while the values are still in nobody's hands, may measure, and would forget them.
+   * made while nothing holds the values yet, may measure, and would forget them.
    */
   more = 0,
-  /** Of all this, what the running step has in flight already (see `chargeHeap`). */
   inFlight = 0
 ): boolean {
   const cap = ctx.maxHeapBytes ?? MAX_HEAP_BYTES
