@@ -39,6 +39,9 @@ Programs you have stored keep running: both versions of the format are read as b
   while it is held; the copy of its input a sub-agent gets; and with `trace: true`, the events and the
   copies they keep. A run that came close to its ceiling may be refused: raise `maxHeapBytes`. Building
   objects with many keys also takes more fuel, up to twice as much.
+- **Known: `maxHeapBytes` is an estimate.** The engine can hold up to about 7 times as much for a program
+  written to do that, and about twice for ordinary data. 0.14 is the same. The guide says how much
+  [headroom](https://vm.tosijs.net/vm-budgets/#leave-headroom) to leave.
 - **A trace event's `input` is a copy.** It was the program's own object, so a host that edited one, to
   redact it say, changed what the program did when run again.
 - **`agentRun`, `runCode`, `memoize` and `cache` have no timeout of their own.** They had one second, so a
