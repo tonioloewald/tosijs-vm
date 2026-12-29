@@ -24,7 +24,12 @@ import {
 } from 'tosijs-pattern'
 // The VM by its package name, as a host imports it: the bundle keeps it EXTERNAL, so the atoms
 // are defined by the one VM the host's AgentVM comes from, never by a second copy.
-import { defineAtom, AgentError, type RuntimeContext } from 'tosijs-vm/ast'
+import {
+  allocate,
+  defineAtom,
+  AgentError,
+  type RuntimeContext,
+} from 'tosijs-vm/ast'
 
 /**
  * For this package's own compiler, which is not in this version; tjs-lang's ignores `builders`. Until
@@ -97,7 +102,10 @@ function metered<T>(
   ctx: RuntimeContext,
   op: string,
   pattern: unknown,
-  run: (p: Pattern, options: Options) => T
+  run: (
+    p: Pattern,
+    options: Options & { maxSteps: number; meter: { steps: number } }
+  ) => T
 ): T {
   // tosijs-pattern refuses what is not a pattern, with a bounded message; the VM reduces any
   // error an atom throws where it enters guest scope
@@ -134,6 +142,50 @@ function metered<T>(
   }
   charge()
   return out
+}
+
+/** A match as an object, its captures' two objects included, before its text. */
+const MATCH_BYTES = 512
+/** What the engine may build for a match in one step: a piece of a capture's value. */
+const BYTES_PER_MATCH_STEP = 16
+/** A piece of the text, in a list. */
+const PIECE_BYTES = 64
+
+/**
+ * Every match, as `findAll` finds them, each allowed for as it is found. The library's own builds
+ * the whole list first, and a short pattern on a long text is a hundred thousand matches.
+ */
+function* eachMatch(
+  ctx: RuntimeContext,
+  op: string,
+  p: Pattern,
+  text: string,
+  { maxSteps, meter }: { maxSteps: number; meter: { steps: number } }
+) {
+  let from = 0
+  while (from <= text.length) {
+    const before = meter.steps
+    const m = p.find(text, {
+      maxSteps: Math.max(1, maxSteps - before),
+      meter,
+      from,
+    })
+    if (!m) return
+    let chars = m.text.length
+    for (const name of Object.keys(m.texts))
+      chars += String((m.texts as Record<string, unknown>)[name]).length
+    allocate(
+      ctx,
+      MATCH_BYTES + 2 * chars + (meter.steps - before) * BYTES_PER_MATCH_STEP,
+      op
+    )
+    yield m
+    // an empty match is not found twice: the next try starts one whole character past it
+    from =
+      m.end > m.start
+        ? m.end
+        : m.end + ((text.codePointAt(m.end) ?? 0) > 0xffff ? 2 : 1)
+  }
 }
 
 // --- schemas: plain JSON Schema, as a host would write them ----------------------------------
@@ -228,9 +280,12 @@ export const patternAtoms = {
     input(),
     { type: 'array', items: MATCH },
     async ({ pattern, text }: { pattern: unknown; text: string }, ctx) =>
-      metered(ctx, 'patternFindAll', pattern, (p, o) =>
-        p.findAll(text, o).map(matchData)
-      ),
+      metered(ctx, 'patternFindAll', pattern, (p, o) => {
+        const out = []
+        for (const m of eachMatch(ctx, 'patternFindAll', p, text, o))
+          out.push(matchData(m))
+        return out
+      }),
     options('Every match in the text, in order, none overlapping.')
   ),
   patternReplaceAll: defineAtom(
@@ -245,9 +300,28 @@ export const patternAtoms = {
       }: { pattern: unknown; text: string; with: string },
       ctx
     ) =>
-      metered(ctx, 'patternReplaceAll', pattern, (p, o) =>
-        p.replaceAll(text, replacement, o)
-      ),
+      metered(ctx, 'patternReplaceAll', pattern, (p, o) => {
+        // Found once to allow for what replacing builds, and again to replace: the library lists
+        // every match before it writes one.
+        const inserts = replacement.split('{').length - 1
+        for (const m of eachMatch(ctx, 'patternReplaceAll', p, text, o)) {
+          let longest = 0
+          for (const name of Object.keys(m.texts))
+            longest = Math.max(
+              longest,
+              String((m.texts as Record<string, unknown>)[name]).length
+            )
+          allocate(
+            ctx,
+            2 * (replacement.length + inserts * longest) + 1,
+            'patternReplaceAll'
+          )
+        }
+        return p.replaceAll(text, replacement, {
+          meter: o.meter,
+          maxSteps: Math.max(1, o.maxSteps - o.meter.steps),
+        })
+      }),
     options(
       'The text with every match replaced. `with` is a template: {name} inserts a capture.'
     )
@@ -257,7 +331,18 @@ export const patternAtoms = {
     input(),
     { type: 'array', items: TEXT },
     async ({ pattern, text }: { pattern: unknown; text: string }, ctx) =>
-      metered(ctx, 'patternSplit', pattern, (p, o) => p.split(text, o)),
+      metered(ctx, 'patternSplit', pattern, (p, o) => {
+        const out: string[] = []
+        let last = 0
+        for (const m of eachMatch(ctx, 'patternSplit', p, text, o)) {
+          if (m.end === m.start) continue
+          allocate(ctx, PIECE_BYTES + 2 * (m.start - last), 'patternSplit')
+          out.push(text.slice(last, m.start))
+          last = m.end
+        }
+        out.push(text.slice(last))
+        return out
+      }),
     options('The pieces of the text between matches.')
   ),
   patternParse: defineAtom(

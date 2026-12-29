@@ -262,6 +262,8 @@ describe('the bill', () => {
         fuel: 1e9,
         argsMaxBytes: 64 * 1024 * 1024,
         membraneMaxBytes: 64 * 1024 * 1024,
+        // or the matches stop it first
+        maxHeapBytes: 1e9,
       }
     )
     expect(String(r.error?.message)).toMatch(/took more than 2000000 steps/)

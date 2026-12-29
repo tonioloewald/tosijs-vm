@@ -12,6 +12,7 @@ import {
   SET_MEMBER_BYTES,
   V8_HASHED_LENGTH,
 } from './guest-key-map'
+import { sha256Hex } from '../sha256'
 import {
   ENTRY_BYTES,
   FRACTION_BYTES,
@@ -571,6 +572,8 @@ export interface RuntimeContext {
   agentDepth?: number // Sub-agents (agentRun's in-VM routes) this run is nested in
   /** Scopes and helper calls this context is nested in (see STACK_BREAK_EVERY). */
   depth?: number
+  /** Steps that have started here, or where this context was made, and not ended. */
+  running?: number
   localCall?: boolean // Inside a callLocal helper body — return may be a non-object scalar
   helpers?: Record<string, { steps: any[]; paramNames: string[] }> // Local helper bodies, called by name
   callDepth?: number // Helper call nesting depth — guards against host-stack overflow on deep recursion
@@ -1804,6 +1807,11 @@ function readArrayData(
       reason:
         'capability return has an array whose length is not a valid array length',
     }
+  // Every slot takes 8 bytes, a gap's too, so a length can be over by itself. Found by reading the
+  // slots, `new Array(1e9)` was billed for all of them, and a catchable refusal ended the run.
+  // Billed as a full list is, which is read until it is over.
+  if (startBytes + len * 8 > meter.maxBytes)
+    return overBudget(meter, meter.maxBytes + 8)
   // built with a null prototype (see `membraneValue`): its index writes cannot reach an inherited
   // setter on Array.prototype
   const copy: unknown[] = Object.setPrototypeOf([], null)
@@ -2522,7 +2530,7 @@ function diffObjects(
     const beforeVal = before[key]
     const afterVal = after[key]
 
-    if (afterVal !== beforeVal) {
+    if (!Object.is(afterVal, beforeVal)) {
       // For simplicity in tracing, we'll just show the new value.
       // A more complex diff could show { before: ..., after: ... }.
       setGuestKey(diff, key, afterVal)
@@ -2566,6 +2574,16 @@ function ownValue(obj: any, key: string): unknown {
   return obj != null && Object.prototype.hasOwnProperty.call(obj, key)
     ? obj[key]
     : undefined
+}
+
+/**
+ * One field of what a HOST returned, before the reply is copied: a data property of its own, or
+ * undefined. A getter is host code, and is never run.
+ */
+function replyField(reply: unknown, key: string): unknown {
+  if (reply === null || typeof reply !== 'object') return undefined
+  const d = Object.getOwnPropertyDescriptor(reply, key)
+  return d && 'value' in d ? d.value : undefined
 }
 
 /**
@@ -3178,7 +3196,8 @@ export const DATE_METHODS: Record<
     const d = new globalThis.Date(this.timestamp)
     // the keywords are case-insensitive: the LLM prompt taught `format('iso')` while this
     // matched only 'ISO', and returned the string 'iso'
-    const keyword = fmt.toLowerCase()
+    // (the longest is four characters: longer text is a pattern, and is not converted)
+    const keyword = fmt.length > 4 ? '' : fmt.toLowerCase()
     if (keyword === 'iso') return d.toISOString()
     if (keyword === 'date') return d.toISOString().split('T')[0]
     if (keyword === 'time') return d.toISOString().split('T')[1].split('.')[0]
@@ -7912,6 +7931,18 @@ function admitIoInputSchema(
           "uses format 'uri' (s.url): the host's URL parser costs more than the boundary can " +
             "charge on a guest-chosen string; declare s.string and check the URL in the atom's body"
         )
+      if (asSchema && Object.prototype.hasOwnProperty.call(v, 'format')) {
+        const format = Object.getOwnPropertyDescriptor(v, 'format')!.value
+        if (format !== undefined && !GUEST_FORMATS.has(format))
+          refuse(
+            `uses format '${quoted(
+              format
+            )}', which the VM does not check, so it would not be ` +
+              `enforced; check it in the atom's body (the VM checks ${[
+                ...GUEST_FORMATS,
+              ].join(', ')})`
+          )
+      }
       const out: Record<string, unknown> = Object.create(null)
       for (const key of Object.keys(v)) {
         const d = Object.getOwnPropertyDescriptor(v, key)!
@@ -8071,7 +8102,13 @@ export function defineAtom<I extends Record<string, any>, O = any>(
       // steps were fast (0.14.4 review M12 made them O(1); they had yielded only because they
       // were slow). An await every STACK_BREAK_EVERY levels unwinds the chain, so the native
       // stack holds at most that many levels however deep the program nests.
-      if (ctx.depth !== undefined && ctx.depth % STACK_BREAK_EVERY === 0)
+      // And at every STACK_BREAK_EVERY steps inside each other: a `seq`, or a version 1 block,
+      // makes no scope.
+      const running = ctx.running ?? 0
+      if (
+        (ctx.depth !== undefined && ctx.depth % STACK_BREAK_EVERY === 0) ||
+        running % STACK_BREAK_EVERY === STACK_BREAK_EVERY - 1
+      )
         await undefined
       // Skip if already in error state (monadic flow)
       if (ctx.error) return
@@ -8086,6 +8123,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
 
       // whether this is the VM's own atom (see isCoreAtom): asked once per step
       const core = isCoreAtom(op, atom as AtomDef)
+      ctx.running = running + 1
       try {
         // 2a. Quota — checked BEFORE fuel and before execution, so an exhausted quota
         // costs nothing and cannot have already made the call it was meant to prevent.
@@ -8434,6 +8472,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         // allocation gate) already names the operation that failed — keep it.
         ctx.error = e instanceof AgentError ? e : new AgentError(error, op, e)
       } finally {
+        ctx.running = running
         // --- Tracing End ---
         if (ctx.trace && stateBefore) {
           const stateDiff = diffObjects(stateBefore, ctx.state)
@@ -10296,7 +10335,17 @@ export const fetch = defineAtom(
       )
 
     // Get current depth from context (set by receiving endpoint)
-    const currentDepth: number = ctx.context?.requestDepth ?? 0
+    // often read from a request's header, which a caller chose: `NaN` and -1000 passed the check
+    // below, and '3' went on as '31'
+    const currentDepth: unknown = ctx.context?.requestDepth ?? 0
+    if (
+      typeof currentDepth !== 'number' ||
+      !Number.isInteger(currentDepth) ||
+      currentDepth < 0
+    )
+      throw new Error(
+        'httpFetch: context.requestDepth must be a whole number, 0 or more'
+      )
 
     // Check depth limit
     if (currentDepth >= MAX_AGENT_DEPTH) {
@@ -10844,17 +10893,11 @@ export const agentRun = defineAtom(
     })
 
     // Check if this is a RunResult (has fuelUsed property) - unwrap it
-    if (
-      result &&
-      typeof result === 'object' &&
-      'fuelUsed' in result &&
-      typeof result.fuelUsed === 'number'
-    ) {
+    if (typeof replyField(result, 'fuelUsed') === 'number') {
       // It's a RunResult - check for error and propagate
-      if (result.error) {
-        throw new Error(reduceThrown(result.error) || 'Sub-agent failed')
-      }
-      return result.result
+      const failure = replyField(result, 'error')
+      if (failure) throw new Error(reduceThrown(failure) || 'Sub-agent failed')
+      return replyField(result, 'result')
     }
 
     return result
@@ -11270,13 +11313,17 @@ export const cache = defineAtom(
       // or capabilities handle TTL?
       // Standard KV doesn't enforce TTL usually unless Redis.
       // We implement soft TTL logic wrapper here.
-      if (typeof cached === 'object' && cached._exp) {
+      if (
+        typeof cached === 'object' &&
+        Object.prototype.hasOwnProperty.call(cached, '_exp')
+      ) {
         // Only a NUMBER is an expiry. A guest can write `cache:<key>` itself (`storeSet`), and
         // `<` on an array converts it, expanded per path for a shared one: seconds and GBs for
         // a few fuel, through the run's default store (0.14.5 re-review R1). Anything else is
         // an entry this atom did not write: a miss, recomputed and overwritten.
-        const exp: unknown = cached._exp
-        if (typeof exp === 'number' && cacheNow(ctx) < exp) return cached.val
+        const exp = replyField(cached, '_exp')
+        if (typeof exp === 'number' && cacheNow(ctx) < exp)
+          return replyField(cached, 'val')
         // Expired, or not an expiry
       } else {
         // No expiry metadata, assume valid if exists (or legacy data)
@@ -11462,14 +11509,10 @@ async function digestHex(str: string, algo: string): Promise<string> {
     return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('')
   }
 
-  // Fallback for environments without crypto.subtle
-  let hash = 0
-  for (let i = 0; i < str.length; i++) {
-    const char = str.charCodeAt(i)
-    hash = (hash << 5) - hash + char
-    hash |= 0 // Convert to 32bit integer
-  }
-  return String(hash)
+  // No WebCrypto, as on a page served over plain http. SHA-256 is our own; the others are refused:
+  // this returned a 32-bit checksum whichever digest was asked for.
+  if (algo === 'SHA-256') return sha256Hex(str)
+  throw new Error(`hash: ${algo} is not available here. SHA-256 always is`)
 }
 
 export const hash = defineAtom(

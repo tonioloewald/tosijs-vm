@@ -119,6 +119,10 @@ const SHORT_LITERAL =
 /** `file › enclosing › method › receiver` → how many such sites, and why no guest makes it slow. */
 const ALLOWED: Record<string, { n: number; why: string }> = {
   // --- the three the VM is built on
+  'src/pattern/index.ts › inserts › split › replacement': {
+    n: 1,
+    why: SHORT_LITERAL,
+  },
   'src/vm/schema-check.ts › at › indexOf › v': {
     n: 1,
     why: "the `email` format looking for one '@': a one-character needle written there, so one pass over the value, which the loop above it has just read in full; the value is one a caller of the check has charged for by size (the method table, the membrane, argument admission)",
@@ -356,6 +360,8 @@ const HOST_NAMES: Record<string, string> = {
   'new DOMException': KEEPS,
   'new SyntaxError': KEEPS,
   'Array.isArray': NO_TEXT,
+  'Object.is':
+    'compares two values, once a name a traced step changed: text by its characters, as `!==` did',
   'ArrayBuffer.isView': NO_TEXT,
   'Number.isInteger': NO_TEXT,
   'Number.isSafeInteger': NO_TEXT,
@@ -529,9 +535,7 @@ const HOST_METHODS: Record<string, string> = {
   'Pattern.matches': PATTERN_ENGINE,
   'Pattern.occursIn': PATTERN_ENGINE,
   'Pattern.find': PATTERN_ENGINE,
-  'Pattern.findAll': PATTERN_ENGINE,
   'Pattern.replaceAll': PATTERN_ENGINE,
-  'Pattern.split': PATTERN_ENGINE,
   'Pattern.parse': PATTERN_ENGINE,
   'RegExp.test': OWN_PATTERN,
   'RegExp.exec': OWN_PATTERN,
@@ -1143,8 +1147,8 @@ describe('no method of a host value is handed a guest string without a bound', (
   const found = hostMethodCalls(FILES)
 
   it('the scan sees the calls (apparatus)', () => {
-    expect(found.kinds['Pattern.findAll']).toBe(1)
-    expect(found.sites['Pattern.findAll'][0]).toMatch(
+    expect(found.kinds['Pattern.replaceAll']).toBe(1)
+    expect(found.sites['Pattern.replaceAll'][0]).toMatch(
       /^src\/pattern\/index\.ts:\d+$/
     )
     expect(found.kinds['Function.apply']).toBe(2)

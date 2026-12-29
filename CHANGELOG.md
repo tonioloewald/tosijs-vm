@@ -54,6 +54,16 @@ Programs you have stored keep running: both versions of the format are read as b
 - **BREAKING: `omit` refuses text**, as `merge` does.
 - **A value that holds itself ends the run with an error** in `flat` and in a host atom's cost function.
   Both could hang.
+- **BREAKING: `defineAtom` refuses a schema `format` the VM doesn't check**, such as `ipv6` or `time`. It
+  was accepted and never enforced. The VM checks `email`, `uuid`, `ipv4`, `date`, `date-time` and `emoji`.
+- **BREAKING: `context.requestDepth` must be a whole number, 0 or more**, or `httpFetch` is refused. If you
+  read it from a request's header, check it there: `NaN` switched the guard against endless calls off.
+- **BREAKING: `hash` never returns a weaker digest than it was asked for.** Where there is no WebCrypto, as
+  on a page served over plain http, SHA-256 still works and the others are refused. All returned a 32-bit
+  number.
+- **`patternFindAll`, `patternSplit` and `patternReplaceAll` stop at `maxHeapBytes`** as they find matches,
+  and each match costs fuel for the memory it takes. `patternReplaceAll` searches twice, and pays for both.
+- **A program nested thousands of blocks deep runs.** Blocks of version 1 overflowed the stack at about 600.
 - **`isBlockedUrl` reads more ways to write a private address**, and no longer blocks a name that only
   starts like one, such as `10.example.com`.
 - **A trace event's `input` is a copy.** It was the program's own object, so a host that edited one, to
