@@ -29,6 +29,7 @@ const fetchSrc = (url: string) =>
 // records how much of itself was actually pulled
 let pulled = 0
 const server = Bun.serve({
+  hostname: '127.0.0.1',
   port: 0,
   fetch(req) {
     const u = new URL(req.url)
@@ -169,6 +170,7 @@ const seen: Array<{
 }> = []
 let loops = 0
 const other = Bun.serve({
+  hostname: '127.0.0.1',
   port: 0,
   fetch(req) {
     const u = new URL(req.url)
@@ -182,6 +184,7 @@ const other = Bun.serve({
   },
 })
 const origin = Bun.serve({
+  hostname: '127.0.0.1',
   port: 0,
   fetch(req) {
     const u = new URL(req.url)
