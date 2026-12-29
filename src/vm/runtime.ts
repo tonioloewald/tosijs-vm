@@ -3594,7 +3594,8 @@ interface Sig {
   work: Work
 }
 
-type WorkFn = (r: any, a: any[]) => number
+/** Units of work: returned, or paid as they are found where finding them all is itself much work. */
+type WorkFn = (r: any, a: any[], pay: (units: number) => void) => number
 type Work = WorkFn | `output: ${string}` | `constant: ${string}` | 'vm'
 /** A signature before its work is declared: what the shape helpers build. */
 type SigBase = Omit<Sig, 'work'>
@@ -3608,9 +3609,11 @@ function chargeWork(
   op: string
 ): void {
   if (typeof sig.work !== 'function' || !ctx.fuel) return
-  const units = sig.work(receiver, args)
-  if ((ctx.fuel.current -= units * STRING_FUEL_PER_CHAR) <= 0)
-    throw new AgentError('Out of Fuel', op)
+  const pay = (units: number) => {
+    if ((ctx.fuel.current -= units * STRING_FUEL_PER_CHAR) <= 0)
+      throw new AgentError('Out of Fuel', op)
+  }
+  pay(sig.work(receiver, args, pay))
 }
 
 /**
@@ -3649,10 +3652,22 @@ const SCAN_A = (_r: unknown, a: unknown[]): number => lengthOf(a[0])
  * M11).
  */
 const KEYS_A = (_r: unknown, a: unknown[]): number => {
-  const x = a[0]
-  if (Array.isArray(x)) return 30 * x.length
-  if (x === null || typeof x !== 'object') return 0
-  return 30 * Object.keys(x).length
+  return KEY_WORK * keyCount(a[0])
+}
+const KEY_WORK = 30
+/**
+ * The same for all of its arguments. Each is paid for before the next is looked at, and one named again
+ * is not looked at again, though its keys are copied again: a program can name one object ten thousand
+ * times, and it was listed ten thousand times before any fuel was taken.
+ */
+const KEYS_ALL: WorkFn = (_r, a, pay) => {
+  const counts = new Map<unknown, number>()
+  for (const x of a) {
+    let count = counts.get(x)
+    if (count === undefined) counts.set(x, (count = keyCount(x)))
+    pay(KEY_WORK * count)
+  }
+  return 0
 }
 /** Scans (or moves) its receiver's elements. */
 const SCAN_R = (r: unknown): number => lengthOf(r)
@@ -4151,10 +4166,8 @@ const SIGS: Record<string, Record<string, Sig>> = {
     diff: SET_PAIR,
   },
   date: {
-    add: fixed(
-      CONST_SIG(WRAPPER_BYTES, 'amounts'),
-      'date arithmetic on a fixed set of fields'
-    ),
+    // it reads a fixed set of fields, once every one has been looked at
+    add: scans(CONST_SIG(WRAPPER_BYTES, 'amounts'), KEYS_A),
     diff: scans(NONE_SIG('dateLike', 'str?'), SCAN_A),
     isBefore: scans(NONE_SIG('dateLike'), SCAN_A),
     isAfter: scans(NONE_SIG('dateLike'), SCAN_A),
@@ -4323,7 +4336,7 @@ const SIGS: Record<string, Record<string, Sig>> = {
       args: ['objOrArr'],
       rest: 'objOrArr',
       bound: (_r, a) => mergedBytes(a) + 64,
-      work: (_r, a) => sumOf(a, (x) => KEYS_A(undefined, [x])),
+      work: KEYS_ALL,
     },
     fromEntries: {
       args: ['entries'],
@@ -4627,7 +4640,12 @@ const KIND_NAMES: Record<string, string> = {
  * has its declared type, and the call's allocation — bounded from those same operands — is
  * returned for the caller to charge before it runs (I1), or `'vm'` for a VM-implemented method.
  */
-function signatureOf(receiver: unknown, method: string, args: unknown[]): Sig {
+function signatureOf(
+  ctx: RuntimeContext,
+  receiver: unknown,
+  method: string,
+  args: unknown[]
+): Sig {
   const kind = kindOf(receiver)
   // OWN entries only: `SIGS.number.hasOwnProperty` is Object.prototype's function, not a Sig
   const table = Object.prototype.hasOwnProperty.call(SIGS, kind)
@@ -4644,7 +4662,7 @@ function signatureOf(receiver: unknown, method: string, args: unknown[]): Sig {
       }`,
       `expr.${method}`
     )
-  checkArgs(sig, args, `${method}()`, `expr.${method}`)
+  checkArgs(ctx, sig, args, `${method}()`, `expr.${method}`)
   return sig
 }
 
@@ -4662,6 +4680,17 @@ function priceOf(
 
 /** Units for looking at one element or key of what a call was given: up to 31 ns, measured. */
 const LOOK_UNITS = 9
+
+/** Pay for what a refusal looked at: each thing once, and none that there is no fuel left to look at. */
+function payLook(ctx: RuntimeContext, inputs: unknown[]): void {
+  if (!ctx.fuel) return
+  // objects only: text has no keys, and a native Set finds some texts slowly
+  const looked = inputs.filter((x) => x !== null && typeof x === 'object')
+  for (const x of new Set(looked)) {
+    if (ctx.fuel.current <= 0) return
+    ctx.fuel.current -= keyCount(x) * LOOK_UNITS * STRING_FUEL_PER_CHAR
+  }
+}
 
 /**
  * THE one way an operation priced by its inputs is allowed: priced, and its price paid. False where the
@@ -4683,9 +4712,7 @@ function allowPriced(
     allocate(ctx, bytes, op)
     return true
   } catch (e) {
-    if (ctx.fuel)
-      ctx.fuel.current -=
-        sumOf(inputs, keyCount) * LOOK_UNITS * STRING_FUEL_PER_CHAR
+    payLook(ctx, inputs)
     throw e
   }
 }
@@ -4705,7 +4732,13 @@ const allowCall = (
     op
   )
 
-function checkArgs(sig: Sig, args: unknown[], what: string, op: string): void {
+function checkArgs(
+  ctx: RuntimeContext,
+  sig: Sig,
+  args: unknown[],
+  what: string,
+  op: string
+): void {
   if (args.length > sig.args.length && !sig.rest)
     throw new AgentError(
       `${what} takes at most ${sig.args.length} argument(s)`,
@@ -4725,7 +4758,9 @@ function checkArgs(sig: Sig, args: unknown[], what: string, op: string): void {
     )
   args.forEach((v, i) => {
     const type = i < sig.args.length ? sig.args[i] : sig.rest!
-    if (!argOk(type, v))
+    if (!argOk(type, v)) {
+      // the types that read all they are given
+      if (type === 'amounts' || type === 'entries') payLook(ctx, [v])
       throw new AgentError(
         `${what}'s argument ${i + 1} must be ${
           ARG_NAMES[type.replace('?', '')] ?? type
@@ -4735,6 +4770,7 @@ function checkArgs(sig: Sig, args: unknown[], what: string, op: string): void {
             : " — convert it explicitly (e.g. arr.join(','), JSON.stringify(obj))"),
         op
       )
+    }
   })
 }
 
@@ -5113,14 +5149,14 @@ export const methodBudgets = {
   ) =>
     priceOf(
       ctx,
-      signatureOf(receiver, name, args),
+      signatureOf(ctx, receiver, name, args),
       receiver,
       args,
       `expr.${name}`
     ),
   globalBound: (name: string, args: unknown[], ctx: RuntimeContext): number => {
     const sig = GLOBAL_SIGS[name]
-    checkArgs(sig, args, `${name}()`, `expr.${name}`)
+    checkArgs(ctx, sig, args, `${name}()`, `expr.${name}`)
     return priceOf(ctx, sig, undefined, args, `expr.${name}`) as number
   },
 }
@@ -5152,7 +5188,7 @@ function guestCall(
   args: unknown[],
   op: string
 ): any {
-  const sig = signatureOf(receiver, method, args)
+  const sig = signatureOf(ctx, receiver, method, args)
   if (!allowCall(ctx, sig, receiver, args, op))
     return vmMethod(ctx, receiver, method, args)
   const granted = grantedSource(ctx, receiver, method)
@@ -7347,7 +7383,7 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
           if (!sig)
             throw new Error(`${node.callee}() is not available in AsyncJS`)
           // typed like methods: every argument the type the native reads (see signatureOf)
-          checkArgs(sig, args, `${node.callee}()`, `expr.${node.callee}`)
+          checkArgs(ctx, sig, args, `${node.callee}()`, `expr.${node.callee}`)
           allowCall(ctx, sig, undefined, args, `expr.${node.callee}`) // I1
           if (node.callee === 'Date' && args.length === 0)
             return builtins.Date(guestNow(ctx, 'Date()'))
@@ -7413,7 +7449,7 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
       const args = node.arguments.map((arg) => evaluateExpr(arg, ctx))
       // I1: bound what the call will allocate from its inputs, and charge it, BEFORE calling.
       // (It used to be charged from the RESULT — after `'x'.repeat(5e8)` had built 1GB.)
-      const sig = signatureOf(obj, method, args)
+      const sig = signatureOf(ctx, obj, method, args)
       if (!allowCall(ctx, sig, obj, args, `expr.${method}`))
         return vmMethod(ctx, obj, method, args)
       if (typeof fn !== 'function')
@@ -8501,6 +8537,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         // would never look settled. A synchronous throw becomes a rejection.
         // MONOTONIC: a wall-clock step (NTP) between the call and arming must not time it out
         const startedAt = performance.now()
+        const returnedBefore = ctx.returned
         let running: Promise<unknown>
         try {
           running = Promise.resolve(fn(callInput as I, atomCtx))
@@ -8581,6 +8618,9 @@ export function defineAtom<I extends Record<string, any>, O = any>(
             }
           }
         } finally {
+          // a `return` of `undefined` among steps a host's atom ran is that atom's, not the program's
+          // (one that means to end the program sets `output`)
+          if (!core) ctx.returned = returnedBefore
           if (outerSignal !== undefined || (callSignal && atomCtx === ctx))
             ctx.signal = outerSignal
           // The call is over: its signal aborts now, so anything it left running stops with it

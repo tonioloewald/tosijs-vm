@@ -8,10 +8,12 @@
  *
  * So the calls are not listed here: the table is. The first test finds where a price is asked for, in
  * the source, and holds each place to a reason. The second prices every method of every kind, and every
- * global, on arguments made to be awkward, in a heap little larger than those. The third asks for
+ * global, on arguments made to be awkward, in a heap little larger than those, and counts the keys the
+ * VM lists against the fuel it took. The third asks for
  * calls that are refused, and looks at the fuel.
  *
- * It can't see time (`hostile-pace.test.ts`), or arguments nobody thought of.
+ * It can't see time (`hostile-pace.test.ts`), a walk over a list's elements, or arguments nobody thought
+ * of. Its memory is Node's alone: `peak-memory.test.ts` measures whole programs on both engines.
  */
 import { describe, it, expect } from 'bun:test'
 import { readFileSync, readdirSync } from 'fs'
@@ -150,15 +152,25 @@ describe('what a price costs to work out', () => {
     const r = JSON.parse(out)
     // apparatus: it reached every entry there is
     expect(r.unpriced).toEqual([])
+    // and none of them listed keys that no fuel paid for
+    expect(r.unpaid).toEqual([])
     expect(r.calls).toBeGreaterThan(50_000)
   }, 90_000)
 
   it('a call that is refused has paid for the look', async () => {
     const list = Array.from({ length: 100_000 }, () => null)
+    const upTo = (n: number) => Array.from({ length: n }, (_, i) => i).join()
     const fields = Object.fromEntries(list.map((_, i) => ['k' + i, 1]))
-    const refused = async (call: string, args: any, maxHeapBytes: number) => {
+    const paidFor = async (
+      times: number,
+      call: string,
+      args: any,
+      maxHeapBytes: number
+    ) => {
       const { ast } = transpile(
-        `function f({ h }) { const s = Set([1])\n let n = 0\n for (const i of [1, 2, 3, 4]) { try { const x = ${call} } catch (e) { n = n + 1 } }\n return { n } }`
+        `function f({ h }) { const s = Set([1])\n let n = 0\n for (const i of [${upTo(
+          times
+        )}]) { try { const x = ${call} } catch (e) { n = n + 1 } }\n return { n } }`
       ) as any
       ast.inputSchema = undefined
       const r = await new AgentVM().run(ast, args, {
@@ -166,12 +178,25 @@ describe('what a price costs to work out', () => {
         maxHeapBytes,
         argsMaxBytes: 1e8,
       })
-      expect([call, r.error, r.result]).toEqual([call, undefined, { n: 4 }])
-      return r.fuelUsed / 4
+      expect([call, r.error, r.result]).toEqual([call, undefined, { n: times }])
+      return r.fuelUsed
     }
+    // what one more costs, whatever taking the arguments in did
+    const refused = async (call: string, args: any, maxHeapBytes: number) =>
+      ((await paidFor(4, call, args, maxHeapBytes)) -
+        (await paidFor(2, call, args, maxHeapBytes))) /
+      2
     // 100,000 looks at up to 31 ns, at 100 µs a unit of fuel
     for (const call of ['Set(h)', 's.union(h)', 'Object.fromEntries(h)'])
       expect(await refused(call, { h: list }, 3e6)).toBeGreaterThan(20)
+    // by the type of the last thing in it
+    const bad = [...list.map(() => ['k', 1]), 'x']
+    expect(
+      await refused('Object.fromEntries(h)', { h: bad }, 1 << 26)
+    ).toBeGreaterThan(20)
+    expect(
+      await refused('Date(0).add(h)', { h: { ...fields, z: 'x' } }, 1 << 26)
+    ).toBeGreaterThan(20)
     for (const call of ['Object.keys(h)', 'Object.entries(h)'])
       expect(await refused(call, { h: fields }, 1.2e7)).toBeGreaterThan(20)
   })

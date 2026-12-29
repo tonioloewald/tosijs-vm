@@ -682,16 +682,19 @@ describe('the answers that were wrong', () => {
           return out
         }
       )
-    for (const own of [true, false]) {
-      const vm = new AgentVM({ answers: answers(own) })
-      const { ast } = transpile(
-        `function main() { const r = answers({ list: [1, null, 2, 3] })\n return { r } }`,
-        { atoms: vm.atoms as any }
-      )
-      const r = await vm.run(ast, {})
-      expect(r.error).toBeUndefined()
-      expect(r.result).toEqual({ r: [1, 'none', 2, 3] })
-    }
+    for (const own of [true, false])
+      for (const list of [[1, null, 2, 3], [1, null], [null]]) {
+        const vm = new AgentVM({ answers: answers(own) })
+        const { ast } = transpile(
+          `function main() { const r = answers({ list: ${JSON.stringify(
+            list
+          )} })\n return { r } }`,
+          { atoms: vm.atoms as any }
+        )
+        const r = await vm.run(ast, {})
+        expect(r.error).toBeUndefined()
+        expect(r.result).toEqual({ r: list.map((v) => v ?? 'none') })
+      }
   })
   it("a host's atom that sets `output` ends the program, as it did", async () => {
     const leave = defineAtom(

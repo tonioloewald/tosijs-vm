@@ -122,6 +122,11 @@ const PRICES: Record<string, Row> = {
   },
 
   // --- lists and objects
+  'runtime.ts › KEY_WORK': {
+    body: 'const y = Object.keys(o); return { n: 1 }',
+    args: (n) => ({ o: keyed(n, 1) }),
+    count: (n) => n * CHAR,
+  },
   'runtime.ts › LOOK_UNITS': {
     // refused: the joined text would be larger than any run may hold
     body: 'try { const y = a.join(s) } catch (e) { const z = 1 }; return { n: 1 }',

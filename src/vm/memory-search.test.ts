@@ -67,6 +67,8 @@ function body(seed: number) {
       `text.slice(i % 50, i % 50 + ${r.int(40)})`,
       `(i${" + 'a'".repeat(1 + r.int(40))})`,
       `('b' + i)${".concat('c')".repeat(1 + r.int(20))}`,
+      `('a' + (i % 10))`,
+      `String.fromCharCode(900 + (i % 99))`,
       `('a' + i).padEnd(${r.int(80)}, 'yz')`,
       `('q' + i).repeat(${1 + r.int(5)})`,
       `('A' + i).toLowerCase()`,

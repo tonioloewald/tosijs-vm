@@ -263,7 +263,7 @@ The VM keeps a running estimate of live memory and checks it at every gated allo
 - **Names.** Each name a scope binds costs about 400 bytes whatever it holds, a number included:
   its place in the scope and the VM's own record of it.
 - **Values, at what the engines hold for them.** An empty object is 56 bytes, an empty list 96, a slot
-  8, a fraction 16, and text 2 a character and 16 more from three characters on. A list counts at the
+  8, a fraction 16, and text 2 a character and 16 more, unless it is a single Latin character. A list counts at the
   longest it has been.
 - **An object's keys.** A key costs 8 bytes and its text, or 64 and its text in an object with more
   than 16 keys, which the engines keep as a table of its own. An operation that builds an object
@@ -476,8 +476,9 @@ element, and a long separator can be the larger part.
 
 Working out a price is work too. It must keep no more than its arguments do, and a call that is refused
 pays for the elements and keys that were looked at, since a program may catch the refusal and ask again.
-`allowPriced` is the one place that does both, and `pricing-memory.test.ts` finds every other place that
-asks for memory, and prices every entry of the table in a small heap.
+Where a call can name one object many times, each is paid for before the next is looked at (`KEYS_ALL`).
+`allowPriced` makes a refusal pay. `pricing-memory.test.ts` lists every place in `src/vm` that asks for
+memory, prices every entry of the table in a small heap, and counts the keys listed against the fuel paid.
 
 **Work that allocates nothing is charged too** (0.14.5). An allocation class prices what a call
 builds, so a call that only scans was a constant: `parseInt` of a long string ran 654 ms per fuel,

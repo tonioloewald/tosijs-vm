@@ -78,6 +78,11 @@ const KINDS: Record<string, string> = {
     { length: 40 },
     () => "'a'"
   ).join(' + ')} + i`,
+  'one character that is not Latin':
+    'const o = String.fromCharCode(1000 + (i % 500))',
+  'two letters joined': "const o = 'a' + (i % 10)",
+  'two characters from their codes':
+    'const o = String.fromCharCode(97 + (i % 26), 98)',
   'text the VM draws at random':
     "const o = random({ format: 'base36', length: 60 })",
   'text repeated': "const o = ('a' + (i % 10)).repeat(40)",

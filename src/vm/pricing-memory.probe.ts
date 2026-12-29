@@ -63,22 +63,46 @@ await new AgentVM({ take }).run(
   { maxHeapBytes: 64 << 20 }
 )
 if (!real) throw new Error('the probe has no context')
-const context = (): RuntimeContext => ({
+const context = (fuel: number): RuntimeContext => ({
   ...real!,
-  fuel: { current: 1e9 },
+  fuel: { current: fuel },
   heapAccount: { bytes: 0, transient: 0 },
   error: undefined,
 })
 
 const priced = new Set<string>()
 let calls = 0
+
+// The keys the VM lists. Fuel pays for all but a few looks at the biggest objects here, however often a
+// call names them, and there are no more looks when it is gone.
+let listed = 0
+const { keys } = Object
+Object.keys = (o: object) => {
+  const names = keys(o)
+  listed += names.length
+  return names
+}
+const FUEL = 100
+const FREE = 12 * N
+const KEYS_PER_FUEL = 2_000
+const unpaid = new Set<string>()
+function countLooks(name: string, price: (ctx: RuntimeContext) => unknown) {
+  const ctx = context(FUEL)
+  listed = 0
+  try {
+    price(ctx)
+  } catch {}
+  const paid = Math.min(FUEL, FUEL - ctx.fuel.current)
+  if (listed > FREE + paid * KEYS_PER_FUEL) unpaid.add(name)
+}
 let at = ''
 function read(name: string, price: (ctx: RuntimeContext) => unknown) {
   // said before it is tried: this process may die of it
   if (name !== at) writeSync(2, `${(at = name)}\n`)
   calls++
+  countLooks(name, price)
   try {
-    price(context())
+    price(context(1e9))
     priced.add(name)
   } catch (e) {
     // refused: by its types, or as a price would be, after working it out
@@ -128,5 +152,9 @@ const all = [
   ...methodBudgets.globals(),
 ]
 console.log(
-  JSON.stringify({ calls, unpriced: all.filter((n) => !priced.has(n)) })
+  JSON.stringify({
+    calls,
+    unpaid: [...unpaid],
+    unpriced: all.filter((n) => !priced.has(n)),
+  })
 )
