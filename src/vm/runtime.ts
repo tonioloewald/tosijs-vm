@@ -7948,6 +7948,15 @@ function readOnce(e: unknown, key: string): unknown {
   }
 }
 
+/** The texts an error keeps: its message, and what was thrown, whose own message is not cut short. */
+function errorTexts(error: AgentError | undefined): string[] {
+  const message = readOnce(error, 'message')
+  const thrown = readOnce(readOnce(error, 'cause'), 'message')
+  return [message, thrown === message ? undefined : thrown].filter(
+    (text): text is string => typeof text === 'string'
+  )
+}
+
 function capThrown(m: string): string {
   // (a copy: a piece of a long text keeps all of it)
   return m.length > MAX_THROWN_MESSAGE
@@ -9195,9 +9204,13 @@ export const tryCatch = defineAtom(
       ctx.error = undefined
       ctx.output = undefined
       ctx.returned = false
-      // held here and nowhere else while the block runs: a root (see `holdRoot`)
-      const release = holdRoot(ctx, pendingOutput)
+      // Held here and nowhere else while the block runs, so roots (see `holdRoot`). The error's text is
+      // charged too, since nothing bound it: calls nested in `finally` blocks each held one for nothing.
+      const texts = errorTexts(pendingError)
+      const release = holdRoot(ctx, pendingOutput, texts)
       try {
+        if (texts.length && !chargeInsertion(ctx, texts, 'try'))
+          throw ctx.error ?? new AgentError('Heap limit exceeded', 'try')
         await runBlock(ctx, step.finally)
       } finally {
         release()

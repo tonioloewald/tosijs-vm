@@ -97,6 +97,7 @@ answer, or an error, where the old one was wrong. Look for BREAKING below. What 
   the host's, and the text of an error in a trace, could be many times `maxHeapBytes`.
 - **The VM also measures what a run holds each time it has built a quarter of `maxHeapBytes`**, not only when
   its count reaches the ceiling. A run that builds a lot costs a little more fuel.
+- **An error that waits for its `finally` counts**, with the text of what a host's atom threw.
 - **What `console.log` and `console.warn` keep counts.** With `trace: true` a program could hold any number of
   times `maxHeapBytes` in logged text, and short warnings counted a fraction of their size.
 - `Date(d).add(amounts)` costs fuel for each name in `amounts`.

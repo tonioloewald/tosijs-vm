@@ -12,6 +12,7 @@
 import { describe, it, expect } from 'bun:test'
 import { transpile } from '../ajs/core'
 import { AgentVM, defineAtom } from './ast'
+import { s } from './schema-kit'
 
 const MB = 1 << 20
 const HEAP = /Heap limit exceeded/
@@ -78,6 +79,47 @@ function f() {
 }`),
       64 * MB
     ))
+
+  // Twenty calls, each in the `finally` of the one before. The program catches what ends it, a refusal
+  // too, so what it caught is what says which it was.
+  const waiting = async (fails: string, atoms: Record<string, any> = {}) => {
+    const vm = new AgentVM(atoms, { coreAtoms: 'all' })
+    const { ast } = transpile(
+      `function hold(n) {
+  if (n <= 0) { return 0 }
+  try { ${fails} } finally { const rest = hold(n - 1) }
+  return 0
+}
+function f() {
+  try { const r = hold(20) } catch (e) { return { e } }
+  return { e: '' }
+}`,
+      { atoms: vm.atoms as any }
+    ) as any
+    ast.inputSchema = undefined
+    const caught = async (maxHeapBytes: number) => {
+      const r = await vm.run(ast, {}, { fuel: 1e6, maxHeapBytes })
+      // (what is refused on its way to a host's atom ends the run)
+      return r.error?.message ?? r.result?.e
+    }
+    expect(await caught(MB)).toMatch(HEAP)
+    expect(await caught(64 * MB)).toMatch(/é中/)
+  }
+
+  it('an error that waits for its finally', () =>
+    waiting("Error(('é中' + n).repeat(40000))"))
+
+  it("and the text of what a host's atom threw, which its message cuts short", () =>
+    waiting("find({ text: ('é中' + n).repeat(40000) })", {
+      find: defineAtom(
+        'find',
+        s.object({ text: s.string }),
+        undefined,
+        async ({ text }: any) => {
+          throw new Error(`no such thing: ${text}`)
+        }
+      ),
+    }))
 
   it('a list an outer loop reads, after an inner loop over it has ended', () =>
     refusedUnlessThereIsRoom(
