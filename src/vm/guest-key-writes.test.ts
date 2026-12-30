@@ -42,6 +42,16 @@ const ALLOWED: Record<string, string> = {
     'test apparatus: names the probe makes, all numbers',
   'engine-bytes.probe.ts › <module> › JSON.parse':
     'test apparatus: reads the programs the test wrote',
+  'held-refs.probe.ts › <module> › JSON.parse':
+    'test apparatus: reads the programs the test wrote',
+  'held-refs.probe.ts › <module> › Object.assign':
+    "test apparatus: a field on the probe's own error",
+  'held-refs.probe.ts › transpile › structuredClone':
+    'test apparatus: a copy of the program the test wrote',
+  'held-search.probe.ts › <module> › JSON.parse':
+    'test apparatus: reads the programs the test wrote',
+  'held-search.probe.ts › <module> › Object.assign':
+    "test apparatus: a field on the probe's own error",
   'pricing-memory.probe.ts › <module> › Object.fromEntries':
     'test apparatus: names the probe makes, for one short process',
   'read-at-limit.probe.ts › readAtLimit › JSON.parse':

@@ -30,6 +30,7 @@ const VALUES: Record<string, string> = {
   'a long text': "('text' + i).repeat(50)",
   [LONGER]: "('text' + i).repeat(1000)",
   fractions: '[i + 0.5, i + 0.25, i + 0.75]',
+  'a fraction': 'i + 0.5',
   'whole numbers': '[i, i, i, i, i, i]',
   'new names': "Object.fromEntries([['k' + i, 1], ['l' + i, 2]])",
   'many names': `{ ${Array.from({ length: 20 }, (_, j) => `n${j}: i`).join(

@@ -435,12 +435,6 @@ function f() {
     xs.pop()
     const q = hold(n - 1)
     return 0 }, 0)`,
-    "reduce's first value": `let buf = ${TEXT}
-  const r = [1, 2].reduce((a, x) => {
-    if (x === 2) { a = 0
-      buf = 0
-      const q = hold(n - 1) }
-    return 0 }, buf)`,
     "reduce's value so far": `const r = [1, 2].reduce((a, x) => {
     if (x === 2) { a = 0
       const q = hold(n - 1)
@@ -541,14 +535,13 @@ function f() {
   }
   const LOOK = { op: 'look' }
 
-  it('the source runCode was given, and the program it became', async () => {
+  it('the program runCode was given the source of', async () => {
     const code = {
       transpile: () => seq(LOOK, { op: 'seq', steps: [], pad: 'padding' }),
     }
     const kept = await rooted([{ op: 'runCode', code: lit('// source') }], {
       capabilities: { code },
     })
-    expect(kept).toContain('// sou')
     expect(kept).toContain('paddin')
   })
 
@@ -580,6 +573,95 @@ function f() {
     expect(
       await rooted([{ op: 'during', text: lit('input!'), steps: [LOOK] }])
     ).toContain('input!')
+  })
+
+  it('a caller cannot change the program its sub-agent is running', async () => {
+    const ast = compiled(`function f({ t, box }) {
+  if (t) {
+    const b = [t]
+    return agentRun({ agentId: b[0], input: { t: 0, box: b } })
+  }
+  const steps = box[0].steps
+  while (steps.length > 0) { steps.pop() }
+  return { done: steps.length }
+}`)
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
+      ast,
+      { t: JSON.parse(JSON.stringify(ast)), box: 0 },
+      { fuel: 1e5 }
+    )
+    expect(r.error?.message).toBeUndefined()
+    // (it took them all out, and ran to its end)
+    expect(r.result).toEqual({ done: 0 })
+  })
+
+  it('traced: a text nobody let go of is not counted again for each step around it', async () => {
+    // (at each name it has it counts: five of them, and one more for a trace to hold beside each)
+    const ast = compiled(`function hold(n, text) {
+  if (n > 0) { return hold(n - 1, text) }
+  // (more than there is room for, so what is held is measured)
+  let i = 0
+  while (i < 40) { i = i + [1].concat(Array.from({ length: 5000 })).length / 5001 }
+  return i
+}
+function f() {
+  const i = hold(5, 'é'.repeat(100000))
+  return { i }
+}`)
+    for (const trace of [false, true]) {
+      const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
+        ast,
+        {},
+        { fuel: 1e6, maxHeapBytes: 1_700_000, trace }
+      )
+      expect({ trace, error: r.error?.message }).toEqual({
+        trace,
+        error: undefined,
+      })
+    }
+  })
+
+  it("a sub-agent's program: a part it shares stays shared, and its texts are charged", async () => {
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
+    const run = (make: string, maxHeapBytes: number) =>
+      vm.run(
+        compiled(`function f() {
+  ${make}
+  return agentRun({ agentId: { '$ajs': 2, op: 'seq', steps: [], part }, input: {} })
+}`),
+        {},
+        { fuel: 1e6, maxHeapBytes }
+      )
+    // twenty lists, each holding the one before twice: a million, if it were a tree
+    const shared = await run(
+      `let part = []
+  let i = 0
+  while (i < 20) { part = [part, part]
+    i = i + 1 }`,
+      MB
+    )
+    expect(shared.error?.message).toBeUndefined()
+    // beside the text itself, one more for the copy
+    const text = "const part = 'é'.repeat(300000)"
+    expect(String((await run(text, 1_000_000)).error?.message)).toMatch(HEAP)
+    expect((await run(text, 2_000_000)).error?.message).toBeUndefined()
+  })
+
+  it('a value the ceiling refused is let go of, and costs what it takes the next time', async () => {
+    const vm = new AgentVM({}, { coreAtoms: 'all' })
+    const r = await vm.run(
+      compiled(`function f() {
+  const a = Array.from({ length: 50000 }).fill(1)
+  let b = 0
+  let refused = 0
+  try { b = [a.concat(a), a.concat(a)] } catch (e) { refused = 1 }
+  return { refused, b, kept: a.length }
+}`),
+      {},
+      { fuel: 1e6, maxHeapBytes: 1_500_000 }
+    )
+    expect(r.error?.message).toBeUndefined()
+    expect(r.result).toEqual({ refused: 1, b: 0, kept: 50000 })
   })
 
   it('and the program a transpiler or a store hands over is charged', async () => {

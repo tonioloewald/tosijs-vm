@@ -551,7 +551,7 @@ export interface RuntimeContext {
   allocFrame?: { bytes: number }
   /**
    * What the innermost step executing on this context holds until it ends, wherever its atom keeps it: its
-   * resolved input and, traced, its copy of the scope. A root as soon as the step runs steps of its own (see
+   * resolved input and, traced, its copy of the scope (`Before`). A root as soon as the step runs steps of its own (see
    * `exec`): the program can let go of its own reference in one of those, and the atom's is then all there is.
    */
   holding?: unknown[]
@@ -2537,6 +2537,53 @@ function stateCopyOf(ctx: RuntimeContext): Record<string, any> | null {
   return copyOwn({}, ctx.state)
 }
 
+/**
+ * A traced step's copy of its scope's names, while it runs. A measurement counts of it the values the scope has
+ * let go of since. The others it finds where they are: a text counts at each place it is found, so with the
+ * whole copy a root, a program that let go of nothing was refused for the steps it had around it.
+ */
+class Before {
+  constructor(
+    private readonly names: Record<string, unknown>,
+    private readonly scope: Record<string, unknown>
+  ) {}
+  gone(): unknown[] {
+    return Object.keys(this.names)
+      .filter((name) => !Object.is(this.names[name], this.scope[name]))
+      .map((name) => this.names[name])
+  }
+  get size(): number {
+    return Object.keys(this.names).length
+  }
+}
+
+/** The lists that are some step's `holding`. */
+const HOLDINGS = new WeakSet<object>()
+
+/** What the step now running keeps until it ends: see `RuntimeContext.holding`. */
+function hold(ctx: RuntimeContext, ...held: unknown[]): void {
+  if (!ctx.holding) HOLDINGS.add((ctx.holding = []))
+  ctx.holding.push(...held)
+}
+
+/** Everything a measurement walks, and how many names it looked at to know. */
+function rootsOf(ctx: RuntimeContext): [roots: unknown[], looked: number] {
+  const roots: unknown[] = []
+  let looked = 0
+  for (const root of ctx.heapRoots) {
+    if (!HOLDINGS.has(root)) {
+      roots.push(root)
+      continue
+    }
+    for (const held of root as unknown[])
+      if (held instanceof Before) {
+        looked += held.size
+        roots.push(held.gone())
+      } else roots.push(held)
+  }
+  return [roots, looked]
+}
+
 /** A loop's results array grew by one slot: an insertion into a root (I2). */
 function chargeResultSlot(ctx: RuntimeContext, op: string): void {
   if (!chargeHeap(ctx, SLOT_BYTES, op, [])) throw ctx.error ?? new Error(op)
@@ -2550,13 +2597,13 @@ function chargeUnbound(
   place = 0
 ): void {
   const counted =
-    typeof value === 'string'
-      ? false
-      : typeof value !== 'object' ||
-        value === null ||
-        ctx.heapAccount.measured?.has(value)
+    value === null ||
+    (typeof value === 'object'
+      ? ctx.heapAccount.measured?.has(value)
+      : typeof value !== 'string')
+  const cell = typeof value === 'number' ? numberBytes(value) : 0
   const ok = counted
-    ? place === 0 || chargeHeap(ctx, place, op, [value])
+    ? place + cell === 0 || chargeHeap(ctx, place + cell, op, [value])
     : chargeInsertion(ctx, [value], op, place)
   if (!ok) throw ctx.error ?? new AgentError('Heap limit exceeded', op)
   // in the estimate now, so the same one is not walked again (a stored program, run many times)
@@ -2794,24 +2841,33 @@ function copyCharge(
 }
 
 /** An own DATA property's value: an accessor is not data, and its getter is never run. */
-function ownDataValue(v: object, key: string): unknown {
+function ownDataValue(v: object, key: string | number): unknown {
   const d = Object.getOwnPropertyDescriptor(v, key)
   if (d && !('value' in d))
     throw new AgentError(
-      `An AST holds an accessor ('${quoted(key)}'): only data can be copied`,
+      `An AST holds an accessor ('${quoted(
+        String(key)
+      )}'): only data can be copied`,
       'expr'
     )
   return d?.value
 }
 
-/** An AST array's elements, each read as `ownDataValue` reads it. A hole stays a hole. */
+/** Lists found to hold data only, no accessor: an AST is evaluated many times, and looked at once. */
+const PLAIN_LISTS = new WeakSet<object>()
+
+/** An AST array's elements, none of them an accessor. A hole stays a hole. */
 function ownItems(list: unknown[], take: (x: unknown) => unknown): unknown[] {
+  if (!PLAIN_LISTS.has(list)) {
+    // (looked at each time, one long list in a loop took five times as long)
+    for (let i = 0; i < list.length; i++) ownDataValue(list, i)
+    PLAIN_LISTS.add(list)
+  }
   const out: unknown[] = []
   // pushed, not written into a list of a set length: Node copies a list that ever had a gap with a
   // deeper recursion, and a result at the default `maxDepth` could not be cloned
   for (let i = 0; i < list.length; i++)
-    if (Object.prototype.hasOwnProperty.call(list, i))
-      out.push(take(ownDataValue(list, String(i))))
+    if (Object.prototype.hasOwnProperty.call(list, i)) out.push(take(list[i]))
     else out.length++
   return out
 }
@@ -6879,8 +6935,9 @@ function reconcileHeap(
   ctx.heapAccount.built = 0
   // the engines drop a sequence with the last object that has it, and so does this
   const names = new NameSequences()
+  const [roots, looked] = rootsOf(ctx)
   const { bytes, nodes } = estimateBytes(
-    [...ctx.heapRoots, ...pending],
+    [...roots, ...pending],
     cap,
     counted,
     names
@@ -6891,7 +6948,7 @@ function reconcileHeap(
   // the name was bound (`setStateVar`), so a measurement without it would forgive the charge.
   // Listing them is a second look at each name, paid for like the walk's.
   let bound = 0
-  let listed = 0
+  let listed = looked
   for (const root of ctx.heapRoots) {
     if (bytes + bound > cap) break
     if (!SCOPE_STATES.has(root)) continue
@@ -6912,7 +6969,7 @@ export function heapReading(ctx: RuntimeContext): {
   live: number
 } {
   const { bytes } = estimateBytes(
-    [...ctx.heapRoots],
+    rootsOf(ctx)[0],
     Infinity,
     undefined,
     new NameSequences()
@@ -7104,7 +7161,11 @@ function setStateVar(
   }
   const rollback = () => {
     if (had) target[key] = previous
-    else delete target[key]
+    else
+      delete target[key]
+      // The ledger has it too, where no root reaches it: thirty calls that each had a value refused held
+      // eighteen ceilings. (Without an entry the old value is walked again.)
+    ;(ledger ?? ctx.heapPerKey).delete(key)
   }
   let charged: boolean
   try {
@@ -7215,9 +7276,16 @@ function astData(value: unknown, ctx: RuntimeContext): unknown {
 function copyAstData(
   v: unknown,
   ctx: RuntimeContext,
-  ancestors: Set<object>
+  ancestors: Set<object>,
+  /**
+   * For a program a guest built (`subAgentProgram`): what was copied, so that a part it shares stays shared.
+   * Its texts are charged too: nothing else that is sure to last has them.
+   */
+  made?: Map<object, unknown>
 ): unknown {
+  if (made && typeof v === 'string') allocate(ctx, textBytes(v), 'expr.literal')
   if (v === null || typeof v !== 'object') return v
+  if (made?.has(v)) return made.get(v)
   if (v instanceof Date) {
     copyCharge(ctx, 1, 'expr.literal')
     return new Date(v.getTime())
@@ -7229,15 +7297,20 @@ function copyAstData(
     )
   ancestors.add(v)
   try {
+    const copied = (x: unknown) => copyAstData(x, ctx, ancestors, made)
+    let out: unknown[] | Record<string, unknown>
     if (Array.isArray(v)) {
       copyCharge(ctx, v.length, 'expr.literal')
-      return ownItems(v, (x) => copyAstData(x, ctx, ancestors))
+      out = ownItems(v, copied)
+      // (a list we made has no accessor)
+      if (made) PLAIN_LISTS.add(out)
+    } else {
+      const keys = Object.keys(v)
+      copyCharge(ctx, keys.length, 'expr.literal', keys)
+      out = {}
+      for (const k of keys) setGuestKey(out, k, copied(ownDataValue(v, k)))
     }
-    const keys = Object.keys(v)
-    copyCharge(ctx, keys.length, 'expr.literal', keys)
-    const out: Record<string, unknown> = {}
-    for (const k of keys)
-      setGuestKey(out, k, copyAstData(ownDataValue(v, k), ctx, ancestors))
+    made?.set(v, out)
     return out
   } finally {
     ancestors.delete(v)
@@ -8460,10 +8533,10 @@ export function defineAtom<I extends Record<string, any>, O = any>(
     const traceFrame = { bytes: STEP_BYTES }
     ctx.heapAccount.transient += STEP_BYTES
     ctx.allocFrame = traceFrame
-    const holding: unknown[] = []
+    // the step around this one runs steps: what it keeps is a root from here on
     const outerHolding = ctx.holding
-    if (outerHolding?.length) ctx.heapRoots.add(outerHolding)
-    ctx.holding = holding
+    if (outerHolding) ctx.heapRoots.add(outerHolding)
+    ctx.holding = undefined
     try {
       // The host stack, at any nesting: a step's descent into nested scopes and calls is
       // synchronous until something awaits, so 600 nested blocks overflowed Node's stack once
@@ -8485,7 +8558,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
 
       // --- Tracing Start ---
       const stateBefore = ctx.trace ? stateCopyOf(ctx) : null
-      if (stateBefore) holding.push(stateBefore)
+      if (stateBefore) hold(ctx, new Before(stateBefore, ctx.state))
       ctx.allocFrame = frame
       if (ctx.error) return // no room for it
       const fuelBefore = ctx.fuel.current
@@ -8612,7 +8685,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         // 2b. The outbound membrane, AFTER a fixed base cost: a refused call has paid for itself,
         // and the copy is charged by the bytes it moves (`egressValue`).
         if (!crossedFirst) callInput = cross()
-        if (atom.resolveInputs) holding.push(resolvedInput, callInput)
+        if (atom.resolveInputs) hold(ctx, resolvedInput, callInput)
 
         // 3. Execution with Timeout (per-atom override > atom default)
         const overrideTimeout = ctx.timeoutOverrides?.[op]
@@ -8906,8 +8979,8 @@ export function defineAtom<I extends Record<string, any>, O = any>(
       // it was) or garbage, so its transient bytes are released.
       ctx.heapAccount.transient -= frame.bytes + traceFrame.bytes
       ctx.allocFrame = outerFrame
+      if (ctx.holding) ctx.heapRoots.delete(ctx.holding)
       ctx.holding = outerHolding
-      if (holding.length) ctx.heapRoots.delete(holding)
       measureIfDue(ctx, op)
     }
   }
@@ -9042,17 +9115,13 @@ async function runBlock(
   bind?: Record<string, unknown>
 ): Promise<void> {
   if (!scoped) {
-    for (const [k, v] of Object.entries(bind ?? {}))
-      if (!setStateVar(ctx, k, v, 'catch')) return
-    letGo(bind)
+    if (!bindAll(ctx, bind)) return
     await seq.exec({ op: 'seq', steps } as any, ctx)
     return
   }
   const block = createChildScope(ctx)
   try {
-    for (const [k, v] of Object.entries(bind ?? {}))
-      if (!setStateVar(block, k, v, 'catch')) return
-    letGo(bind)
+    if (!bindAll(block, bind)) return
     await seq.exec({ op: 'seq', steps } as any, block)
     // `output` is a per-context slot (the spread copies it), so a `return` in the block is
     // carried out explicitly; `error` is forwarded by `createChildScope` itself.
@@ -9062,9 +9131,17 @@ async function runBlock(
   }
 }
 
-/** The scope holds them now: kept here too, one the program let go of (`e = null`) stayed for the block. */
-function letGo(bind: Record<string, unknown> | undefined): void {
-  for (const k of Object.keys(bind ?? {})) delete bind![k]
+/**
+ * Names for a block's scope, which has them from then on: kept in `bind` too, or in a variable of the function
+ * that waits for the block (V8 keeps those), one the program let go of (`e = null`) stayed for all of it.
+ */
+function bindAll(ctx: RuntimeContext, bind?: Record<string, unknown>): boolean {
+  for (const k of Object.keys(bind ?? {})) {
+    const v = bind![k]
+    delete bind![k]
+    if (!setStateVar(ctx, k, v, 'catch')) return false
+  }
+  return true
 }
 
 export const iff = defineAtom(
@@ -9555,6 +9632,53 @@ export const scope = defineAtom(
  */
 export const MAX_CALL_DEPTH = 256
 
+/**
+ * A helper's parameters, bound in its scope, which has them from then on. A function of its own: kept in a
+ * variable of the one that waits for the helper (V8 keeps those), an argument the helper let go of
+ * (`buf = null`) stayed for the whole call, where no measurement could see it.
+ */
+function bindArguments(
+  ctx: RuntimeContext,
+  scopedCtx: RuntimeContext,
+  names: string[],
+  args: unknown[]
+): boolean {
+  // Resolve each argument expression in the caller's scope — all of them, in order, as
+  // JavaScript evaluates them — then keep only those a parameter binds. An extra argument is
+  // garbage in JavaScript; held here for the whole call it was unbound AND uncharged (binding
+  // the first parameter ends the step's in-flight bytes), so a hand-built AST could hold
+  // ~256 × maxHeapBytes across recursive calls (rc.2 sixth re-review B3).
+  const resolvedArgs = args
+    .map((arg) => resolveValue(arg, ctx))
+    .slice(0, names.length)
+  for (let i = 0; i < names.length; i++) {
+    // Seed the helper's ledger from the CALLER's entry when the argument is a value
+    // the caller already accounts.
+    //
+    // Passing a name into a helper allocates nothing — it is the same object, already
+    // counted — but the helper's fresh ledger meant every argument was re-walked in full
+    // on every call. Measured with an unchanged 20,000-element argument over 400
+    // calls: **4ms / 272 fuel on 0.12.0 → 41ms / 8,294 fuel here**, ~30× the fuel for
+    // identical work. Fuel is the unit hosts size their budgets in, so a host that
+    // tuned `fuel` against 0.12.0 exhausts it long before the work it used to afford.
+    //
+    // Matched by REFERENCE against the caller's entries, not by name: an argument that
+    // is a freshly built value has no caller entry and is measured normally, which is
+    // right — it really is new memory. Seeding only spares the re-walk: the bytes are
+    // already in the run's estimate, which nothing refunds.
+    const arg = resolvedArgs[i]
+    if (arg && typeof arg === 'object' && ctx.heapPerKey) {
+      for (const entry of ctx.heapPerKey.values()) {
+        if (entry.ref !== arg) continue
+        scopedCtx.heapPerKey.set(names[i], entry)
+        break
+      }
+    }
+    if (!setStateVar(scopedCtx, names[i], arg, 'callLocal')) return false
+  }
+  return true
+}
+
 export const callLocal = defineAtom(
   'callLocal',
   s.object({
@@ -9587,15 +9711,6 @@ export const callLocal = defineAtom(
       return ctx.error
     }
 
-    // Resolve each argument expression in the caller's scope — all of them, in order, as
-    // JavaScript evaluates them — then keep only those a parameter binds. An extra argument is
-    // garbage in JavaScript; held here for the whole call it was unbound AND uncharged (binding
-    // the first parameter ends the step's in-flight bytes), so a hand-built AST could hold
-    // ~256 × maxHeapBytes across recursive calls (rc.2 sixth re-review B3).
-    const resolvedArgs = (args as any[])
-      .map((arg) => resolveValue(arg, ctx))
-      .slice(0, helper.paramNames.length)
-
     // Isolated scope: helpers are top-level sibling functions, not nested
     // closures, so they see ONLY their params — never the caller's locals.
     // Capabilities/fuel/resolver/etc. are shared via the spread; state and
@@ -9627,43 +9742,8 @@ export const callLocal = defineAtom(
       // bytes count against the same run-wide total.
     }
     try {
-      for (let i = 0; i < helper.paramNames.length; i++) {
-        // Seed the helper's ledger from the CALLER's entry when the argument is a value
-        // the caller already accounts.
-        //
-        // Passing a name into a helper allocates nothing — it is the same object, already
-        // counted — but the fresh ledger above meant every argument was re-walked in full
-        // on every call. Measured with an unchanged 20,000-element argument over 400
-        // calls: **4ms / 272 fuel on 0.12.0 → 41ms / 8,294 fuel here**, ~30× the fuel for
-        // identical work. Fuel is the unit hosts size their budgets in, so a host that
-        // tuned `fuel` against 0.12.0 exhausts it long before the work it used to afford.
-        //
-        // Matched by REFERENCE against the caller's entries, not by name: an argument that
-        // is a freshly built value has no caller entry and is measured normally, which is
-        // right — it really is new memory. Seeding only spares the re-walk: the bytes are
-        // already in the run's estimate, which nothing refunds.
-        const arg = resolvedArgs[i]
-        if (arg && typeof arg === 'object' && ctx.heapPerKey) {
-          for (const entry of ctx.heapPerKey.values()) {
-            if (entry.ref !== arg) continue
-            scopedCtx.heapPerKey.set(helper.paramNames[i], entry)
-            break
-          }
-        }
-        if (
-          !setStateVar(
-            scopedCtx,
-            helper.paramNames[i],
-            resolvedArgs[i],
-            'callLocal'
-          )
-        )
-          return undefined
-      }
-
-      // The parameters hold them now. Kept here too, one that the helper let go of
-      // (`buf = null`) stayed alive for the whole call, where no measurement could see it.
-      resolvedArgs.length = 0
+      if (!bindArguments(ctx, scopedCtx, helper.paramNames, args as any[]))
+        return undefined
 
       await seq.exec({ op: 'seq', steps: helper.steps } as any, scopedCtx)
 
@@ -9860,6 +9940,33 @@ export const filter = defineAtom(
   { docs: 'Filter Array', timeoutMs: 0, cost: 1 }
 )
 
+/**
+ * What a `reduce` holds BETWEEN iterations and for a turn: its accumulator, and the item. A root, through this
+ * box whose content changes (see `holdRoot`), and nowhere else: a variable for the first value kept it for the
+ * whole loop, though the program had let go of it. V8 keeps a waiting function's variables and what it was
+ * working out, so what changes the box are functions of their own.
+ */
+interface Reducing {
+  acc: unknown
+  item?: unknown
+}
+const reducing = (ctx: RuntimeContext, initial: unknown): Reducing => ({
+  acc: resolveValue(initial, ctx),
+})
+/** Take what the callback made, and give back the accumulator's ledger entry if it is for that. */
+function turnOver(
+  held: Reducing,
+  scopedCtx: RuntimeContext,
+  accumulator: string
+): HeapEntry | undefined {
+  held.acc = callbackResult(scopedCtx)
+  // the entry is for the NAME: of another value than the one returned, it kept that one alive
+  const entry = scopedCtx.heapPerKey?.get(accumulator)
+  return typeof held.acc === 'object' && entry?.ref === held.acc
+    ? entry
+    : undefined
+}
+
 /*#
 ## reduce
 
@@ -9881,11 +9988,10 @@ export const reduce = defineAtom(
   s.any,
   async ({ items, as, accumulator, initial, steps }, ctx) => {
     const resolvedItems = resolveValue(items, ctx)
-    const first = resolveValue(initial, ctx)
+    const held = reducing(ctx, initial)
     if (!Array.isArray(resolvedItems))
       throw new Error('reduce: items is not an array')
 
-    let acc = first
     /**
      * The accumulator's ledger entry, carried ACROSS iterations.
      *
@@ -9900,13 +10006,6 @@ export const reduce = defineAtom(
      * already in the run's estimate, which nothing refunds.
      */
     let accEntry: HeapEntry | undefined
-    // The accumulator lives in a JS local BETWEEN iterations: a root, through a box whose
-    // content changes as the accumulator is rebuilt (see `holdRoot`). `first` is a local too, and lives as
-    // long as the loop, and so does each item for its turn.
-    const held: { acc: unknown; first: unknown; item?: unknown } = {
-      acc,
-      first,
-    }
     const release = holdRoot(ctx, held, resolvedItems)
     try {
       const count = resolvedItems.length
@@ -9919,20 +10018,18 @@ export const reduce = defineAtom(
         try {
           // Only when it is the SAME object — a body that rebuilds the accumulator (`map`
           // style) gets a fresh measurement, which is correct: it is a different value.
-          if (accEntry && accEntry.ref === acc && scopedCtx.heapPerKey) {
+          if (accEntry && scopedCtx.heapPerKey) {
             scopedCtx.heapPerKey.set(accumulator, accEntry)
           }
           // The ITEM aliases the source array; the ACCUMULATOR does not — it can grow
           // without bound, so it stays fully accounted.
           if (!setStateVar(scopedCtx, as, item, 'reduce', { alias: true }))
             return undefined
-          if (!setStateVar(scopedCtx, accumulator, acc, 'reduce'))
+          if (!setStateVar(scopedCtx, accumulator, held.acc, 'reduce'))
             return undefined
           await seq.exec({ op: 'seq', steps } as any, scopedCtx)
           if (ctx.error) return undefined
-          acc = callbackResult(scopedCtx)
-          held.acc = acc
-          accEntry = scopedCtx.heapPerKey?.get(accumulator)
+          accEntry = turnOver(held, scopedCtx, accumulator)
         } finally {
           releaseScope(scopedCtx)
         }
@@ -9940,7 +10037,7 @@ export const reduce = defineAtom(
     } finally {
       release()
     }
-    return acc
+    return held.acc
   },
   { docs: 'Reduce Array', timeoutMs: 0, cost: 1 }
 )
@@ -11173,37 +11270,56 @@ export const llmPredict = defineAtom(
   { docs: 'LLM Predict', timeoutMs: 120000, cost: 100 }
 )
 
+/**
+ * The input a sub-agent gets: a copy of its keys, and nothing here keeps the object it was given in.
+ *
+ * Resolved ONCE. The copy used to resolve each value a second time, so resolved DATA — a string that happened
+ * to name a caller variable — was read again as a reference, handing the child a value nobody passed it
+ * (seventeenth re-review M2).
+ */
+function subAgentInput(ctx: RuntimeContext, input: unknown): any {
+  const given = resolveValue(input, ctx)
+  if (!given || typeof given !== 'object' || Array.isArray(given)) return given
+  // null-prototype, as vm.run's args are: an inherited name is never an argument (m5)
+  chargeKeysCopied(ctx, given, 'agentRun')
+  const copy = Object.create(null)
+  for (const k of Object.keys(given)) setGuestKey(copy, k, (given as any)[k])
+  return copy
+}
+
+/**
+ * The program a sub-agent runs. One the caller made is copied, and the caller has no reference to the copy: its
+ * own was live, so a program could take out of it the step that was running, or its helpers, which the VM went
+ * on holding where no root reached them. (And what runs is what was checked.)
+ *
+ * v1: an inline AST is CODE for the child, the host's own, never a value of the caller. v1 resolution guesses
+ * that a bare string naming a caller variable is a reference, so resolving the AST rewrote the child's own
+ * strings ('args.v') with the caller's values (found reproducing the seventeenth re-review's M2). v2 has no
+ * guessing: the agentId is an EXPRESSION whose value is the AST, and evaluating it in the caller is what the
+ * program says (`{ x: k }` captures the caller's k).
+ */
+function subAgentProgram(ctx: RuntimeContext, agentId: any): any {
+  if (
+    (ctx.astVersion ?? AST_VERSION_LEGACY) < 2 &&
+    agentId &&
+    typeof agentId === 'object' &&
+    'op' in agentId &&
+    !('$expr' in agentId)
+  )
+    return agentId
+  const program = resolveValue(agentId, ctx)
+  return program && typeof program === 'object' && 'op' in program
+    ? copyAstData(program, ctx, new Set(), new Map())
+    : program
+}
+
 export const agentRun = defineAtom(
   'agentRun',
   s.object({ agentId: s.any, input: s.any }), // agentId can be string token or AST object
   s.any,
   async ({ agentId, input }, ctx) => {
-    // v1: an inline AST is CODE for the child, never a value of the caller. v1 resolution guesses
-    // that a bare string naming a caller variable is a reference, so resolving the AST rewrote the
-    // child's own strings ('args.v') with the caller's values (found reproducing the seventeenth
-    // re-review's M2). v2 has no guessing: the agentId is an EXPRESSION whose value is the AST, and
-    // evaluating it in the caller is what the program says (`{ x: k }` captures the caller's k).
-    const resolvedId =
-      (ctx.astVersion ?? AST_VERSION_LEGACY) < 2 &&
-      agentId &&
-      typeof agentId === 'object' &&
-      'op' in agentId &&
-      !('$expr' in agentId)
-        ? agentId
-        : resolveValue(agentId, ctx)
-    const rawInput = resolveValue(input, ctx)
-
-    // Resolved ONCE. The copy used to resolve each value a second time, so resolved DATA — a
-    // string that happened to name a caller variable — was read again as a reference, handing
-    // the child a value nobody passed it (seventeenth re-review M2).
-    let resolvedInput = rawInput
-    if (rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput)) {
-      // null-prototype, as vm.run's args are: an inherited name is never an argument (m5)
-      chargeKeysCopied(ctx, rawInput, 'agentRun')
-      resolvedInput = Object.create(null)
-      for (const k of Object.keys(rawInput))
-        setGuestKey(resolvedInput, k, rawInput[k])
-    }
+    const resolvedId = subAgentProgram(ctx, agentId)
+    const resolvedInput = subAgentInput(ctx, input)
 
     // Check if this is a procedure token
     if (isProcedureToken(resolvedId)) {
@@ -11249,8 +11365,8 @@ export const agentRun = defineAtom(
         // ITS helpers, not the caller's: the spread handed a sub-agent the caller's local
         // functions, so a call by name ran the caller's body, or missed its own.
         childCtx.helpers = (ast as any).helpers
-        // its program too, and the input as it was given: both are held until it ends
-        ownRoots(childCtx, childCtx.memo, childCtx.args, ast, rawInput)
+        // its program too: a store may hand over one of its own for each call
+        ownRoots(childCtx, childCtx.memo, childCtx.args, ast)
         chargeUnbound(ctx, ast, 'agentRun')
         holdToContract(ctx, (ast as any).inputSchema, resolvedInput, 'input')
         await seqAtom.exec(ast, childCtx)
@@ -11304,10 +11420,9 @@ export const agentRun = defineAtom(
         checkAstVersion(resolvedId, 'agentRun')
         childCtx.astVersion = astVersionOf(resolvedId) ?? AST_VERSION_LEGACY
         childCtx.helpers = (resolvedId as any).helpers // its own (see above)
-        // (one written in a version 1 step is the host's, and not a value; any other was charged when it
-        // was made, or is still in flight)
+        // (one written in a version 1 step is the host's, and not a value; any other is a copy, in flight)
         const program = resolvedId === agentId ? undefined : resolvedId
-        ownRoots(childCtx, childCtx.memo, childCtx.args, program, rawInput)
+        ownRoots(childCtx, childCtx.memo, childCtx.args, program)
         holdToContract(
           ctx,
           (resolvedId as any).inputSchema,
@@ -11481,6 +11596,31 @@ Recursion depth is limited to prevent stack overflow.
 /** Maximum nesting depth for runCode to prevent infinite recursion */
 const MAX_RUNCODE_DEPTH = 10
 
+/**
+ * The program some source is, and a copy of the arguments' keys. A function of its own, so that the source and
+ * the object the arguments came in are not kept in `runCode`'s variables until the program ends.
+ */
+function codeToRun(
+  ctx: RuntimeContext,
+  code: unknown,
+  args: unknown
+): { ast: { op: string; steps: any[] }; given: any } {
+  const source = admitSource(ctx, resolveValue(code, ctx), 'runCode')
+  let given: any = args ? resolveValue(args, ctx) : {}
+  chargeKeysCopied(ctx, given, 'runCode')
+  // null-prototype, as vm.run's args are (m5): an inherited name is never an argument
+  if (given && typeof given === 'object' && !Array.isArray(given))
+    given = copyOwn(Object.create(null), given)
+  try {
+    // Transpile the code to AST
+    return { ast: ctx.capabilities.code!.transpile(source), given }
+  } catch (e: any) {
+    throw new Error(`Code transpilation failed: ${reduceThrown(e)}`, {
+      cause: e,
+    })
+  }
+}
+
 export const runCode = defineAtom(
   'runCode',
   s.object({
@@ -11504,19 +11644,7 @@ export const runCode = defineAtom(
       )
     }
 
-    const resolvedCode = admitSource(ctx, resolveValue(code, ctx), 'runCode')
-    const resolvedArgs = args ? resolveValue(args, ctx) : {}
-    chargeKeysCopied(ctx, resolvedArgs, 'runCode')
-
-    // Transpile the code to AST
-    let ast: { op: string; steps: any[] }
-    try {
-      ast = ctx.capabilities.code.transpile(resolvedCode)
-    } catch (e: any) {
-      throw new Error(`Code transpilation failed: ${reduceThrown(e)}`, {
-        cause: e,
-      })
-    }
+    const { ast, given } = codeToRun(ctx, code, args)
 
     // Version BEFORE shape, as in AgentVM.run: a newer format should report its version, not
     // "must be a seq node". And the host's transpiler may be a different tjs-lang than this
@@ -11548,34 +11676,15 @@ export const runCode = defineAtom(
     // The guest-built code is its OWN document: read it in its own format.
     childCtx.astVersion = astVersionOf(ast) ?? AST_VERSION_LEGACY
     try {
-      // null-prototype, as vm.run's args are (m5): an inherited name is never an argument
-      childCtx.args =
-        resolvedArgs &&
-        typeof resolvedArgs === 'object' &&
-        !Array.isArray(resolvedArgs)
-          ? copyOwn(Object.create(null), resolvedArgs)
-          : resolvedArgs
-      ownRoots(
-        childCtx,
-        childCtx.memo,
-        childCtx.args,
-        ast,
-        resolvedArgs,
-        resolvedCode
-      )
+      childCtx.args = given
+      ownRoots(childCtx, childCtx.memo, childCtx.args, ast)
       chargeUnbound(ctx, ast, 'runCode')
       childCtx.output = undefined
       childCtx.returned = false
       childCtx.localCall = false // dynamic code is an agent, whatever scope started it
       childCtx.runCodeDepth = currentDepth + 1 // Increment depth for nested calls
 
-      holdToContract(
-        ctx,
-        (ast as any).inputSchema,
-        resolvedArgs,
-        'input',
-        'runCode'
-      )
+      holdToContract(ctx, (ast as any).inputSchema, given, 'input', 'runCode')
       // Execute the transpiled code in the child context
       await seq.exec(ast as any, childCtx)
 

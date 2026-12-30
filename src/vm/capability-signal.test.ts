@@ -14,7 +14,7 @@ import { FILES, capabilityCalls } from './capability-calls.probe'
 const ALLOWED: Record<string, string> = {
   'runtime.ts › transpileCode › ctx.capabilities.code.transpile':
     'synchronous: the host transpiles before the call returns, so it is never abandoned',
-  'runtime.ts › runCode › ctx.capabilities.code.transpile':
+  'runtime.ts › codeToRun › ctx.capabilities.code!.transpile':
     'synchronous: the host transpiles before the call returns, so it is never abandoned',
 }
 

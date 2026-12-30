@@ -37,9 +37,13 @@ somewhere that holds no parser.
   objects. You pass the capabilities it may use, and every value crossing that line is a copy.
 - **Right answers.** What a program says is what runs, as JavaScript would run it, but stricter: `==`
   converts nothing, and a method refuses an argument of the wrong type.
-- **Bounded memory**, whatever the program does (`maxHeapBytes`, 64 MB by default). The VM estimates what
-  a program holds, and the engine can hold more: [leave headroom](https://vm.tosijs.net/vm-budgets/#leave-headroom).
+- **Bounded memory** (`maxHeapBytes`, 64 MB by default). This is an estimate: the engine can hold two and a
+  half times as much, and [a small host needs a lower limit](https://vm.tosijs.net/vm-budgets/#leave-headroom).
 - **Every run ends.** Fuel limits the steps a program takes.
+
+**The memory limit is not proven against a hostile program yet.** Our reviews of this version kept finding
+ways past it, and there may be more. If the people who write your programs may be hostile, run each in a worker
+or a process that has a memory limit of its own.
 
 **Fuel limits steps, not time.** Run other people's programs where you can end them: a worker, a
 process, or a function its platform stops at a time limit. [docs/vm-budgets.md](https://vm.tosijs.net/vm-budgets/)

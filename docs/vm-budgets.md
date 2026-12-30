@@ -273,7 +273,8 @@ The VM keeps a running estimate of live memory and checks it at every gated allo
 - **What the VM holds for the program.** A `return` or an error waiting for its `finally`, what a loop is
   reading and what it has made, an entry in the run's own cache, a `memoize` key, a stored program that is
   running. A program can let go of its own name for such a value while the VM still has it, so each is a root
-  for as long as it is held. `held-locals.test.ts` lists every variable of every function that runs steps.
+  for as long as it is held. `held-refs.test.ts` and `held-search.test.ts` ask the engine what is
+  still alive that no root reaches, and `held-locals.test.ts` lists every variable of every function that runs steps.
 - **Each step that runs others.** 3 KB, until it ends: a block inside a block, or a call, is two. With little
   else held, 170 blocks inside each other reach 1 MB.
 - **A sub-agent's input.** `agentRun` and `runCode` hand the program they start a copy of its input's
@@ -327,8 +328,12 @@ written to do.** Report it and we fix it. When you choose a ceiling:
 - The engine's own overhead comes on top too: a few megabytes a process, more on Bun. With a ceiling of 4 MB
   or less it can be larger than what the program holds.
 - Garbage that hasn't been collected yet comes on top.
-- A worker or a process with a memory limit of its own is a second line of defence. It contains a bug of
-  ours that nobody has found yet.
+- **In 128 MB, the smallest size many hosts sell, set `maxHeapBytes` to 24 MB.** Node takes about 45 MB before
+  a program starts, and the default of 64 MB is too much for what is left: a run that filled it with small objects
+  ran out of memory. Run one program at a time there.
+- **The limit is not proven against a hostile program yet.** Our reviews kept finding ways past it, and there
+  may be more. If the people who write your programs may be hostile, run each in a worker or a process with a
+  memory limit of its own, which contains what we haven't found.
 
 **An object keyed by a small number can be large.** Engines keep number-like names as a list, with room for
 every number up to the largest: on Node `{ '1000': x }` takes 12 KB, and counts for that. One object with a

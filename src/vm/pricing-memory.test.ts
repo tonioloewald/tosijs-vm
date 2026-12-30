@@ -54,6 +54,10 @@ const ASKS: Record<string, [n: number, why: string]> = {
   'vmSchemaMethod › allocate': [1, PAYS],
   'chargeAssign › allocate': [1, 'a length, once the call was allowed'],
   'copyCharge › allocate': [1, 'a number its caller counted, before each copy'],
+  'copyAstData › allocate': [
+    1,
+    'the length of a text in a program a guest built, which it holds already',
+  ],
   'alloc › allocate': [1, 'string-methods.ts asks before each piece it builds'],
   'egressValue › allocate': [1, 'the membrane counts as it copies'],
   'template › allocate': [
