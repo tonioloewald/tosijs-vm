@@ -696,9 +696,9 @@ function f() {
       async ({ mine, ms, bodies, then }: any, ctx: any) => {
         const go = (steps: any[]) =>
           ctx.resolver('seq').exec({ op: 'seq', steps }, ctx)
-        // (before it waits: after, the VM can't tell which of the steps under way asks)
-        allocate(ctx, RESERVED, 'both')
         if (ms) await pause(ms)
+        // (some once they have waited, while other steps run)
+        allocate(ctx, RESERVED, 'both')
         running.add(mine)
         await Promise.all(bodies.v.map(go))
         await go(then.v)
@@ -742,6 +742,107 @@ function f() {
     }
     expect(looks).toBeGreaterThan(100)
   }, 60_000)
+
+  it('and when it runs bodies at once, whichever begins or ends first', async () => {
+    const TEXT_IN = {
+      type: 'object',
+      properties: { text: { type: 'string' } },
+    } as any
+    // A step waits, and then runs a step of its own or doesn't, a few times; a schedule decides all of it.
+    const orders = new Set<string>()
+    for (let schedule = 1; schedule <= 160; schedule++) {
+      let a = Math.imul(schedule, 2654435761) >>> 0
+      const random = (n: number) => {
+        a = (a + 0x6d2b79f5) >>> 0
+        let t = Math.imul(a ^ (a >>> 15), a | 1)
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+        return ((t ^ (t >>> 14)) >>> 0) % n
+      }
+      const waiting: Array<() => void> = []
+      const turn = () => new Promise<void>((go) => waiting.push(go))
+      const order: string[] = []
+      const running = new Set<string>()
+      const wrong = new Set<string>()
+      /** What a root has now: what the step that asks was given, and nothing that one that is over was. */
+      const check = (ctx: any, self: string) => {
+        const texts = new Set<string>()
+        for (const root of ctx.heapRoots)
+          for (const v of Array.isArray(root) ? root : [])
+            if (typeof v?.text === 'string') texts.add(v.text)
+        if (!texts.has(self)) wrong.add(`${self} runs steps, and is in no root`)
+        for (const text of texts)
+          if (!running.has(text)) wrong.add(`${text} is over, and in a root`)
+      }
+      const step = (ctx: any, op: string, more = {}) =>
+        ctx.resolver(op).exec({ op, ...more }, ctx)
+      const works = defineAtom(
+        'works',
+        TEXT_IN,
+        undefined,
+        async ({ text }: any, ctx: any) => {
+          running.add(text)
+          order.push(`${text} begins`)
+          for (let i = random(3); i >= 0; i--) {
+            await turn()
+            if (random(2)) continue
+            await step(ctx, 'seq', { steps: [] })
+            check(ctx, text)
+          }
+          running.delete(text)
+          order.push(`${text} ends`)
+        },
+        { timeoutMs: 0 }
+      )
+      const both = defineAtom(
+        'both',
+        TEXT_IN,
+        undefined,
+        async (_: any, ctx: any) => {
+          running.add('both')
+          const empty = ({ heapRoots }: any) =>
+            [...heapRoots].filter((r) => Array.isArray(r) && !r.length).length
+          const before = empty(ctx)
+          const body = async (name: string) => {
+            for (const n of [1, 2])
+              await step(ctx, 'works', { text: lit(name + n) })
+          }
+          await Promise.all(['a', 'b', 'c'].map(body))
+          await step(ctx, 'seq', { steps: [] })
+          check(ctx, 'both')
+          // (an empty one is no memory, and each would be walked by every measurement until the run ends)
+          if (empty(ctx) > before)
+            wrong.add('the list of a step that is over is a root')
+          running.delete('both')
+        },
+        { timeoutMs: 0 }
+      )
+      let done = false
+      const run = new AgentVM({ works, both }, { coreAtoms: 'all' })
+        .run(
+          seq(
+            // (as deep as this, a step waits for a moment before it has its input: see `STACK_BREAK_EVERY`)
+            Array.from({ length: schedule % 40 }).reduce<any>(
+              (inner) => ({ op: 'seq', steps: [inner] }),
+              { op: 'both', text: lit('both') }
+            ),
+            { op: 'return', value: { $expr: 'object', properties: [] } }
+          ) as any,
+          {},
+          { fuel: 1e5, trace: schedule % 3 === 0 }
+        )
+        .finally(() => (done = true))
+      while (!done) {
+        await new Promise((next) => setTimeout(next, 0))
+        waiting.splice(random(waiting.length || 1), 1)[0]?.()
+      }
+      const r = await run
+      expect(r.error?.message).toBeUndefined()
+      expect({ schedule, wrong: [...wrong] }).toEqual({ schedule, wrong: [] })
+      orders.add(order.join())
+    }
+    // apparatus: they are different orders
+    expect(orders.size).toBeGreaterThan(40)
+  }, 30_000)
 
   it('a value the ceiling refused is let go of, and costs what it takes the next time', async () => {
     const vm = new AgentVM({}, { coreAtoms: 'all' })
