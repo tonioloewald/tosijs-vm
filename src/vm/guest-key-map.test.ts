@@ -340,7 +340,7 @@ describe('a removed long member is not kept alive (re-review 9, B1)', () => {
       const r = await new AgentVM({}, { coreAtoms: 'all' }).run(transpile(${JSON.stringify(
         src
       )}).ast, {}, {
-        fuel: 1e7, timeoutMs: 120000, capabilities: { store },
+        fuel: 1e7, timeoutMs: 120000, capabilities: { store }, maxHeapBytes: 64 * 1024 * 1024,
       })
       console.log(JSON.stringify({ error: r.error?.message, result: r.result, heldMB: (held - before) / 1e6 }))
     `

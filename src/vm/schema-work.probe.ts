@@ -11,6 +11,7 @@
  * Every row REPEATS its kind of work, so that what is measured is that work and not the row's
  * one-off setup, and is read several times, the quickest kept.
  */
+import { ownPeak } from './own-peak.probe'
 import { checkSchema, stripToSchema, type Work } from './schema-check'
 import { AgentVM } from './ast'
 import { admitTools, defineAtom } from './public'
@@ -1023,7 +1024,7 @@ export async function memory(itself: boolean): Promise<number> {
     { sc },
     { argsMaxBytes: 1 << 30 }
   )
-  return process.resourceUsage().maxRSS
+  return ownPeak()
 }
 
 /** Run by itself (in `node`): `measure`, `doors <fuel>`, `admissions <fuel>`,

@@ -333,8 +333,11 @@ describe(`the pace: work per fuel stays under the ceiling the VM holds itself to
           fuel: 1e9,
           argsMaxBytes: 64 * 1024 * 1024,
           membraneMaxBytes: 64 * 1024 * 1024,
+          maxHeapBytes: 64 * 1024 * 1024,
         }
       )
+      // a refusal is quick, and would be all that was timed
+      expect(String(r.error?.message ?? '')).not.toMatch(/Heap limit/)
       samples.push(((performance.now() - start) * 1000) / r.fuelUsed)
     }
     return samples.sort((a, b) => a - b)[2]
@@ -571,6 +574,7 @@ const PACE_MEASURE = `async (vm, agents, rows, n, cappedN, loopAst) => {
         timeoutMs: 120000,
         argsMaxBytes: 64 * 1024 * 1024,
         membraneMaxBytes: 64 * 1024 * 1024,
+        maxHeapBytes: 64 * 1024 * 1024,
       })
       ms = Math.min(ms, performance.now() - start)
     }

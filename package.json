@@ -79,6 +79,10 @@
       "src/vm/peak-memory.test.ts",
       "src/vm/pricing-memory.test.ts",
       "src/vm/held-values.test.ts",
+      "src/vm/held-locals.test.ts",
+      "src/vm/held-memory.test.ts",
+      "src/vm/held-refs.test.ts",
+      "src/vm/held-search.test.ts",
       "src/vm/cyclic-input.test.ts",
       "src/vm/host-boundary.test.ts",
       "src/pattern/pattern-memory.test.ts"

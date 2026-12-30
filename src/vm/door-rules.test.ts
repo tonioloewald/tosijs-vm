@@ -188,7 +188,7 @@ describe('fill and copyWithin charge every string they place (re-review 7, M2)',
           {},
           { fuel: 1000, trace }
         )
-        // 512 MB of string as JSON writes it, held under a 64 MB heap ceiling
+        // 512 MB of string as JSON writes it, held under the default heap ceiling
         expect(String(r.error?.message)).toMatch(/[Hh]eap/)
         expect(r.result).toBe(r.error)
       })

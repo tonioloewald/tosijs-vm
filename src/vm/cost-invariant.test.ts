@@ -38,6 +38,7 @@ async function fuelFor(
       {
         fuel: 50_000_000, // generous: we're measuring the charge, not enforcing it
         argsMaxBytes: Infinity, // the operands here are the point, not an attack
+        maxHeapBytes: 64 * 1024 * 1024, // and the largest don't fit the default
       }
     )
     if (res.error) throw new Error(`unexpected VM error: ${res.error.message}`)
@@ -428,7 +429,7 @@ describe('cost invariant: every atom is accounted for', () => {
  * lifetime but not how much it holds at once. Measured: `x = x + x` charges honestly,
  * yet at ~10KB-per-fuel a legitimate 100,000-fuel budget still buys ~1GB of live
  * string — a run can pay full price and still take the host down. `maxHeapBytes`
- * (default 64MB) bounds peak live guest state.
+ * (default 24MB) bounds peak live guest state.
  */
 describe('heap ceiling: peak live state is bounded', () => {
   const double = {

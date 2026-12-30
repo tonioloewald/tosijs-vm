@@ -441,7 +441,7 @@ describe('re-review 6: ordinary data crosses; nothing is re-walked; the trace is
   ${tail}
   return { ok: 1 }
 }`,
-        { fuel: 1e6, timeoutMs: 60_000 }
+        { fuel: 1e6, timeoutMs: 60_000, maxHeapBytes: 64 * 1024 * 1024 }
       )
       return { r, ms: performance.now() - t }
     }

@@ -5,7 +5,7 @@
 Runs a program you didn't write. It can reach only what you hand it, it is metered, and what goes
 in and comes out is checked. It has no dependencies, and doesn't need the rest of tosijs.
 
-> **Not released yet.** The first version has the VM alone. Until
+> **This is a release candidate**: `npm install tosijs-vm@rc`. It has the VM alone. Until
 > [its compiler](#the-language) is ready to go with it, compile with
 > [tjs-lang](https://www.npmjs.com/package/tjs-lang), where both come from.
 
@@ -37,8 +37,8 @@ somewhere that holds no parser.
   objects. You pass the capabilities it may use, and every value crossing that line is a copy.
 - **Right answers.** What a program says is what runs, as JavaScript would run it, but stricter: `==`
   converts nothing, and a method refuses an argument of the wrong type.
-- **Bounded memory** (`maxHeapBytes`, 64 MB by default). This is an estimate: the engine can hold two and a
-  half times as much, and [a small host needs a lower limit](https://vm.tosijs.net/vm-budgets/#leave-headroom).
+- **Bounded memory** (`maxHeapBytes`, 24 MB by default, for a host with 128 MB). This is an estimate: the engine can
+  hold two and a half times as much, so [leave headroom](https://vm.tosijs.net/vm-budgets/#leave-headroom).
 - **Every run ends.** Fuel limits the steps a program takes.
 
 **The memory limit is not proven against a hostile program yet.** Our reviews of this version kept finding

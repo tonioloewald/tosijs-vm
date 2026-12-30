@@ -11,6 +11,7 @@
 import { describe, it, expect } from 'bun:test'
 import { join } from 'node:path'
 import { transpile } from '../ajs/core'
+import { ownPeak } from './own-peak.probe'
 
 const AST = join(import.meta.dir, 'ast.ts')
 const PATTERN = join(import.meta.dir, '../pattern/index.ts')
@@ -27,7 +28,7 @@ async function runs(source: string, opts = {}, patterns = false) {
     console.log(JSON.stringify({
       result: r.result,
       error: r.error?.message,
-      peak: process.resourceUsage().maxRSS,
+      peak: (${ownPeak.toString()})(),
     }))`
   const child = Bun.spawn(['bun', '-e', code], { stdout: 'pipe' })
   const timer = setTimeout(() => child.kill(), 10_000)
@@ -71,7 +72,6 @@ describe('flat of a list that holds itself', () => {
     const quiet = await runs(flat('a.push(1)', '1'))
     const r = await runs(flat('a.push(a)', 'Infinity'), { fuel: 1e6 })
     expect(r.error).toMatch(/Heap limit exceeded/)
-    // in bytes on some systems and kilobytes on others: a ratio serves both
     expect(r.peak).toBeLessThan(3 * quiet.peak)
   }, 20_000)
 

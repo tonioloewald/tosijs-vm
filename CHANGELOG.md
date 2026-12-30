@@ -34,6 +34,10 @@ answer, or an error, where the old one was wrong. Look for BREAKING below. What 
 - **BREAKING: `Error()` inside an expression raises.** Around a `return` or in a callback the error was
   lost: a `try` didn't catch it, and the program carried on. Its message follows the statement's rule too:
   a number or a boolean is its text, and an object or an array is refused by name.
+- **BREAKING: `maxHeapBytes` is 24 MB by default.** It was 64 MB, with which a program could run a host of
+  128 MB out of memory. A program that needs more is refused: pass `maxHeapBytes` to `vm.run`.
+  A `tosijs-vm/pattern` search for a quoted string, or for a list, is refused once it has taken about 250,000
+  steps: some 90,000 characters of plain text.
 - **BREAKING: more counts against `maxHeapBytes`**, as in tjs-lang from 0.14.14; earlier versions let a
   program hold several times its ceiling. What counts now: each name a program binds, about 400 bytes;
   each key of an object with more than 16, 88 bytes and its text, when the object is built as well as

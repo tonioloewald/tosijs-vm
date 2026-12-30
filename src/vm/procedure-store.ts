@@ -35,7 +35,7 @@ export const DEFAULT_MAX_AST_SIZE = 1024 * 1024
 /** Default most procedures a store holds at once. */
 export const DEFAULT_MAX_PROCEDURES = 1000
 
-/** Default most bytes a store holds at once, as estimated memory: 64 MB, one default heap ceiling. */
+/** Default most bytes a store holds at once, as estimated memory: 64 MB. */
 export const DEFAULT_MAX_STORE_BYTES = 64 * 1024 * 1024
 
 /**

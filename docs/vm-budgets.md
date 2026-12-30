@@ -45,7 +45,7 @@ Every option is set per run, in the third argument to `vm.run`.
 | `fuel` | 1,000 | **Work.** Every step, expression node and allocated byte is charged (rates below). When fuel runs out the run ends with `Out of Fuel`. Fuel is the time budget for computation. |
 | `timeoutMs` | 60s, or twice the slowest registered atom's timeout if that is longer | **Wall-clock time**, including time spent waiting on a capability, which costs no fuel. The default does not depend on `fuel`. Whichever of the two runs out first ends the run. A run that is computing is stopped between steps: the VM looks at the clock every 64 steps, and (0.14.7) whenever 100 fuel has been spent since it last looked, so a run of long steps stops at the next one. Two limits to that: with `fuel: Infinity` no fuel is spent, so only the 64-step look applies; and one step that is already running finishes first, where a single expression that makes many calls is ONE step, bounded by its fuel and not by the deadline. |
 | `timeoutOverrides` | each atom's own `timeoutMs` (1s unless the atom says otherwise; none for an atom that runs steps or a program, such as `agentRun`, `runCode`, `memoize` and `cache`) | **One call's wall-clock time**, per atom (`{ httpFetch: 30_000 }`; `0` disables). |
-| `maxHeapBytes` | 64MB | **Peak live memory**, as the VM estimates it: the bytes guest state holds at once. The engine can hold up to two and a half times as much: see [Leave headroom](#leave-headroom). |
+| `maxHeapBytes` | 24MB | **Peak live memory**, as the VM estimates it: the bytes guest state holds at once. The engine can hold up to two and a half times as much: see [Leave headroom](#leave-headroom). |
 | `membraneMaxBytes` | 4MB | **One value crossing the capability boundary**, in either direction: what an IO atom returns into the VM (the bytes copied), and what it hands out to a capability. Outbound (since 0.14.5) a value with a CYCLE is refused (JSON cannot express it), and what its shared references ADD when serialized (each shared object once per place it appears, measured as `JSON.stringify` writes it, in UTF-16 bytes) must fit this budget together with the copy, and what the fuel can pay; that excess is billed as fuel. That holds at every outbound door: a host store, `storeSet` and `cache` on the run's default store, every custom atom, a remote `agentRun`. With this and fuel both Infinity, the longest string a host can build still bounds it. (The run's result and trace do not read this budget: see the row below.) |
 | (the run's result and trace) | none to set | **What goes back to the host.** Not `membraneMaxBytes`: a cycle, or nesting past `maxDepth`, is refused; what shared references add when serialized must be paid for by the remaining fuel past the first 64 KB (3 x `maxHeapBytes` when fuel is Infinity); content past 8 x `maxHeapBytes` as JSON writes it is refused; and the result and trace together stay under the longest string a host can build. The trace is measured as one value and cut, with a warning, at the first event that would break these. On failure `result` is the error. |
 | `maxDepth` | 2,000 (a whole number of at least 1, or Infinity) | **How deep one value may nest**, in nested containers, at every door: a capability's input and return, the run's arguments, result and trace (0.14.5). At the exits (a capability's input, the result, the trace) a shared subtree counts at every depth it appears. The default stays under what Node 22's serializers can follow (`JSON.stringify` ~6,844 levels, `structuredClone` ~2,889). |
@@ -328,9 +328,12 @@ written to do.** Report it and we fix it. When you choose a ceiling:
 - The engine's own overhead comes on top too: a few megabytes a process, more on Bun. With a ceiling of 4 MB
   or less it can be larger than what the program holds.
 - Garbage that hasn't been collected yet comes on top.
-- **In 128 MB, the smallest size many hosts sell, set `maxHeapBytes` to 24 MB.** Node takes about 45 MB before
-  a program starts, and the default of 64 MB is too much for what is left: a run that filled it with small objects
-  ran out of memory. Run one program at a time there.
+- **The default, 24 MB, is for a host with 128 MB**, the smallest size many sell. Node takes about 45 MB before
+  a program starts, and a run that filled the default with small objects brought the whole process to about
+  122 MB (Node 22 on a Mac, with its own heap limited to 96 MB). That is a close fit: run one program at a time
+  there, and set a lower ceiling if your own code needs much memory. On a larger host, raise it.
+- **A procedure store is separate.** `createProcedureStore` keeps up to 64 MB between runs unless you
+  pass a lower `maxBytes`, as you should on a small host.
 - **The limit is not proven against a hostile program yet.** Our reviews kept finding ways past it, and there
   may be more. If the people who write your programs may be hostile, run each in a worker or a process with a
   memory limit of its own, which contains what we haven't found.
@@ -632,7 +635,7 @@ function wide({ depth = 6 }) {
 Each level holds ten references to the level below, so memory grows by ten pointers per level
 while the printed form grows tenfold. At depth 6 `join` would print 44 million characters (10⁶
 copies of the four-string row, 11 characters each with its comma; about 88MB), and the run returns
-`refused: 'Heap limit exceeded: …'` under the default 64MB ceiling. At depth 2 it returns `joined:
+`refused: 'Heap limit exceeded: …'` under the default 24MB ceiling. At depth 2 it returns `joined:
 4399`. Getting to the refusal costs about 3,000 fuel, more than
 `vm.run` gives by default: under
 `vm.run`'s default of 1,000 the run ends with `Out of Fuel` first, which is the other budget doing

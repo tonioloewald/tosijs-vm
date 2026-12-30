@@ -6126,8 +6126,12 @@ export const WALK_CONTAINER_FUEL = 0.003
  * is a *time* budget; this is the *space* budget, and you need both — a run that
  * exhausts host memory has taken the process down regardless of how honestly it paid
  * for the privilege.
+ *
+ * 24 MB so that a run fits in 128 MB, the smallest host many people buy (owner, 2026-12-30): the
+ * engine may hold two and a half times this, and Node takes about 45 MB before a program starts.
+ * At 64 MB, tjs-lang's default, a run of small objects ended such a process.
  */
-const MAX_HEAP_BYTES = 64 * 1024 * 1024 // 64MB
+export const MAX_HEAP_BYTES = 24 * 1024 * 1024 // 24MB
 
 /**
  * Fuel charged per node visited while measuring a value's retained size.

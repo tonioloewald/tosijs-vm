@@ -481,13 +481,24 @@ describe('the heap ledger sees in-place mutation', () => {
   })
 
   it('a push-accumulate loop is stopped by maxHeapBytes', async () => {
-    // ~107MB of live string against the documented 64MB default.
+    // ~107MB of live string against the documented 24MB default.
     const r = await new AgentVM().run(accumulate(400) as any, {} as any, {
       fuel: 1e8,
     })
     expect(
       r.error?.message ?? 'ACCEPTED — the ledger did not see the growth'
     ).toMatch(/Heap limit exceeded/)
+  })
+
+  it('the default is 24 MB, for a host with 128 MB', async () => {
+    const holds = async (mb: number) =>
+      (
+        await new AgentVM().run(accumulate(mb * 4) as any, {} as any, {
+          fuel: 1e8,
+        })
+      ).error?.message ?? 'ok'
+    expect(await holds(20)).toBe('ok')
+    expect(await holds(28)).toMatch(/limit 24MB/)
   })
 
   it('a small accumulate loop still runs (control)', async () => {

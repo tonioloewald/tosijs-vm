@@ -10,6 +10,7 @@ import {
   JSON_TOO_DEEP,
   JsonMeasure,
   DEFAULT_MAX_DEPTH,
+  MAX_HEAP_BYTES,
   mergeHazard,
   CONSTRUCTOR_HAZARD,
   QUOTA_GROUPS,
@@ -136,7 +137,7 @@ function excessAllowance(ctx: RuntimeContext): number {
     return (
       DOOR_FREE_EXCESS + Math.max(0, ctx.fuel.current) / FUEL_PER_ALLOCATED_BYTE
     )
-  const heap = ctx.maxHeapBytes ?? 64 * 1024 * 1024
+  const heap = ctx.maxHeapBytes ?? MAX_HEAP_BYTES
   return Number.isFinite(heap) ? 3 * heap : Infinity
 }
 
@@ -920,7 +921,7 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
     // security review) must be paid for by the run's remaining fuel. One memoized linear pass
     // (`JsonMeasure`), exactly as JSON.stringify writes it; it stops past 8 x maxHeapBytes of
     // distinct content (plain data serializes to at most ~6x its heap) or the longest host string.
-    const heapCap = ctx.maxHeapBytes ?? 64 * 1024 * 1024 // admission always sets it
+    const heapCap = ctx.maxHeapBytes ?? MAX_HEAP_BYTES // admission always sets it
     const distinctLimit = Math.min(
       HOST_STRING_CAP,
       Number.isFinite(heapCap) ? 8 * heapCap : HOST_STRING_CAP
