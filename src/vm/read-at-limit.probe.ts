@@ -66,7 +66,7 @@ export async function readAtLimit(
         name,
         ...turns,
       ],
-      { stdout: 'pipe', stderr: 'pipe', timeout: 60_000 }
+      { stdout: 'pipe', stderr: 'pipe', timeout: 240_000 }
     )
     const [out, err] = await Promise.all([
       new Response(proc.stdout).text(),

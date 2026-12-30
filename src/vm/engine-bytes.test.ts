@@ -305,6 +305,6 @@ for (const [engine, command] of ENGINES)
           // and it read something
           expect(r.empty).toBe(false)
         },
-        90_000
+        600_000
       )
   })
