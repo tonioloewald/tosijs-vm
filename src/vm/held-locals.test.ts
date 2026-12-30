@@ -27,7 +27,8 @@ interface Held {
   own: string
 }
 const LOCALS: Record<string, Held> = {
-  // every step: what it has for its atom is `holding`, a root once the atom runs steps
+  // every step: what it has for its atom is `holding`, a root once another step starts, and emptied when it is over
+  // (`outerHolding` may be one that is). `held-values.test.ts` overlaps steps at random and looks.
   'src/vm/runtime.ts › exec': {
     held: 'callInput holding outerHolding resolvedInput stateBefore',
     own:

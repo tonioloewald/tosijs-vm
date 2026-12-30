@@ -8657,6 +8657,8 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         // Read every CLOCK_EVERY_STEPS steps, not every step: a clock read on every step cost
         // 24% of a tight loop; at 64 the overshoot is 64 steps (microseconds).
         if (clockDue(ctx) && !(await atClock(ctx, op))) return
+        // (a step that overlaps this one may have run in that wait, or in the call's below)
+        ctx.allocFrame = frame
 
         // 2. Deduct Fuel (check for cost overrides first)
         // Resolve ONCE, before anything reads the input: the cost and timeout functions and the
@@ -8856,6 +8858,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
             }
           }
         } finally {
+          ctx.allocFrame = frame
           // a `return` of `undefined` among steps a host's atom ran is that atom's, not the program's
           // (one that means to end the program sets `output`)
           if (!core) ctx.returned = returnedBefore
@@ -9000,9 +9003,12 @@ export function defineAtom<I extends Record<string, any>, O = any>(
       // it was) or garbage, so its transient bytes are released.
       ctx.heapAccount.transient -= frame.bytes + traceFrame.bytes
       ctx.allocFrame = outerFrame
+      // Steps on one context may overlap, in a host's atom. So each lets go of its own, whatever later steps keep
+      // of it, and puts back what was there before only if it is the one that is there.
       ctx.heapRoots.delete(holding)
       HOLDINGS.delete(holding)
-      ctx.holding = outerHolding
+      holding.length = 0
+      if (ctx.holding === holding) ctx.holding = outerHolding
       measureIfDue(ctx, op)
     }
   }

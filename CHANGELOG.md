@@ -109,6 +109,8 @@ answer, or an error, where the old one was wrong. Look for BREAKING below. What 
   tens of kilobytes has room for little else.
 - **BREAKING: an error that waited for a `finally` reaches the host without its `cause`**, which could be the
   host's own object, of any size. Its message and `op` are as they were.
+- **With `trace: true`, a text a name let go of counts once for each step around it**, so a traced program that
+  sets a name to a large text inside nested blocks can be refused where an untraced one is not.
 - **What `console.log` and `console.warn` keep counts.** With `trace: true` a program could hold any number of
   times `maxHeapBytes` in logged text, and short warnings counted a fraction of their size.
 - `Date(d).add(amounts)` costs fuel for each name in `amounts`.

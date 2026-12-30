@@ -11,7 +11,7 @@
  */
 import { describe, it, expect } from 'bun:test'
 import { transpile } from '../ajs/core'
-import { AgentVM, defineAtom } from './ast'
+import { AgentVM, allocate, defineAtom } from './ast'
 import { s } from './schema-kit'
 
 const MB = 1 << 20
@@ -647,66 +647,101 @@ function f() {
     expect((await run(text, 2_000_000)).error?.message).toBeUndefined()
   })
 
-  it("what a host's atom was given is a root while it overlaps bodies of steps", async () => {
-    let kept = false
+  it("what a host's atoms were given is a root while they run steps, however those overlap", async () => {
+    // hand-built, at random: atoms that run up to three bodies at once on the scope they were given, some after a
+    // wait. Any step may look whether the input of each atom that runs steps now is under a root.
+    const running = new Set<string>()
+    const lost: string[] = []
+    // what each sets aside for something of its own (more than its steps are taken to hold)
+    const RESERVED = 200_000
+    let looks = 0
     let after = 0
-    const wait = defineAtom(
-      'wait',
-      ANY as any,
-      undefined,
-      async ({ i }: any) => {
-        await new Promise((done) => setTimeout(done, i))
-      },
-      { cost: 0 }
-    )
+    const pause = (ms: number) => new Promise((done) => setTimeout(done, ms))
+    const quiet = { effects: 'vm', cost: 0, timeoutMs: 0 } as any
     const look = defineAtom(
       'look',
       undefined,
       undefined,
       async (_: any, ctx: any) => {
         const seen = new Set<unknown>()
-        const has = (v: any): boolean => {
-          if (v === 'input!') return true
-          if (!v || typeof v !== 'object' || seen.has(v)) return false
+        const reach = (v: any): void => {
+          if (seen.has(v)) return
           seen.add(v)
-          return Object.keys(v).some((k) => has(v[k]))
+          if (v && typeof v === 'object')
+            for (const k of Object.keys(v)) reach(v[k])
         }
-        kept = [...ctx.heapRoots].some((root) => has(root))
+        for (const root of ctx.heapRoots) reach(root)
+        for (const mine of running) if (!seen.has(mine)) lost.push(mine)
+        if (ctx.heapAccount.transient < running.size * RESERVED)
+          lost.push('what they set aside')
+        if (running.size > 1) looks++
         after = ctx.heapRoots.size
       },
-      { effects: 'vm', cost: 0 } as any
+      quiet
     )
-    // two at once: they end in the order they began, and the second looks when the first is over
+    const wait = defineAtom(
+      'wait',
+      undefined,
+      undefined,
+      async ({ ms }: any) => {
+        await pause(ms)
+        return ms
+      },
+      quiet
+    )
     const both = defineAtom(
       'both',
       undefined,
       undefined,
-      async ({ a, b }: any, ctx: any) => {
+      async ({ mine, ms, bodies, then }: any, ctx: any) => {
         const go = (steps: any[]) =>
           ctx.resolver('seq').exec({ op: 'seq', steps }, ctx)
-        await Promise.all([go(a), go(b)])
-        await go([{ op: 'look' }])
+        // (before it waits: after, the VM can't tell which of the steps under way asks)
+        allocate(ctx, RESERVED, 'both')
+        if (ms) await pause(ms)
+        running.add(mine)
+        await Promise.all(bodies.v.map(go))
+        await go(then.v)
+        running.delete(mine)
       },
-      { effects: 'vm', cost: 0 } as any
+      quiet
     )
     const vm = new AgentVM({ wait, look, both } as any, { coreAtoms: 'all' })
-    const roots: number[] = []
-    for (const order of [
-      [1, 20],
-      [20, 1],
-    ]) {
-      const [a, b] = order.map((i) => [{ op: 'wait', i }, { op: 'look' }])
+    let n = 7
+    const int = (below: number) => (n = (n * 48271) % 2147483647) % below
+    let names = 0
+    const body = (deep: number): any[] =>
+      Array.from({ length: 1 + int(3) }, () => {
+        const kind = int(deep > 0 ? 5 : 2)
+        if (kind === 0) return { op: 'look' }
+        if (kind === 1) return { op: 'wait', ms: int(6), result: 'waited' }
+        return {
+          op: 'both',
+          // (made as it runs: the program's own text is a root)
+          mine: plus(lit('input '), lit(names++)),
+          ms: int(2) * int(6),
+          // (as data, which version 1 allows: else the atom around this one is given it evaluated)
+          bodies: lit({
+            v: Array.from({ length: 1 + int(3) }, () => body(deep - 1)),
+          }),
+          then: lit({ v: body(deep - 1) }),
+        }
+      })
+    await vm.run(seq({ op: 'look' }) as any, {}, { fuel: 1e5 })
+    const alone = after
+    for (let i = 0; i < 60; i++) {
       const r = await vm.run(
-        seq({ op: 'both', text: lit('input!'), a, b }) as any,
+        { op: 'seq', steps: [...body(3), { op: 'look' }] } as any,
         {},
-        { fuel: 1e4 }
+        { fuel: 1e5 }
       )
       expect(r.error).toBeUndefined()
-      expect(kept).toBe(true)
-      roots.push(after)
+      expect(lost).toEqual([])
+      // and none is left when they are over
+      expect(after).toBe(alone)
     }
-    expect(roots[0]).toBe(roots[1])
-  })
+    expect(looks).toBeGreaterThan(100)
+  }, 60_000)
 
   it('a value the ceiling refused is let go of, and costs what it takes the next time', async () => {
     const vm = new AgentVM({}, { coreAtoms: 'all' })

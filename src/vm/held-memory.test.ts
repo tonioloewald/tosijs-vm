@@ -83,7 +83,6 @@ function f({ t, n, len, box }) {
 }`)
 
 interface Row {
-  /** or, given the length of a text and how deep, one written by hand */
   ast: any
   atom?: string
   args?: object
@@ -123,16 +122,126 @@ const LET_GO = [
   { op: 'varSet', key: 'x', value: { $expr: 'literal', value: 0 } },
 ]
 
+/**
+ * A host's atoms that run two bodies of steps at once on the scope they were given, or wait before they run one
+ * (hand-built: the compiler passes no steps to an atom of the host's). `n` calls, one in another.
+ */
+const LIT = (value: unknown) => ({ $expr: 'literal', value })
+const ID = (name: string) => ({ $expr: 'ident', name })
+/** Steps, as data: a list by itself is refused there. */
+const STEPS = (...steps: any[]) => LIT({ steps })
+const NEW_LIST = (part: number) => ({
+  $expr: 'methodCall',
+  object: ID('Array'),
+  method: 'from',
+  arguments: [
+    {
+      $expr: 'object',
+      properties: [
+        {
+          key: 'length',
+          value: {
+            $expr: 'binary',
+            op: '/',
+            left: ID('len'),
+            right: LIT(part),
+          },
+        },
+      ],
+    },
+  ],
+})
+const CALL_AGAIN = {
+  op: 'callLocal',
+  name: 'hold',
+  args: [{ $expr: 'binary', op: '-', left: ID('n'), right: LIT(1) }, ID('len')],
+}
+const overlapping = (steps: any[]) => ({
+  op: 'seq',
+  helpers: {
+    make: {
+      paramNames: ['len'],
+      steps: [
+        {
+          op: 'map',
+          items: NEW_LIST(100),
+          as: 'x',
+          steps: [
+            {
+              op: 'varSet',
+              key: 'result',
+              value: { $expr: 'array', elements: [LIT(1)] },
+            },
+          ],
+          result: 'v',
+        },
+        { op: 'return', value: ID('v') },
+      ],
+    },
+    hold: {
+      paramNames: ['n', 'len'],
+      steps: [
+        {
+          op: 'if',
+          condition: {
+            $expr: 'binary',
+            op: '<=',
+            left: ID('n'),
+            right: LIT(0),
+          },
+          then: [{ op: 'measure', i: 1 }],
+          else: steps,
+        },
+      ],
+    },
+  },
+  steps: [
+    {
+      op: 'callLocal',
+      name: 'hold',
+      args: ['args.n', 'args.len'],
+    },
+  ],
+})
+
 const ROWS: Record<string, Row> = {
   'traced: a name given an equal text, in version 1 blocks': equalTexts(IN_IF),
   'traced: a name given an equal text, in seq': {
     ...equalTexts(IN_SEQ),
     ast: { $ajs: 2, ...equalTexts(IN_SEQ).ast },
   },
+  // (this one was refused before, too: a measurement falls while `x` is 0)
   'traced: a name let go of, then given an equal text': equalTexts(
     IN_IF,
     LET_GO
   ),
+  'what a step held that is over, among bodies that overlap': {
+    ast: overlapping([
+      {
+        op: 'both',
+        a: STEPS({ op: 'wait', i: 1, data: NEW_LIST(2) }),
+        b: STEPS({ op: 'wait', i: 4 }),
+        then: STEPS(CALL_AGAIN),
+      },
+    ]),
+  },
+  'what an atom has that waits before it runs steps, while others end': {
+    ast: overlapping([
+      // (small lists, which hold more than they count: a list of numbers was refused before, too)
+      { op: 'callLocal', name: 'make', args: [ID('len')], result: 'v' },
+      {
+        op: 'both',
+        a: STEPS({ op: 'wait', i: 1 }),
+        b: STEPS({
+          op: 'later',
+          i: 4,
+          data: ID('v'),
+          steps: STEPS({ op: 'varSet', key: 'v', value: LIT(0) }, CALL_AGAIN),
+        }),
+        then: STEPS(),
+      },
+    ]),
+  },
   "the program's own error, that waits": {
     ast: inCalls(`try { Error(${NEW}) } finally { ${DEEPER} }`),
   },
@@ -201,7 +310,19 @@ const probe = ({ ast, atom = '', args = {}, trace, deep = 40 }: Row) => `
     return engine.heapStats().heapSize
   }
   let held = 0
+  const pause = (i) => new Promise((done) => setTimeout(done, i))
+  const go = ({ steps }, ctx) => ctx.resolver('seq').exec({ op: 'seq', steps }, ctx)
+  const quiet = { cost: 0, timeoutMs: 0, effects: 'vm' }
   const vm = new AgentVM({
+    wait: defineAtom('wait', undefined, undefined, ({ i }) => pause(i), quiet),
+    both: defineAtom('both', undefined, undefined, async ({ a, b, then }, ctx) => {
+      await Promise.all([go(a, ctx), go(b, ctx)])
+      await go(then, ctx)
+    }, quiet),
+    later: defineAtom('later', undefined, undefined, async ({ i, steps }, ctx) => {
+      await pause(i)
+      await go(steps, ctx)
+    }, quiet),
     fail: defineAtom('fail', ${JSON.stringify(
       TEXT
     )}, undefined, async ({ t }) => { ${atom} }, { cost: 0 }),
