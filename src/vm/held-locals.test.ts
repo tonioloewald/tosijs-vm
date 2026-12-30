@@ -29,7 +29,7 @@ interface Held {
 const LOCALS: Record<string, Held> = {
   // every step: what it has for its atom is `holding`, a root once the atom runs steps
   'src/vm/runtime.ts › exec': {
-    held: 'callInput outerHolding resolvedInput stateBefore',
+    held: 'callInput holding outerHolding resolvedInput stateBefore',
     own:
       'PENDING_FOREVER admittedOut admittedQuota armedTimeout atomCtx baseCost baseTimeout bytes call ' +
       'callController callSignal controller core counted cross crossedFirst ctx currentCost e error forward ' +
@@ -61,7 +61,7 @@ const LOCALS: Record<string, Held> = {
   // (what a callback made is in `results`)
   'src/vm/runtime.ts › map': {
     held: 'item made now resolvedItems results',
-    own: 'as count ctx i items loop release scopedCtx steps',
+    own: 'as count ctx grows i items loop release scopedCtx steps',
   },
   // (`accEntry` is of the value in `held`, or nothing)
   'src/vm/runtime.ts › reduce': {

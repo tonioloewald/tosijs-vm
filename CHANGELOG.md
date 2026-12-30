@@ -66,7 +66,8 @@ answer, or an error, where the old one was wrong. Look for BREAKING below. What 
     rest of a chain is then skipped too, so `a?.b.c` is safe.
   - `Object.assign` changes its first argument and returns it. It returned a new object, and made one of an
     array.
-  - `map`, `filter`, `find` and `reduce` don't visit what a callback adds to the list.
+  - `map`, `filter`, `find` and `reduce` don't visit what a callback adds to the list. A version 1 `map` still
+    does: a `for...of` was stored as one, and nothing tells them apart.
   - A `reduce` may come to `NaN`; that failed the run.
   - `map` gives as many items as the list had when it began, and `find` looks at as many, whatever a
     callback takes off the list.
@@ -99,8 +100,9 @@ answer, or an error, where the old one was wrong. Look for BREAKING below. What 
   its count reaches the ceiling. A run that builds a lot costs a little more fuel.
 - **What the VM itself holds while other steps run counts**, when the program has let go of it: an error or a
   `return` that waits for its `finally`, a loop's item, `reduce`'s value so far, a sub-agent's program. Calls inside each other could hold many times `maxHeapBytes` this way.
-- **A sub-agent runs a copy of a program its caller made**, which counts, and costs fuel to make. Changing the
-  original while it runs changes nothing.
+- **BREAKING: a sub-agent runs a copy of a program its caller made**, which counts, and costs fuel to make.
+  Changing the original while it runs changes nothing. One that holds itself is refused, and on Node so is one
+  nested some thousands deep.
 - **A value refused for its size is let go of.** Calls inside each other could each keep one.
 - **BREAKING: each step that runs others counts 3 KB while it runs**, about what the engines take. Only deep
   nesting under a small ceiling notices: 170 blocks or calls inside each other reach 1 MB. A ceiling of some

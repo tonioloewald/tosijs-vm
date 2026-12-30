@@ -427,7 +427,7 @@ and every value pays both.
 them.** An atom that takes steps as input (a body to run, like `map`'s) runs them through
 `createChildScope(ctx)` and `seq`. Anything it keeps in a JavaScript local while those steps run is
 invisible to the measurement (I3). Keep it in a variable of the guest scope, or accumulate nothing
-until the steps finish.
+until the steps finish. If it runs two bodies at once, give each a `createChildScope(ctx)` of its own.
 
 ## Why not ask the runtime how much memory is in use?
 

@@ -143,7 +143,7 @@ const NOTHING_PENDING: Record<string, string> = {
     "a copy not made yet, and passed as such; its values are the program's",
   'chargeResultSlot › chargeHeap(ctx, SLOT_BYTES, op, []':
     'a slot of a list that is a root; the value in it is charged by its own walk',
-  'setStateVar › chargeHeap(ctx, propertyBytes(key) + scopeNameBytes(key), op, []':
+  'setStateVar › chargeHeap(ctx, propertyBytes(key) + scopeNameBytes(key, !!ctx.trace), op, []':
     'written already: the scope holds it',
   "traceInputOf › holdForRun(ctx, bytes, 'trace', []":
     "a copy not made yet, and passed as such; its values are the program text's",

@@ -39,12 +39,12 @@ const inCalls = (body: string) =>
 }
 function f({ n, len }) {
   let said = ''
-  const o = { t: 'é'.repeat(len) }
+  const o = { t: '中'.repeat(len / 2) }
   try { const r = hold(n, len, o) } catch (e) { said = e.slice(0, 40) }
   return { said }
 }`)
 const DEEPER = 'const q = hold(n - 1, len, o)'
-const NEW = "('é' + n).repeat(len)"
+const NEW = "('中' + n).repeat(len / 2)"
 /** (Half of that, as a list.) */
 const LIST = 'Array.from({ length: len / 4 }).fill(n)'
 
@@ -83,13 +83,56 @@ function f({ t, n, len, box }) {
 }`)
 
 interface Row {
+  /** or, given the length of a text and how deep, one written by hand */
   ast: any
   atom?: string
   args?: object
   trace?: boolean
   deep?: number
 }
+/**
+ * Version 1 blocks, and `seq` in `seq`, are inside each other on ONE scope (the compiler makes a scope for each,
+ * so these are hand-built). Each sets `x` to an equal text, made anew.
+ */
+const equalTexts = (nest: (steps: any[]) => any, between: any[] = []) => {
+  const lit = (value: unknown) => ({ $expr: 'literal', value })
+  const set = {
+    op: 'varSet',
+    key: 'x',
+    value: {
+      $expr: 'methodCall',
+      object: lit('中'),
+      method: 'repeat',
+      arguments: [lit(200_000)],
+    },
+  }
+  let steps: any[] = [{ op: 'measure', i: 1 }]
+  for (let i = 0; i < 40; i++) steps = [nest([...between, set, ...steps])]
+  return {
+    ast: { op: 'seq', steps: [set, ...steps] },
+    trace: true,
+  }
+}
+const IN_IF = (then: any[]) => ({
+  op: 'if',
+  condition: { $expr: 'literal', value: true },
+  then,
+})
+const IN_SEQ = (steps: any[]) => ({ op: 'seq', steps })
+const LET_GO = [
+  { op: 'varSet', key: 'x', value: { $expr: 'literal', value: 0 } },
+]
+
 const ROWS: Record<string, Row> = {
+  'traced: a name given an equal text, in version 1 blocks': equalTexts(IN_IF),
+  'traced: a name given an equal text, in seq': {
+    ...equalTexts(IN_SEQ),
+    ast: { $ajs: 2, ...equalTexts(IN_SEQ).ast },
+  },
+  'traced: a name let go of, then given an equal text': equalTexts(
+    IN_IF,
+    LET_GO
+  ),
   "the program's own error, that waits": {
     ast: inCalls(`try { Error(${NEW}) } finally { ${DEEPER} }`),
   },
@@ -106,7 +149,7 @@ const ROWS: Record<string, Row> = {
     ast: inCalls(
       Array.from({ length: 8 }).reduce<string>(
         (body) =>
-          `try { Error(('é' + n).repeat(4000)) } catch (e) { e = 0\n ${body} }`,
+          `try { Error(('中' + n).repeat(4000)) } catch (e) { e = 0\n ${body} }`,
         DEEPER
       )
     ),

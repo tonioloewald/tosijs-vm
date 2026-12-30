@@ -647,6 +647,67 @@ function f() {
     expect((await run(text, 2_000_000)).error?.message).toBeUndefined()
   })
 
+  it("what a host's atom was given is a root while it overlaps bodies of steps", async () => {
+    let kept = false
+    let after = 0
+    const wait = defineAtom(
+      'wait',
+      ANY as any,
+      undefined,
+      async ({ i }: any) => {
+        await new Promise((done) => setTimeout(done, i))
+      },
+      { cost: 0 }
+    )
+    const look = defineAtom(
+      'look',
+      undefined,
+      undefined,
+      async (_: any, ctx: any) => {
+        const seen = new Set<unknown>()
+        const has = (v: any): boolean => {
+          if (v === 'input!') return true
+          if (!v || typeof v !== 'object' || seen.has(v)) return false
+          seen.add(v)
+          return Object.keys(v).some((k) => has(v[k]))
+        }
+        kept = [...ctx.heapRoots].some((root) => has(root))
+        after = ctx.heapRoots.size
+      },
+      { effects: 'vm', cost: 0 } as any
+    )
+    // two at once: they end in the order they began, and the second looks when the first is over
+    const both = defineAtom(
+      'both',
+      undefined,
+      undefined,
+      async ({ a, b }: any, ctx: any) => {
+        const go = (steps: any[]) =>
+          ctx.resolver('seq').exec({ op: 'seq', steps }, ctx)
+        await Promise.all([go(a), go(b)])
+        await go([{ op: 'look' }])
+      },
+      { effects: 'vm', cost: 0 } as any
+    )
+    const vm = new AgentVM({ wait, look, both } as any, { coreAtoms: 'all' })
+    const roots: number[] = []
+    for (const order of [
+      [1, 20],
+      [20, 1],
+    ]) {
+      const [a, b] = order.map((i) => [{ op: 'wait', i }, { op: 'look' }])
+      const r = await vm.run(
+        seq({ op: 'both', text: lit('input!'), a, b }) as any,
+        {},
+        { fuel: 1e4 }
+      )
+      expect(r.error).toBeUndefined()
+      expect(kept).toBe(true)
+      roots.push(after)
+    }
+    expect(roots[0]).toBe(roots[1])
+  })
+
   it('a value the ceiling refused is let go of, and costs what it takes the next time', async () => {
     const vm = new AgentVM({}, { coreAtoms: 'all' })
     const r = await vm.run(

@@ -711,6 +711,71 @@ describe('the answers that were wrong', () => {
     expect((await vm.run(ast, {})).result).toEqual({ left: true })
   })
 
+  it('a stored `for...of` that adds to its own list goes on: version 1 wrote it as a plain `map`', async () => {
+    // hand-built: the compiler marks a loop with `loop`, and this is from before it did
+    const id = (name: string) => ({ $expr: 'ident', name })
+    const lit = (value: unknown) => ({ $expr: 'literal', value })
+    const program = (version: object, loop: object) => ({
+      ...version,
+      op: 'seq',
+      steps: [
+        {
+          op: 'varSet',
+          key: 'queue',
+          value: { $expr: 'array', elements: [lit(1)] },
+        },
+        {
+          op: 'map',
+          items: id('queue'),
+          as: 'x',
+          ...loop,
+          steps: [
+            {
+              op: 'if',
+              condition: {
+                $expr: 'binary',
+                op: '<',
+                left: id('x'),
+                right: lit(4),
+              },
+              then: [
+                {
+                  op: 'push',
+                  list: id('queue'),
+                  item: {
+                    $expr: 'binary',
+                    op: '+',
+                    left: id('x'),
+                    right: lit(1),
+                  },
+                },
+              ],
+            },
+          ],
+        },
+        {
+          op: 'return',
+          value: {
+            $expr: 'object',
+            properties: [{ key: 'queue', value: id('queue') }],
+          },
+        },
+      ],
+    })
+    const queue = async (ast: any) =>
+      (await new AgentVM({}, { coreAtoms: 'all' }).run(ast, {}, { fuel: 1000 }))
+        .result
+    expect(await queue(program({}, {}))).toEqual({ queue: [1, 2, 3, 4] })
+    expect(await queue(program({ $ajs: 1 }, {}))).toEqual({
+      queue: [1, 2, 3, 4],
+    })
+    // version 2 says which it is
+    expect(await queue(program({ $ajs: 2 }, { loop: true }))).toEqual({
+      queue: [1, 2, 3, 4],
+    })
+    expect(await queue(program({ $ajs: 2 }, {}))).toEqual({ queue: [1, 2] })
+  })
+
   it('a Date the host passes in is a date', async () => {
     const { ast } = transpile(
       `function main({ d = null }) { return { a: Date(d).year } }`

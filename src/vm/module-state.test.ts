@@ -81,6 +81,7 @@ const ALLOWED: Record<string, string> = {
   'runtime.ts › SIGS': TABLE,
   'runtime.ts › SCOPE_STATES': WEAK,
   'runtime.ts › STATE_LEDGERS': WEAK,
+  'runtime.ts › WRITES': `${WEAK} (a scope of a traced run)`,
   'runtime.ts › HOLDINGS': `${WEAK} (a list the VM made, for one step)`,
   'runtime.ts › PLAIN_LISTS':
     "a WeakSet of a program's own lists that hold no accessor: an entry dies with its list, and says nothing of what is in it",
