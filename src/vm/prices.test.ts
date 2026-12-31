@@ -254,6 +254,12 @@ const PRICES: Record<string, Row> = {
     count: (n) => n,
     heap: 'held',
   },
+  'held-bytes.ts › TABLE_FUEL': {
+    // `{ '1000': x }` has a table of 1,517 slots
+    body: 'const y = JSON.parse(s); return { n: 1 }',
+    args: (n) => ({ s: JSON.stringify(upTo(n).map(() => ({ 1000: 1 }))) }),
+    count: (n) => n * 1517 * 8 * BYTE,
+  },
   'held-bytes.ts › FRACTION_BYTES': {
     body: 'const held = heldBytes({}); return { held }',
     args: (n) => ({ a: upTo(n).map((i) => i + 0.5) }),

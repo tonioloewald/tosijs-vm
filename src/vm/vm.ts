@@ -1,5 +1,6 @@
 import { NameMap, NameSet } from './guest-key-map'
 import { copyData, copyOwn } from './own-keys'
+import { TABLE_FUEL } from './held-bytes'
 import {
   countPaths,
   constructorHazard,
@@ -529,7 +530,9 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
       argsBudget,
       undefined,
       admitted.maxDepth ?? DEFAULT_MAX_DEPTH,
-      true // a host's string may be cut from a longer one: guest state holds a copy
+      true, // a host's string may be cut from a longer one: guest state holds a copy
+      Infinity,
+      (tables) => tables <= (admitted.maxHeapBytes ?? MAX_HEAP_BYTES)
     )
     if (!crossed.ok) {
       // When the FUEL was the binding limit, the run could not pay to admit its arguments:
@@ -554,7 +557,9 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
         warnings: warnings.length > 0 ? warnings : undefined,
       }
     }
-    const admissionFuel = (crossed.bytes ?? 0) / ARG_BYTES_PER_FUEL
+    const admissionFuel =
+      ((crossed.bytes ?? 0) + (crossed.tables ?? 0) * TABLE_FUEL) /
+      ARG_BYTES_PER_FUEL
     // a null prototype: an argument read can find only what the caller passed (sixteenth
     // re-review B1 — `args.constructor` was the host's `Object`)
     args = copyOwn(Object.create(null) as Record<string, any>, crossed.value)
