@@ -3150,6 +3150,15 @@ function convertExampleToSchema(
 
     const keys = Object.keys(example)
     pay.read(keys.length)
+    // What `Schema.union` and `Schema.const` give has no `type` to know it by: it holds one of these,
+    // and nothing but keywords
+    if (
+      (Array.isArray(example.anyOf) ||
+        Array.isArray(example.oneOf) ||
+        example.const !== undefined) &&
+      keys.every((key) => Object.hasOwn(GUEST_SCHEMA_KEYWORDS, key))
+    )
+      return example
     takeNodes(budget, keys.length)
     for (const key of keys) {
       setGuestKey(

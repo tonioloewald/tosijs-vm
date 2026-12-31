@@ -59,6 +59,27 @@ describe('guest Schema is data (Tonio, 2026-10-02)', () => {
     expect(r.result.bad).toBe(false)
   })
 
+  it('a schema with no type is one, wherever a program may pass an example', async () => {
+    // `Schema.isValid('a', Schema.union(…))` was false: a union has no `type`, so it was read as an
+    // example of an object with a field named `anyOf`
+    const r = await run(`function f() {
+      const either = Schema.union([Schema.string, Schema.number])
+      return {
+        union: [Schema.isValid('a', either), Schema.isValid(1, either), Schema.isValid(true, either)],
+        const: [Schema.isValid(1, Schema.const(1)), Schema.isValid(2, Schema.const(1))],
+        inList: [Schema.isValid(['a', 1], [either]), Schema.isValid([true], [either])],
+        example: [Schema.isValid({ const: 5, n: 1 }, { const: 1, n: 1 }), Schema.isValid({ anyOf: 'x' }, { anyOf: '' })],
+      }
+    }`)
+    expect(r.error).toBeUndefined()
+    expect(r.result).toEqual({
+      union: [true, true, false],
+      const: [true, false],
+      inList: [true, false],
+      example: [true, true],
+    })
+  })
+
   it('the DOCS-AJS Schema example runs as documented (a nullable field is optional)', async () => {
     const src = `function f(input: any) {
       let schema = Schema.response('user', Schema.object({
