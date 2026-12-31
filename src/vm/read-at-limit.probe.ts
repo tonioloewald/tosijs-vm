@@ -75,8 +75,7 @@ export async function readAtLimit(
   /** Did it read what the program keeps? A slot is 8 bytes, and every turn keeps something in one. */
   empty: boolean
 }> {
-  const probe = (...turns: string[]) => inTurn(() => probeNow(...turns))
-  const probeNow = async (...turns: string[]) => {
+  const probe = async (...turns: string[]) => {
     const proc = Bun.spawn(
       [
         ...command,
@@ -95,15 +94,16 @@ export async function readAtLimit(
     if (!out.trim()) throw new Error(`no reading: ${err.slice(0, 500)}`)
     return JSON.parse(out)
   }
+  const reading = (...turns: string[]) => inTurn(() => probe(...turns))
   const programs = JSON.parse(
     readFileSync(join(dir, 'programs.json'), 'utf8')
   ) as Record<string, AtLimit>
-  const { turns, stopped } = await probe()
+  const { turns, stopped } = await reading()
   // a program that something else stops, or whose one value is most of the limit, says nothing
   if (!/^Heap limit exceeded/.test(stopped ?? '') || turns < 20)
     return { stopped, turns, times: NaN, empty: false }
   const read = async (): Promise<number> => {
-    const r = await probe(String(Math.floor(turns * 0.95)))
+    const r = await reading(String(Math.floor(turns * 0.95)))
     if (r.error) throw new Error(`short of its limit: ${r.error}`)
     return r.times / 0.95
   }
