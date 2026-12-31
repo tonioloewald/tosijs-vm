@@ -91,6 +91,11 @@ const vm = new AgentVM({ lookup })
 A new VM has the pure core and your atoms. Ours that reach outside, such as `httpFetch`, are there
 only if you name them: `new AgentVM({}, { coreAtoms: ['pure', 'httpFetch'] })`.
 
+## Security
+
+Found a way past one of its limits? Please don't open an issue:
+[SECURITY.md](https://github.com/tonioloewald/tosijs-vm/blob/main/SECURITY.md) says how to report it privately.
+
 ## Licence
 
 Code: Apache-2.0. Documentation: CC0 ([LICENSE-CONTENT](https://github.com/tonioloewald/tosijs-vm/blob/main/LICENSE-CONTENT)).
