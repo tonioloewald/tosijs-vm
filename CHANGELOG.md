@@ -24,7 +24,8 @@ refused, saying what to write:
 - **More of TypeScript compiles**, to the steps you would have written by hand: `for (;;)`, `break`, `continue`, `switch`,
   destructuring, `o.a = v`, `{ [k]: v }`, `some`, `every`, `flatMap`, `forEach`, `map`'s index, `new Set`,
   `throw new Error`, `push(...xs)`, `Math.max(...xs)`, a fixed `const` before the functions, and a callback or a
-  call to a helper or the host inside an expression. Each was refused.
+  call to a helper or the host inside an expression. Each was refused. `String(x)`, `Number(x)`, `Boolean(x)` and
+  `filter(Boolean)` were too, or stopped the program when it ran, as operators on bits did: those are now refused.
 - **`e.message` in a `catch` is the message.** It was `undefined`, because what a `catch` gives is the message itself.
   `e.stack` and `instanceof` are refused, but for `e instanceof Error`. A helper or an object you give `e` to has
   the string: give it `e.message`.

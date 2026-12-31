@@ -133,6 +133,8 @@ const x = this
 const x = this.N
 const x = N.N
 const x = typeof N
+const x = o?.a[o.some((x) => E)]
+const x = [o.forEach((x) => E)]
 const x = E instanceof N
 const x = E in E
 const x = import(E)

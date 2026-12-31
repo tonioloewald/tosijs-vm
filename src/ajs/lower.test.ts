@@ -88,6 +88,39 @@ const BODIES: Record<string, string[]> = {
     'const log = []; const a = [1, 2].map((x) => { log.push(x); return x }).concat([3].map((x) => { log.push(x); return x })); return { a, log }',
   ],
   'evaluated in the order it is written': [
+    'const xs = [1]; const ys = [2]; return { r: [xs.length, xs.push(5), ys.map((y) => y)] }',
+    'const xs = [1]; const ys = [2]; return { a: xs.length, b: xs.push(5), c: ys.map((y) => y) }',
+    'const xs = [1]; return { r: [...xs, [9].map((x) => { xs.push(x); return x })] }',
+    'const p = { a: 1 }; return { ...p, k: [9].map((x) => { p.a = x; return x }) }',
+    'let n = 1; let x = 5; x ??= n > 0 && [1].map((y) => { n = 9; return y }); let z = null; z ??= [1].map((y) => { n += 1; return y }); return { x, n, z }',
+  ],
+  'a search stops at its answer': [
+    'return { r: [{ t: ["a"] }, {}].some((x) => x.t.includes("a")) }',
+    'return { r: [{ t: ["b"] }, {}].every((x) => x.t.includes("a")) }',
+    'return { r: [{ t: ["a"] }, {}].find((x) => { const t = x.t; return t.includes("a") }) }',
+    'const log = []; const r = [1, 2, 3].some((x) => log.push(x) > 1); return { r, log }',
+    'return { a: [].some((x) => x), b: [].every((x) => x), c: [1].find((x) => { return false }) === undefined }',
+    'return { a: [5, 6].some((x, i) => i === 1), b: [5, 6].every((x, i) => i < 1), c: [5, 6].find((x, i) => { return i === 1 }) }',
+  ],
+  'a callback that assigns its parameter': [
+    'return { r: [" a ", "  "].filter((s) => { s = s.trim(); return s.length > 0 }) }',
+    'return { r: [" a ", "  "].find((s) => { s = s.trim(); return s.length > 0 }) }',
+    'const xs = [1, 2]; const some = xs.some((x) => { x += 1; return x > 2 }); return { some, every: xs.every((x) => { x += 1; return x > 1 }) }',
+  ],
+  'forEach goes through the items there were': [
+    'const xs = [1, 2]; xs.forEach((x) => { xs.push(x) }); return { xs }',
+    'const o = { xs: [1, 2] }; const log = []; o.xs.forEach((x, i) => { if (i > 0) return; o.xs.push(x); log.push(i) }); return { o, log }',
+    'const s = new Set([1, 2]); let n = 0; s.forEach((x) => { n += x }); return { n }',
+  ],
+  conversions: [
+    'const n = 5; return { a: String(n), b: Number("7") + 1, c: Boolean(""), d: String(null) + String(true), e: Number(null) }',
+    'return { a: [1, 0, 2].filter(Boolean), b: [1, 2].map(String), c: ["1", "2"].map(Number) }',
+  ],
+  'odds and ends of switch and throw': [
+    'const n = 0 - 1; switch (n) { case -1: return { r: 1 }; default: return { r: 2 } }',
+    'try { throw new Error() } catch (e) { return { m: e.message } }',
+  ],
+  'evaluated in the order it is written, and more': [
     'const xs = [1]; return { n: xs.length, ys: xs.map((x) => { xs.push(x); return x }), m: xs.length }',
     'let n = 1; const r = [n, [1].map((x) => { n = 5; return x }), n]; return { r }',
     'let n = 1; n += [1].map((x) => { n = 5; return x }).length; return { n }',
@@ -215,6 +248,15 @@ const BODIES: Record<string, string[]> = {
   ],
 }
 const PROGRAMS: Record<string, string[]> = {
+  'a constant made of one that a function has a name like': [
+    'const RATE = 2\nconst DOUBLE = RATE * 2\nfunction price(RATE: number) { return RATE * DOUBLE }\nfunction f() { return { r: price(10) } }',
+    'const RATE = 2\nconst DOUBLE = RATE * 2\nconst LIST = [DOUBLE, RATE]\nfunction f() { const RATE = 7; return { r: RATE * DOUBLE, s: LIST[1] } }',
+    'const RATE = 2\nconst DOUBLE = RATE * 2\nfunction String(x: any) { return x }\nfunction f() { return { r: String(DOUBLE) } }',
+  ],
+  'a spread, and a helper that adds to it': [
+    'function add(x: any) { x.push(9); return 1 }\nfunction f() { const x = [1]; return { r: [...x, add(x)], x } }',
+    'function bump(p: any) { p.a += 1; return p.a }\nfunction f() { const p = { a: 1 }; return { ...p, k: bump(p) } }',
+  ],
   'a helper called in an expression': [
     'function h(n: number) { return n * 2 }\nfunction f() { return { a: h(1), b: h(h(2)) + 1, c: [h(3)], d: `${h(4)}` } }',
     'function h(xs: number[]) { xs.push(1); return xs.length }\nfunction f() { const xs = [5]; return { a: xs.length, b: h(xs), c: xs.length } }',
@@ -249,8 +291,9 @@ describe('what would not do the same is refused', () => {
   for (const body of [
     // a test that is asked again each turn
     'const xs = [1]; while (xs.some((x) => x > 0)) { xs.push(1) } return { xs }',
-    // it stops at the first, and the callback would show it
-    'const log = []; const ok = [1, 2].some((x) => log.push(x) > 0); return { ok, log }',
+    // a list whose items the callback takes out, or puts others in place of
+    'const xs = [1, 2]; xs.forEach((x) => { xs.pop() }); return { xs }',
+    'const xs = [1, 2]; xs.forEach((x, i) => { xs[1] = 5 }); return { xs }',
     // a case that falls through to the next
     'let r = 0; switch (1) { case 1: r = 1; case 2: r = 2 } return { r }',
     'for (const x of [1]) { try { Error("x") } finally { continue } } return { a: 1 }',
@@ -259,6 +302,40 @@ describe('what would not do the same is refused', () => {
     it(body, () => {
       expect(() => transpile(`function f() { ${body} }`)).toThrow()
     })
+  it('what may be asked again, or never: nothing of it is done ahead of the statement', () => {
+    for (const part of [
+      'g(o)',
+      'o.a && g(o)',
+      'o.a ? g(o) : 1',
+      '[g(o)]',
+      '({ a: g(o) })',
+      '`${g(o)}`',
+      '1 + g(o)',
+      'Math.max(...o.xs)',
+      'o.xs.some((x) => x)',
+      'o.xs.map((x, i) => i)',
+      'String(g(o))',
+    ])
+      for (const place of [
+        `while (${part}) { o.a = 0 }`,
+        `for (; ${part}; ) { o.a = 0 }`,
+        `const r = o?.xs[${part}]`,
+      ])
+        expect(() =>
+          transpile(
+            `function g(o: any) { return o.a }\nfunction f(o: any) { ${place}\nreturn { o } }`
+          )
+        ).toThrow(/can't (be called|stand) in a while test, or after/)
+  })
+  it('operators on bits', () => {
+    for (const body of ['5 & 3', '5 | 0', '5 ^ 1', '~5', '1 << 2', '8 >> 1'])
+      expect(() => transpile(`function f() { return { r: ${body} } }`)).toThrow(
+        /no operators on bits/
+      )
+    expect(() =>
+      transpile('function f() { let n = 5; n |= 1; return { n } }')
+    ).toThrow(/no operators on bits/)
+  })
   it('a constant that a function could change, or could not have a copy of', () => {
     for (const source of [
       'const SEEN = []\nfunction f() { SEEN.push(1)\nreturn { n: SEEN.length } }',
@@ -412,6 +489,190 @@ describe('what is compiled stays in proportion to the source', () => {
       }
       expect(size / program.length).toBeLessThan(100)
     })
+})
+
+describe('generated expressions', () => {
+  // What is read, changed, copied, called and given up early, in one expression. A callback or a call moves
+  // ahead of the statement, and what stood before it must still come first. The other generator writes
+  // statements in each other, with little in each: it passed with six of these wrong.
+  const SEED = Number(process.env.FORMS_SEED ?? 1)
+  const N = Number(process.env.FORMS_N ?? 1500)
+  let state = 0
+  const next = (n: number): number => {
+    state = (Math.imul(state ^ (state >>> 15), 0x2c1b3c6d) + 0x9e3779b9) | 0
+    return ((state ^ (state >>> 13)) >>> 0) % n
+  }
+  const pick = <T>(xs: T[]): T => xs[next(xs.length)]
+  const program = (seed: number): string => {
+    state = seed * 6007 + 29
+    let names = 0
+    const list = () => pick(['xs', 'ys', 'o.b'])
+    const test = (v: string, d: number) =>
+      pick([`${v} > ${next(4)}`, `${v} !== ${next(4)}`, `${v} < ${number(d)}`])
+    /** a callback's own part: as an expression, as a block, with changes, and assigning its parameter */
+    const callback = (v: string, d: number, isTest: boolean): string => {
+      const result = isTest ? test(v, d) : pick([v, `${v} + ${number(d)}`])
+      const by = `(${v})`
+      return pick([
+        `${by} => ${result}`,
+        `${by} => { return ${result} }`,
+        `${by} => { ${pick([
+          'xs.push(' + v + ')',
+          'log.push(' + v + ')',
+          'n += 1',
+          'bump(o)',
+        ])}; return ${result} }`,
+        `${by} => { ${v} = ${v} - 1; return ${result} }`,
+        `${by} => { if (${test(v, d)}) return ${
+          isTest ? next(2) === 1 : v
+        }; ${v} += 1; return ${result} }`,
+      ])
+    }
+    const number = (d: number): string => {
+      const v = `v${names++}`
+      if (d <= 0)
+        return pick([
+          'n',
+          'o.a',
+          'xs.length',
+          'ys[0]',
+          'xs[xs.length - 1]',
+          'D',
+          `${next(5)}`,
+        ])
+      return pick([
+        'n',
+        'xs.length',
+        'o.b.length',
+        `${list()}.push(${number(d - 1)})`,
+        `add(${list()}, ${number(d - 1)})`,
+        'bump(o)',
+        `price(${number(d - 1)})`,
+        `${number(d - 1)} + ${number(d - 1)}`,
+        `(${number(d - 1)} ${pick(['&&', '||', '??'])} ${number(d - 1)})`,
+        `(${number(d - 1)} > 2 ? ${number(d - 1)} : ${number(d - 1)})`,
+        `Math.max(${number(d - 1)}, ...${list()}, ${number(d - 1)})`,
+        `${list()}.map(${callback(v, d - 1, false)}).length`,
+        `${list()}.filter(${callback(v, d - 1, true)}).length`,
+        `${list()}.reduce((a, b) => a + b, ${number(d - 1)})`,
+        `Number(${number(d - 1)})`,
+      ])
+    }
+    const any = (d: number): string => {
+      const v = `v${names++}`
+      if (d <= 0) return pick([number(0), '[...xs]', '{ ...o }', '`${n}`'])
+      return pick([
+        number(d),
+        `[${any(d - 1)}, ${any(d - 1)}, ${any(d - 1)}]`,
+        `[...${list()}, ${any(d - 1)}, ...${list()}]`,
+        `[xs.length, ${any(d - 1)}, ys.map((${v}) => ${v})]`,
+        `{ a: ${any(d - 1)}, ...o, b: ${any(d - 1)} }`,
+        `{ ...o, k: ${any(d - 1)} }`,
+        `{ [\`k\${${number(d - 1)}}\`]: ${any(d - 1)}, c: o.a }`,
+        `both(${any(d - 1)}, ${any(d - 1)})`,
+        `${list()}.${pick([
+          'some',
+          'every',
+          'find',
+          'filter',
+          'map',
+        ])}(${callback(v, d - 1, true)})`,
+        `[{ t: [1] }, {}].${pick([
+          'some',
+          'every',
+        ])}((${v}) => ${v}.t.includes(${next(2)}))`,
+        `[{ t: 5 }, { t: null }].find((${v}) => { const m = ${v}.t.toFixed(0); return m !== '${
+          4 + next(2)
+        }' })`,
+        `[1, 0, 2].filter(Boolean)`,
+        `String(${number(d - 1)})`,
+        `Boolean(${number(d - 1)})`,
+        `\`\${${number(d - 1)}}-\${${number(d - 1)}}\``,
+      ])
+        .replace(/^\{/, '({')
+        .replace(/^(\(\{.*\})$/s, '$1)')
+    }
+    const statement = (): string => {
+      const v = `w${names++}`
+      return pick([
+        `log.push(${any(2)})`,
+        `const ${v} = ${any(3)}; log.push(${v})`,
+        `const [${v}, ...${v}r] = [${any(1)}, ${any(
+          1
+        )}, n]; log.push(${v}, ${v}r)`,
+        `const { a: ${v} = ${number(1)} } = ${pick([
+          'o',
+          '{}',
+        ])}; log.push(${v})`,
+        `n = ${number(2)}`,
+        `n ${pick(['+=', '-='])} ${number(2)}`,
+        `let ${v} = ${pick(['null', '1', '0'])}; ${v} ${pick([
+          '??=',
+          '||=',
+          '&&=',
+        ])} ${number(1)}; log.push(${v})`,
+        `o.a = ${number(2)}`,
+        `o.a += ${number(2)}`,
+        // (the VM stops at an index below 0)
+        `xs[Math.abs(${number(0)}) % 2] = ${number(1)}`,
+        `if (${number(2)} > 3) log.push(${any(1)}); else n = ${number(1)}`,
+        `${list()}.forEach((${v}${pick([
+          '',
+          ', i',
+        ])}) => { log.push(${v}); ${pick([
+          'xs.push(1)',
+          `if (${v} > 1) return`,
+          'n += 1',
+        ])}; ${v} += 1; log.push(${v}) })`,
+        `switch (${number(1)}) { case -1: case 1: log.push(${any(
+          1
+        )}); break; default: n = ${number(1)} }`,
+      ])
+    }
+    return `const K = ${next(4)}\nconst D = K * 2
+function add(to: any, v: any) { to.push(v); return v }
+function bump(p: any) { p.a += 1; return p.a }
+function both(a: any, b: any) { return [a, b] }
+function price(${pick(['K', 'x'])}: any) { return D + ${pick(['K', 'D'])} }
+function f() { const log = []; const xs = [1, 2]; const ys = [3, 1, 2]; const o = { a: 1, b: [2] }; let n = 1
+${pick(['', 'const K = 9; log.push(K)\n'])}${Array.from(
+      { length: 1 + next(3) },
+      statement
+    ).join('\n')}
+return { log, xs, ys, o, n } }`
+  }
+  it(`${N} of them agree, from seed ${SEED}`, async () => {
+    let ran = 0
+    const refused = new Map<string, number>()
+    const first = new Map<string, string>()
+    for (let i = 0; i < N; i++) {
+      const source = program(SEED * 100_000 + i)
+      let mine: unknown
+      try {
+        mine = await inVM(source)
+      } catch (e: any) {
+        const why = String(e.bareMessage ?? e.stack)
+          .split('\n')[0]
+          .slice(0, 80)
+        refused.set(why, (refused.get(why) ?? 0) + 1)
+        if (!(first.get(why)?.length! <= source.length)) first.set(why, source)
+        continue
+      }
+      if (typeof mine === 'string' && /fuel/i.test(mine)) continue
+      ran++
+      const engine = inEngine(source)
+      // each says in its own words why it stopped
+      const stopped = (x: unknown) =>
+        typeof x === 'string' && x.startsWith('stopped: ')
+      if (stopped(mine) && stopped(engine)) continue
+      if (!Bun.deepEquals(mine, engine))
+        expect({ source, mine }).toEqual({ source, mine: engine } as any)
+    }
+    if (process.env.FORMS_SEED)
+      for (const [why, n] of refused)
+        console.log(`${n} × ${why}`, first.get(why))
+    expect(ran).toBeGreaterThan(N * 0.6)
+  }, 120_000)
 })
 
 describe('generated programs', () => {

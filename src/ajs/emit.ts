@@ -995,6 +995,19 @@ function mayAct(node: any): boolean {
 }
 
 /** `delete` changes an object in place, and AJS has none that a program may change; nor `void`. */
+const BIT_OPERATORS = new Set(['&', '|', '^', '~', '<<', '>>', '>>>'])
+/** The VM has none, and stopped the run at one. */
+function refuseBits(expr: { operator: string }, ctx: TransformContext): void {
+  if (!BIT_OPERATORS.has(expr.operator)) return
+  throw new TranspileError(
+    `AJS has no operators on bits ('${expr.operator}'). For a whole number write Math.trunc(x), and for a ` +
+      `choice, && or ||.`,
+    getLocation(expr as any),
+    ctx.source,
+    ctx.filename
+  )
+}
+
 function refuseOperator(expr: any, ctx: TransformContext): never {
   const target = expr.argument
   let message = `'void' is not supported in AJS. Write undefined for the value, and a call on its own line for its effect.`
@@ -2590,6 +2603,15 @@ function methodNotAvailable(
   location: { line: number; column: number },
   ctx: TransformContext
 ): TranspileError {
+  if (['some', 'every', 'flatMap', 'forEach'].includes(method))
+    return new TranspileError(
+      `'${method}' takes its callback written in place, such as (x) => x > 1, and can't stand in a while test, ` +
+        `or after ?. in AJS. The callback can't take items out of the list` +
+        (method === 'forEach' ? ', and it stands as a statement.' : '.'),
+      location,
+      ctx.source,
+      ctx.filename
+    )
   // JavaScript compiles the argument of these three as a regular expression, even a string
   // (`'a.c'.search('.')` is 0), so they left with regex (0.15)
   if (method === 'match' || method === 'matchAll' || method === 'search')
@@ -2972,6 +2994,7 @@ function expressionToExprNode(
 
     case 'BinaryExpression': {
       const bin = expr as BinaryExpression
+      refuseBits(bin, ctx)
       if (bin.operator === 'instanceof') {
         // `e instanceof Error ? e.message : String(e)`, of a caught `e`
         if (isCaught(bin.left, ctx) && (bin.right as any).name === 'Error')
@@ -3005,6 +3028,7 @@ function expressionToExprNode(
       const un = expr as any
       if (un.operator === 'delete' || un.operator === 'void')
         refuseOperator(un, ctx)
+      refuseBits(un, ctx)
       return {
         $expr: 'unary',
         op: un.operator,

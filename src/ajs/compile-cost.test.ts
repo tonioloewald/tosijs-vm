@@ -217,7 +217,7 @@ const looksAt = (source: string): number => {
 }
 
 describe('each node is lowered once, whatever it stands in', () => {
-  // The most is 18. Where a form was lowered again by the one around it, each level multiplied the last.
+  // The most is 30. Where a form was lowered again by the one around it, each level multiplied the last.
   for (const [name, form] of Object.entries(HOLDERS))
     it(`${name}, in and around every form`, () => {
       const over: string[] = []
