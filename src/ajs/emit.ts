@@ -37,7 +37,9 @@ import type {
   ArrayExpression,
   ObjectExpression,
 } from 'acorn'
-import { parse as parseJS } from 'acorn'
+import { AWAIT, parse } from './parse'
+import { isName, isNamePart } from './tokens'
+import type { Contracts } from './types-of'
 import { AST_VERSION, AST_VERSION_KEY } from '../vm/ast-version'
 import { GUEST_METHODS } from '../vm/guest-methods'
 import type { BaseNode } from '../builder'
@@ -56,97 +58,34 @@ import {
   createChildContext,
   lookupVariable,
 } from './types'
-import { orInType, orInTypeMessage, typeText } from './type-or'
-import {
-  parseParameter,
-  inferTypeFromValue,
-  parseReturnType,
-  typeForName,
-} from './inference'
-import { extractTDoc } from './source'
-import { AWAIT_REMEDY } from './parser-agent'
+import type { Doc } from './source'
 import { admitsUndefined, typeDescriptorToJSONSchema } from './json-schema'
 
-/**
- * Why an agent's contract refuses a type, with the remedy. The rendering itself is the one
- * every JSON Schema of a type uses (`typeDescriptorToJSONSchema`, json-schema.ts): this emitter
- * and `functionMetaToJSONSchema` had separate copies, and they drifted (0.14.2 review). What is
- * AJS's own is only this: what a guest contract cannot carry, and that `null` reads as "any".
- */
-function agentRefusal(type: TypeDescriptor): string {
-  switch (type.kind) {
-    case 'string':
-      return (
-        `a regex example (${type.pattern}) cannot be part of an agent's contract: ` +
-        `guest schemas may not carry host regex patterns. Take a string ('') and check ` +
-        `it in the body (a string method, or a pattern atom).`
-      )
-    case 'bigint':
-    case 'literal-union':
-      return (
-        `an agent's inputs and result are JSON, which has no bigint. Take a string ('') or a ` +
-        `number (0) and convert it in the body.`
-      )
-    case 'function':
-      return (
-        `an agent's inputs and result are JSON, which cannot carry a function. Pass data, and ` +
-        `give the agent the behaviour as an atom (a capability) instead.`
-      )
-    default:
-      return (
-        `the named type ${
-          type.typeName ?? ''
-        } cannot be checked in an agent's ` +
-        `contract. Use an example value instead.`
-      )
-  }
+/** May a value that meets this schema be an object? One that says nothing of its type may. */
+function describesObject(schema: any): boolean {
+  const types = schema?.type === undefined ? [] : [schema.type].flat()
+  return !types.length || types.includes('object')
 }
 
-/** A declared AJS input or result type as the JSON Schema the VM validates against. */
-function typeToJsonSchema(
-  type: TypeDescriptor,
-  refuse: (why: string) => never
-): any {
-  return typeDescriptorToJSONSchema(type, {
-    // null as a default value means "any type, defaulting to null" (`{ x = null }`)
-    nullMeansAny: true,
-    refuse: (t) => refuse(agentRefusal(t)),
-  })
-}
-
-/**
- * The agent's declared RESULT as JSON Schema (#3834): what `vm.run` holds its result to.
- * An agent returns an object, so a declared result that is not one can never be met, and is
- * refused here rather than failing every run.
- */
-function returnTypeToJsonSchema(
-  type: TypeDescriptor,
-  refuse: (why: string) => never
-): any {
-  const objectLike = (t: TypeDescriptor): boolean =>
-    t.kind === 'object' ||
-    t.kind === 'any' ||
-    (t.kind === 'union' && (t.members ?? []).every(objectLike))
-  if (!objectLike(type))
-    refuse(
-      `an agent returns an object, so a declared ${type.kind} result can never be met. ` +
-        `Declare the object it returns, e.g. ): { value: 0 }`
-    )
-  return typeToJsonSchema(type, refuse)
-}
+/** May a value of this type be an object? A program's result is one, always. */
+const objectLike = (type: TypeDescriptor): boolean =>
+  type.kind === 'object' ||
+  type.kind === 'any' ||
+  type.kind === 'record' ||
+  (type.kind === 'schema' && describesObject(type.schema)) ||
+  (type.kind === 'union' && type.members!.every(objectLike))
 
 /**
  * Convert function parameters to JSON Schema for input validation
  */
 function parametersToJsonSchema(
-  parameters: Record<string, ParameterDescriptor>,
-  refuse: (name: string, why: string) => never
+  parameters: Record<string, ParameterDescriptor>
 ): any {
   const properties: Record<string, any> = {}
   const required: string[] = []
 
   for (const [name, param] of Object.entries(parameters)) {
-    properties[name] = typeToJsonSchema(param.type, (why) => refuse(name, why))
+    properties[name] = typeDescriptorToJSONSchema(param.type)
     // `| undefined` makes a parameter optional, as it makes a declared result's member optional
     // (#4106): a parameter `note: '' | undefined` used to stay required.
     if (param.required && !admitsUndefined(param.type)) {
@@ -184,185 +123,32 @@ function parametersToJsonSchema(
 export function transformFunction(
   func: FunctionDeclaration,
   source: string,
-  returnTypeAnnotation: string | undefined,
-  options: TranspileOptions = {},
-  requiredParamsFromPreprocess?: Set<string>,
-  helpers?: Map<string, FunctionDeclaration>,
-  requiredValueOffsets?: Set<number>,
-  helperReturnTypes?: Record<string, string>
+  options: TranspileOptions,
+  helpers: Map<string, FunctionDeclaration>,
+  contracts: Contracts,
+  doc: Doc
 ): {
   ast: BaseNode
   signature: FunctionSignature
   warnings: TranspileWarning[]
 } {
-  // Extract TDoc (/*# ... */) comments
-  const tdoc = extractTDoc(source, func)
-
-  // Read from the marker the parser wrote between each `=` and its value. Module-wide
-  // sets collided across functions — by name, and then still by name plus value text,
-  // since `factor: 1` and `factor = 1` in one module are the same key.
-  const requiredHere = new Set<string>()
-  if (requiredValueOffsets?.size) {
-    // Walk DESTRUCTURED members too, not only top-level `name = value` params.
-    //
-    // `function agent({ apiKey: 'sk-example' })` is *the* documented AJS entry shape
-    // (DOCS-AJS.md § Input/Output: "functions take a single destructured object
-    // parameter"), and it is an ObjectPattern — which this loop skipped entirely. So
-    // `requiredHere` came out empty, the name-based fallback below was skipped because the
-    // offsets branch had already been taken, and the entry lost its `required` list.
-    //
-    // The consequence was not a missing warning. `vm.run(ast, {})` returned
-    // `{"apiKey":"sk-example"}` — the EXAMPLE VALUE, which for a parameter named `apiKey` is
-    // credential-shaped, silently substituted for an input the caller never supplied. And it
-    // differed by entry point: `tjs-lang/lang` (via core.ts, which forwards the offsets) was
-    // broken while `tjs-lang` (which does not) was correct, so two consumers of the same
-    // source got opposite contracts.
-    const collect = (p: any): void => {
-      if (!p) return
-      if (p.type === 'AssignmentPattern' && p.right && p.left?.name) {
-        if (requiredValueOffsets.has(p.right.end)) {
-          // `x: '' || null` is not a union (#3148): TJS refuses it, so AJS must too, or
-          // AJS-legal source is TJS-illegal. Accepted, it typed `x` as a string and the VM
-          // rejected the null the author meant to allow.
-          if (orInType(p.right))
-            throw new TranspileError(
-              orInTypeMessage(typeText(p.right)),
-              getLocation(p.right),
-              source
-            )
-          requiredHere.add(p.left.name)
-        }
-        return
-      }
-      // `{ a: 1, b = 2 }` — properties whose value is the annotation carrying the marker.
-      if (p.type === 'ObjectPattern') {
-        for (const prop of p.properties ?? []) {
-          if (prop?.type === 'RestElement') continue
-          collect(prop.value)
-          // A shorthand-with-default (`{ a = 1 }`) parses as a Property whose value IS the
-          // AssignmentPattern, handled above. A non-shorthand (`{ a: b = 1 }`) binds `b`,
-          // which `collect` also reaches through `prop.value`.
-        }
-        return
-      }
-      if (p.type === 'ArrayPattern') {
-        for (const el of p.elements ?? []) collect(el)
-      }
-    }
-    for (const param of func.params ?? []) collect(param)
-  }
-  // Fall back whenever the offsets produced NOTHING — an empty result means "could not index
-  // this shape", not "nothing is required". Previously this was an `else if`, so taking the
-  // offsets branch at all suppressed the fallback even when it yielded no names; that is what
-  // turned an emitter gap into a dropped contract. A lost `required` converts a checked
-  // parameter into an unchecked one, which is strictly worse than an over-broad one.
-  if (requiredHere.size === 0 && requiredParamsFromPreprocess) {
-    // No source to index into — fall back to the module-wide names rather than dropping
-    // every marker, since a lost `required` turns a checked parameter into an unchecked
-    // one, which is worse than an over-broad one.
-    for (const n of requiredParamsFromPreprocess) requiredHere.add(n)
-  }
-
-  // Parse parameters
-  const parameters = new Map<string, ParameterDescriptor>()
-
-  for (const param of func.params) {
-    // A regex EXAMPLE (`zip: /^\d{5}$/`, a default after preprocessing) inferred to `any`
-    // here, so the input checked nothing (#3835). Guest schemas may not carry host patterns;
-    // say so, with the way to get the check.
-    const ex =
-      (param as any).type === 'AssignmentPattern' ? (param as any).right : null
-    if (ex?.type === 'Literal' && (ex as any).regex)
-      throw new TranspileError(
-        `Parameter '${
-          (param as any).left?.name ?? '?'
-        }': a regex example cannot be part of an ` +
-          `agent's input contract (guest schemas may not carry host regex patterns). Take a ` +
-          `string ('') and check it in the body (a string method, or a pattern atom).`,
-        getLocation(param as any),
-        source,
-        options.filename || '<source>'
-      )
-    const parsed = parseParameter(param, requiredHere)
-    // `{ city: string }` in an AGENT's signature is a typed member, as `city: string` is at the
-    // top level: the most common way a model writes a typed input. Read as JavaScript it renames
-    // `city` to a variable called `string`; the shared parser skips renames, so the member was
-    // never imported and `city` read undefined, silently (#4002 found it). AJS only: the TJS
-    // emitter keeps the JavaScript rename in its output, so the same reading there would check
-    // an unbound name.
-    if (param.type === 'ObjectPattern' && parsed.type.destructuredParams)
-      for (const prop of (param as any).properties)
-        if (
-          prop.type === 'Property' &&
-          !prop.shorthand &&
-          !prop.computed &&
-          prop.key.type === 'Identifier' &&
-          prop.value.type === 'Identifier' &&
-          typeForName(prop.value.name)
-        ) {
-          const type = typeForName(prop.value.name)!
-          parsed.type.destructuredParams[prop.key.name] = {
-            name: prop.key.name,
-            type,
-            required: true,
-          }
-          if (parsed.type.shape) parsed.type.shape[prop.key.name] = type
-        } else if (
-          prop.type === 'Property' &&
-          !prop.shorthand &&
-          !prop.computed &&
-          prop.key.type === 'Identifier' &&
-          prop.value.type === 'Identifier'
-        ) {
-          // Any other name there is, to JavaScript, a RENAME: `{ a: integer }` binds `a` to a
-          // variable called `integer`, so `a` was never imported and the contract silently
-          // dropped it (#4101). An agent's signature has no use for a rename; refuse it with the
-          // remedy instead.
-          throw new TranspileError(
-            `Parameter '${prop.key.name}': '${prop.value.name}' is not a type AJS knows. ` +
-              `Write an example (${prop.key.name}: 0 for an integer, ${prop.key.name}: 0.0 for any ` +
-              `number, ${prop.key.name}: '' for a string) or a known type name (string, number, ` +
-              `int, unsigned, float, boolean, object, any).`,
-            getLocation(prop),
-            source,
-            options.filename || '<source>'
-          )
-        }
-
-    // Handle destructured parameters - expand into individual params
-    if (
-      parsed.name === '__destructured__' &&
-      parsed.type.kind === 'object' &&
-      parsed.type.destructuredParams
-    ) {
-      for (const [key, paramDesc] of Object.entries(
-        parsed.type.destructuredParams
-      )) {
-        parameters.set(key, {
-          ...(paramDesc as any),
-          description: tdoc.params[key],
-        })
-      }
-    } else {
-      parsed.description = tdoc.params[parsed.name]
-      parameters.set(parsed.name, parsed)
-    }
-  }
-
-  // Parse return type
-  let returnType: TypeDescriptor | undefined
-  if (returnTypeAnnotation) {
-    try {
-      returnType = parseReturnType(returnTypeAnnotation)
-    } catch (e) {
-      throw new TranspileError(
-        `Declared result: ${(e as Error).message}`,
-        getLocation(func),
-        source,
-        options.filename || '<source>'
-      )
-    }
-  }
+  const parameters = new Map(
+    [...contracts.parameters].map(([name, each]) => [
+      name,
+      { ...each, description: doc.params[name] },
+    ])
+  )
+  const returnType = contracts.results.get(func.id!.name)
+  if (returnType && !options.anyResult && !objectLike(returnType))
+    throw new TranspileError(
+      `'${
+        func.id!.name
+      }' is what the host runs, and it returns an object: declare the one it ` +
+        `returns, e.g. ): { value: number }`,
+      getLocation(func),
+      source,
+      options.filename
+    )
 
   // Create transform context
   const ctx: TransformContext = {
@@ -374,10 +160,10 @@ export function transformFunction(
     source,
     filename: options.filename || '<source>',
     options,
-    helpers,
-    helperSteps: helpers ? new Map() : undefined,
-    helperReturnTypes,
-    helperTransforming: helpers ? new Set() : undefined,
+    helpers: helpers.size ? helpers : undefined,
+    helperSteps: helpers.size ? new Map() : undefined,
+    results: contracts.results,
+    helperTransforming: helpers.size ? new Set() : undefined,
     builderCalls: { n: 0 },
   }
 
@@ -392,6 +178,7 @@ export function transformFunction(
   const optionalParams: Array<{ name: string; defaultValue: any }> = []
 
   for (const [name, param] of parameters.entries()) {
+    if (param.unread) continue
     if (param.required) {
       requiredParams.push(name)
     } else if (param.default !== undefined) {
@@ -451,32 +238,18 @@ export function transformFunction(
   const signatureParams = Object.fromEntries(parameters)
   const signature: FunctionSignature = {
     name: func.id?.name || 'anonymous',
-    description: tdoc.description,
+    description: doc.description,
     parameters: signatureParams,
     returns: returnType,
   }
 
   // Generate input schema for runtime validation
-  const inputSchema = parametersToJsonSchema(signatureParams, (name, why) => {
-    throw new TranspileError(
-      `Parameter '${name}': ${why}`,
-      getLocation(func),
-      ctx.source,
-      ctx.filename
-    )
-  })
+  const inputSchema = parametersToJsonSchema(signatureParams)
 
   // The declared result, enforced by vm.run (#3834): a typed agent emits what it declares
   // or the run is an error.
   const outputSchema = returnType
-    ? returnTypeToJsonSchema(returnType, (why) => {
-        throw new TranspileError(
-          `Declared result: ${why}`,
-          getLocation(func),
-          ctx.source,
-          ctx.filename
-        )
-      })
+    ? typeDescriptorToJSONSchema(returnType)
     : undefined
 
   // Collect transitively-used helper bodies (transformed once) onto the root
@@ -843,10 +616,7 @@ function transformVariableDeclaration(
       }
 
       // Track variable type
-      const type = inferTypeFromValue(
-        (folded ? folded.literal : declarator.init) as Expression
-      )
-      ctx.locals.set(name, type)
+      ctx.locals.set(name, variableOf(folded ? undefined : declarator.init))
       if (isConst) (ctx.consts ??= new Set()).add(name)
       // A const keeps what it was built as, for later chains; a `let` may be assigned again,
       // so it is only the data it holds. Either way a new declaration shadows an outer built.
@@ -867,11 +637,23 @@ function transformVariableDeclaration(
         key: name,
         value: null,
       })
-      ctx.locals.set(name, { kind: 'any', nullable: true })
+      ctx.locals.set(name, { kind: 'any' })
     }
   }
 
   return steps
+}
+
+/** What a variable's first value says of it: nothing, unless `Set(…)` or `Schema.…` made it. */
+function variableOf(init: Expression | null | undefined): TypeDescriptor {
+  let from: any = init
+  while (from?.type === 'CallExpression' || from?.type === 'MemberExpression')
+    from = from.type === 'CallExpression' ? from.callee : from.object
+  const made = from === init ? undefined : from?.name
+  if (made === 'Schema') return { kind: 'any', madeBy: 'Schema' }
+  if (made === 'Set' && (init as any).callee === from)
+    return { kind: 'any', madeBy: 'Set' }
+  return { kind: 'any' }
 }
 
 /** `var x = v` — an assignment to the binding `hoistedVars` declared at function entry. */
@@ -907,7 +689,7 @@ function transformVarAsAssignment(
         ),
       ].flat()
     )
-    ctx.locals.set(name, inferTypeFromValue(declarator.init as Expression))
+    ctx.locals.set(name, variableOf(declarator.init))
   }
   return steps
 }
@@ -1214,7 +996,8 @@ function refuseOperator(expr: any, ctx: TransformContext): never {
       const key =
         name === undefined
           ? renderForFix(target.property)
-          : name.length <= FIX_RENDER_CHARS && /^[\w$ -]+$/.test(name)
+          : name.length <= FIX_RENDER_CHARS &&
+            [...name].every((c) => isNamePart(c) || c === ' ' || c === '-')
           ? `'${name}'`
           : '…'
       if (from !== '…' && key !== '…')
@@ -1306,11 +1089,7 @@ function memberWriteFix(
   let altLeaf: ((base: string) => string) | undefined
   if (plain(last)) leaf = objectKey(key.name)
   else if (key.type === 'Literal' && typeof key.value === 'string')
-    leaf = objectKey(
-      /^[A-Za-z_$][\w$]*$/.test(key.value)
-        ? key.value
-        : JSON.stringify(key.value)
-    )
+    leaf = objectKey(isName(key.value) ? key.value : JSON.stringify(key.value))
   else if (
     key.type === 'Literal' &&
     Number.isInteger(key.value) &&
@@ -1792,32 +1571,11 @@ function transformReturnStatement(
  */
 function helperReturnCheck(
   name: string,
-  fn: FunctionDeclaration,
   ctx: TransformContext
 ): { name: string; schema: unknown } | undefined {
-  const annotation = ctx.helperReturnTypes?.[name]
-  if (!annotation) return undefined
-  let type: TypeDescriptor
-  try {
-    type = parseReturnType(annotation)
-  } catch (e) {
-    throw new TranspileError(
-      `Helper ${name}'s declared result: ${(e as Error).message}`,
-      getLocation(fn),
-      ctx.source,
-      ctx.filename
-    )
-  }
+  const type = ctx.results?.get(name)
   if (!type || type.kind === 'any') return undefined
-  const schema = typeToJsonSchema(type, (why) => {
-    throw new TranspileError(
-      `Helper ${name}'s declared result: ${why}`,
-      getLocation(fn),
-      ctx.source,
-      ctx.filename
-    )
-  })
-  return { name, schema }
+  return { name, schema: typeDescriptorToJSONSchema(type) }
 }
 
 /** The hidden constant a helper's declared-result schema is bound to, once per helper. */
@@ -1828,10 +1586,11 @@ function helperSchemaBinding(
   schema: unknown,
   ctx: TransformContext
 ): BaseNode[] {
-  const decl = parseJS(`const ${HELPER_SCHEMA} = ${JSON.stringify(schema)}`, {
-    ecmaVersion: 'latest',
-  }) as any
-  const steps = transformStatement(decl.body[0], ctx)
+  const steps = transformStatement(
+    parse(`const ${HELPER_SCHEMA} = ${JSON.stringify(schema)}`).ast
+      .body[0] as Statement,
+    ctx
+  )
   ctx.locals.set(HELPER_SCHEMA, { kind: 'any' })
   return steps ? (Array.isArray(steps) ? steps : [steps]) : []
 }
@@ -1860,14 +1619,13 @@ function checkedHelperReturn(
   ctx.locals.set(RESULT, { kind: 'any' })
   // The check is compiled from generated source: only the helper's name (an identifier) is
   // spliced in, never user text; the schema is the constant bound at the helper's entry.
-  const guard = parseJS(
+  const guard = parse(
     `if (!Schema.isValid(${RESULT}, ${HELPER_SCHEMA})) { Error(${JSON.stringify(
       `helper ${check.name} returned a value that does not match its declared result`
-    )}) }`,
-    { ecmaVersion: 'latest' }
-  ) as any
+    )}) }`
+  ).ast
   const inner = { ...ctx, returnCheck: undefined }
-  const guardSteps = transformStatement(guard.body[0], inner)
+  const guardSteps = transformStatement(guard.body[0] as Statement, inner)
   if (guardSteps)
     steps.push(...(Array.isArray(guardSteps) ? guardSteps : [guardSteps]))
   steps.push({
@@ -2432,8 +2190,8 @@ function ensureHelperTransformed(
       helpers: ctx.helpers,
       helperSteps: ctx.helperSteps,
       helperTransforming: ctx.helperTransforming,
-      helperReturnTypes: ctx.helperReturnTypes,
-      returnCheck: helperReturnCheck(name, fn, ctx),
+      results: ctx.results,
+      returnCheck: helperReturnCheck(name, ctx),
       inner: true,
     }
     // The declared result's schema is bound ONCE, at the helper's entry, and every return's
@@ -2719,7 +2477,7 @@ function isSchemaExpression(node: any, ctx: TransformContext): boolean {
   if (root?.type === 'Identifier' && root !== node && root.name === 'Schema')
     return lookupVariable('Schema', ctx) === undefined
   if (node?.type === 'Identifier')
-    return !!lookupVariable(node.name, ctx)?.unexamined?.startsWith('Schema.')
+    return lookupVariable(node.name, ctx)?.madeBy === 'Schema'
   return false
 }
 
@@ -3198,10 +2956,8 @@ function expressionToExprNode(
           !namespace &&
           SET_FOR[method] &&
           member.object.type === 'Identifier' &&
-          lookupVariable(
-            (member.object as Identifier).name,
-            ctx
-          )?.unexamined?.startsWith('Set(')
+          lookupVariable((member.object as Identifier).name, ctx)?.madeBy ===
+            'Set'
         ) {
           const v = (member.object as Identifier).name
           throw new TranspileError(
@@ -3525,7 +3281,7 @@ function expressionToValue(expr: Expression, ctx: TransformContext): any {
       // follow-up). Unsupported syntax in AJS fails loudly everywhere else; so does this.
       if (expr.type === 'AwaitExpression')
         throw new TranspileError(
-          AWAIT_REMEDY,
+          AWAIT,
           getLocation(expr),
           ctx.source,
           ctx.filename

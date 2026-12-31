@@ -139,11 +139,9 @@ const EXPECT: Record<string, RegExp | null> = {
   'blank lines at the cap': null,
   '64-deep parens, repeated to the cap': null,
   // Either bound may fire first: the depth limit, or the work budget (64 levels × 40KB copied).
-  'parens nested to the cap': /nest more than 64 deep|too complex to transpile/,
-  'parens nested to the cap inside a template ${}':
-    /nest more than 64 deep|too complex to transpile/,
-  'parens nested to the cap after `}` as division':
-    /nest more than 64 deep|too complex to transpile/,
+  'parens nested to the cap': /Nested more than 100 deep/,
+  'parens nested to the cap inside a template ${}': /Nested more than 100 deep/,
+  'parens nested to the cap after `}` as division': /Nested more than 100 deep/,
   'a megabyte of source': /over the \d+-byte limit/,
   'unbalanced ( to the cap': null,
   'unbalanced ,( to the cap': null,
@@ -350,7 +348,7 @@ describe('run options that budgets are computed from are refused when they are n
  * token from an alphabet of punctuation, literal openers and keywords is repeated to the
  * cap — balanced or not, since a single bracket repeated IS the unbalanced case — and pushed
  * through `Eval`, the entry the hosted endpoints use. Every row must finish within the bound,
- * whatever it returns. Add a token when a new syntax construct reaches the preprocessor.
+ * whatever it returns. Add a token when the language gets a new construct.
  */
 const ALPHABET = [
   '(',
@@ -463,8 +461,8 @@ describe('an aborted run takes no step and calls no capability (re-review 7, M-2
  * PAIRS, not just single tokens: re-review 8 found a quadratic that only a pair shows — an
  * opener followed by an unbalanced bracket (`():(` ~1.9s) — and the grid's own run then found
  * `/\` and `/[` (a regex that never closes on its line, ~2-4s). Every opener × every
- * follower, repeated to the cap, through the AJS preprocessor (the code every source entry
- * shares), each within the bound.
+ * follower, repeated to the cap, through the compiler (which every source entry shares), each
+ * within the bound.
  */
 const OPENERS = [
   '():',
@@ -506,7 +504,6 @@ const FOLLOWERS = [
 ]
 
 describe('generated PAIR grid: opener × follower, repeated to the cap', () => {
-  const { preprocessAgentSource } = require('./ajs/parser-agent')
   for (const o of OPENERS)
     it(`${JSON.stringify(o)} × every follower`, () => {
       for (const f of FOLLOWERS) {
@@ -516,7 +513,7 @@ describe('generated PAIR grid: opener × follower, repeated to the cap', () => {
         )}\n}`
         const t = performance.now()
         try {
-          preprocessAgentSource(src)
+          transpile(src)
         } catch {
           // Refusing (a parse error, a budget) is a fine outcome; only the time is asserted.
         }
@@ -526,61 +523,19 @@ describe('generated PAIR grid: opener × follower, repeated to the cap', () => {
     })
 })
 
-describe('the transform work budget (TransformWork)', () => {
-  const {
-    transformParenExpressions,
-    WORK_PER_CHAR,
-  } = require('./ajs/parser-params')
-  const ctx = (work: any, src: string) => ({
-    originalSource: src,
-    requiredParams: new Set(),
-    typeNameOptionals: new Set(),
-    unsafeFunctions: new Set(),
-    safeFunctions: new Set(),
-    work,
-  })
-  it('refuses when the work exceeds the budget', () => {
-    const src = 'function f(a: 0) { return (b: 0) => a + b }'
-    expect(() =>
-      transformParenExpressions(src, ctx({ used: 0, limit: 10 }, src))
-    ).toThrow(/too complex to transpile/)
-  })
-  it('real code uses a small fraction of it (so it can never refuse real code)', () => {
-    const { stripLineComments } = require('./strip-comments')
-    const { readFileSync } = require('fs')
-    const { join } = require('path')
-    let worst = 0
-    for (const f of ['ajs/parser-params.ts', 'ajs/emit.ts', 'vm/runtime.ts']) {
-      // What the pipelines hand the transform: line comments stripped first (parser.ts and
-      // parser-agent.ts both call stripLineComments before it). Fed raw, a line comment inside
-      // a parameter list ("a validation's paths (plus one…)") was parsed as parameters, and
-      // this row failed on comment text depending on quote parity elsewhere in the file.
-      const src = stripLineComments(
-        readFileSync(join(import.meta.dir, f), 'utf8')
-      )
-      const work = { used: 0, limit: Infinity }
-      transformParenExpressions(src, ctx(work, src))
-      worst = Math.max(worst, work.used / src.length)
-    }
-    // Measured 2026-09-26 across 1,368 files: median 2.0, p99 3.5, max 8.8.
-    expect(worst).toBeLessThan(WORK_PER_CHAR / 4)
-  })
-})
-
-describe('the work budget never refuses VALID AJS under the cap (re-review 9)', () => {
-  const { preprocessAgentSource } = require('./ajs/parser-agent')
-  it('a return type holding hundreds of regex literals', () => {
-    const regexes = Array.from({ length: 600 }, (_, i) => `/a${i}/`).join(', ')
-    const src = `function f(a: 1): [${regexes}] { return [] }`
+describe('a program under the cap is not refused for its size', () => {
+  it('a type of hundreds of members', () => {
+    const members = Array.from({ length: 600 }, (_, i) => `a${i}: int`)
+    const src = `function f(a: { ${members.join('; ')} }) { return {} }`
     expect(src.length).toBeLessThan(CAP)
-    expect(() => preprocessAgentSource(src)).not.toThrow(/too complex/)
+    expect(() => transpile(src)).not.toThrow()
   })
   it('deep grouping parens around real content', () => {
-    const src = `function f() { return ${'('.repeat(40)}${'1 + '.repeat(
+    const src = `function f() { return { a: ${'('.repeat(40)}${'1 + '.repeat(
       300
-    )}1${')'.repeat(40)} }`
+    )}1${')'.repeat(40)} } }`
     expect(src.length).toBeLessThan(CAP)
-    expect(() => preprocessAgentSource(src)).not.toThrow(/too complex/)
+    expect(() => transpile(src)).not.toThrow()
   })
 })
 

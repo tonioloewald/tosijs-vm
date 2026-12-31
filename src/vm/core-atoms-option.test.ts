@@ -14,10 +14,12 @@ import { transpile } from '../ajs/core'
 import { AgentVM, coreAtoms, defineAtom, EFFECTFUL_CORE_OPS } from './ast'
 
 const PURE = transpile(
-  `function f(input: { xs: [1] }) { const n = input.xs.length\n return { n } }`
+  `function f(input: { xs: int[] }) { const n = input.xs.length
+ return { n } }`
 ).ast
 const FETCH = transpile(
-  `function f(input: { u: '' }) { const r = httpFetch({ url: input.u })\n return { r } }`
+  `function f(input: { u: string }) { const r = httpFetch({ url: input.u })
+ return { r } }`
 ).ast
 
 describe('coreAtoms', () => {
@@ -113,7 +115,8 @@ describe('coreAtoms', () => {
   })
 
   it("the transpiler refuses a core atom the VM lacks, given the VM's atoms", () => {
-    const source = `function f(input: { u: '' }) { const r = httpFetch({ url: input.u })\n return { r } }`
+    const source = `function f(input: { u: string }) { const r = httpFetch({ url: input.u })
+ return { r } }`
     const refusal = (atoms: Record<string, any>) => {
       try {
         transpile(source, { atoms })
@@ -153,7 +156,7 @@ describe('coreAtoms', () => {
     // a pure atom is on every VM that has the pure core
     expect(() =>
       transpile(
-        `function f(input: { xs: [1] }) { return { n: input.xs.length } }`,
+        `function f(input: { xs: int[] }) { return { n: input.xs.length } }`,
         {
           atoms: new AgentVM().atoms,
         }

@@ -15,10 +15,10 @@ import { AgentVM, createProcedureStore } from './ast'
 
 const vm = new AgentVM({}, { coreAtoms: 'all' })
 const DOUBLE = transpile(
-  `function double({ n = 0 }): { n: 0 } { return { n: n + n } }`
+  `function double({ n = 0 }): { n: int } { return { n: n + n } }`
 ).ast
 const LIAR = transpile(
-  `function liar({ n = 0 }): { n: 0 } { return { n: 'not a number' } }`
+  `function liar({ n = 0 }): { n: int } { return { n: 'not a number' } }`
 ).ast
 
 const INLINE = transpile(`function parent({ sub = {}, n = 0 }) {

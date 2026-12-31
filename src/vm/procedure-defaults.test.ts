@@ -9,6 +9,7 @@
 import { describe, it, expect } from 'bun:test'
 import { transpile } from '../ajs/core'
 import programs from '../ajs/corpus/tjs-lang-docs.json'
+import { modernize } from '../../scripts/example-types'
 import { patternBuilders } from '../pattern/index'
 import { procedureBytes } from './runtime'
 import {
@@ -54,7 +55,9 @@ describe('procedure store defaults', () => {
 
   it('a transpiled program estimates at 5 to 11 times its JSON', () => {
     const ratios = programs.map(({ source }) => {
-      const { ast } = transpile(source, { builders: patternBuilders })
+      const { ast } = transpile(modernize(source), {
+        builders: patternBuilders,
+      })
       const json = JSON.stringify(ast).length
       return procedureBytes(ast, json) / json
     })

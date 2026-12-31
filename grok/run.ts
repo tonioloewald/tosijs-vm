@@ -2,6 +2,7 @@
  * Does AJS run what somebody who has never heard of it writes?
  *
  *   bun grok/run.ts --model google/gemma-4-e2b [--samples 5] [--out grok/results]
+ *   bun grok/run.ts --again [--from grok/results]   judges the stored answers with the compiler as it is
  *
  * An instrument to run and read, never a gate and never in CI
  * (tosijs-coding-practices/practices/grokkability.md). It is the `guess` probe: a model is asked for a
@@ -168,7 +169,48 @@ const counted = (items: string[]): Array<[string, number]> => {
   return [...counts].sort((a, b) => b[1] - a[1])
 }
 
-if (import.meta.main) {
+async function judged(id: string, code: string): Promise<any> {
+  const task = TASKS.find((t) => t.id === id)!
+  const right = asTypeScript(code, task)
+  if (!right) return { task: id, right, code }
+  return {
+    task: id,
+    right,
+    ...(await asAjs(code, task)),
+    untyped: await asAjs(withoutTypes(code), task),
+    code,
+  }
+}
+
+/** The answers models gave before, which costs no model anything: how much more of them runs now? */
+async function again(from: string): Promise<void> {
+  const whys: string[] = []
+  for (const file of [...new Bun.Glob('*.json').scanSync(from)].sort()) {
+    const before = await Bun.file(join(from, file)).json()
+    const rows = await Promise.all(
+      before.filter((r: any) => r.code).map((r: any) => judged(r.task, r.code))
+    )
+    const right = rows.filter((r) => r.right)
+    const same = (of: any[]) => of.filter((r) => r.outcome === 'same').length
+    const count = (outcome: string) =>
+      right.filter((r) => r.outcome === outcome).length
+    console.log(
+      `${file}: of ${right.length} right answers, ${same(right)} run ` +
+        `(${same(before)} when they were asked), ${count(
+          'refused'
+        )} refused, ` +
+        `${count('failed')} failed, ${count('different')} DIFFERENT`
+    )
+    whys.push(
+      ...right.filter((r) => r.why).map((r) => `${r.outcome}: ${kindOf(r.why)}`)
+    )
+  }
+  for (const [why, n] of counted(whys)) console.log(`- ${n} × ${why}`)
+}
+
+if (process.argv.includes('--again') && import.meta.main)
+  await again(flag('from', 'grok/results'))
+else if (import.meta.main) {
   const model = flag('model', 'google/gemma-4-e2b')
   const jobs = TASKS.flatMap((task) =>
     Array.from({ length: SAMPLES }, () => task)
@@ -179,13 +221,7 @@ if (import.meta.main) {
   const worker = async () => {
     for (let task = jobs.shift(); task; task = jobs.shift()) {
       try {
-        const code = codeIn(await ask(model, task))
-        const right = asTypeScript(code, task)
-        const ajs = right ? await asAjs(code, task) : undefined
-        const untyped = right
-          ? await asAjs(withoutTypes(code), task)
-          : undefined
-        rows.push({ task: task.id, right, ...ajs, untyped, code })
+        rows.push(await judged(task.id, codeIn(await ask(model, task))))
       } catch (e: any) {
         rows.push({ task: task.id, right: false, unanswered: e.message })
       }

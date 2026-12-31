@@ -1,25 +1,20 @@
 /**
- * Safe Eval and SafeFunction - VM-backed dynamic code execution
+ * `Eval` and `SafeFunction`: compile a program someone else wrote and run it, in one call.
  *
- * Import this module explicitly when you need to execute code dynamically.
- * This pulls in the AJS transpiler and VM (~50KB gzipped).
- *
- * For static code (pre-transpiled), use the lite runtime instead.
+ * They compile here, in the host, and hand the VM what the compiler wrote: the VM takes no source.
  */
 
 import { AgentVM, type AgentVMOptions } from '../vm/vm'
 import { ATOM_CAPABILITY } from '../vm/atom-capabilities'
 import { sourceBytesOver, DEFAULT_MAX_SOURCE_BYTES } from '../vm/admission'
 import { transpile } from './core'
-import { parseAgentSource } from './parser-agent'
+import { admitsUndefined } from './json-schema'
+import { parse, type Parsed } from './parse'
+import { tokenize } from './tokens'
+import { TranspileError } from './types'
 import { FORBIDDEN_KEYS_SET } from '../forbidden-keys'
-import { parse as parseJS } from 'acorn'
-import { blankDocComments, maskLiterals } from '../strip-comments'
 import { builtins, systemClock, systemRandom } from '../vm/runtime'
 import { BUILTIN_GLOBALS, BUILTIN_OBJECTS } from './emit'
-
-// Eval and SafeFunction transpile here, in the host, and hand the VM an AST: the VM itself
-// takes no source (0.15).
 
 /**
  * The VMs Eval and SafeFunction run on when the caller names no atoms, one per set of
@@ -198,8 +193,6 @@ function fetchContext(
   }
 }
 
-/** A context key that can be declared as a parameter name. */
-const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/
 /**
  * Every name used as an IDENTIFIER in a parsed program — references and bindings, including
  * inside template interpolations. Not a non-computed member property (`a.config`) or object
@@ -232,38 +225,120 @@ function identifiersIn(program: unknown): Set<string> {
   return names
 }
 
-/** Does `code` parse, on its own, as ONE JavaScript expression? */
-function parsesAsExpression(code: string): boolean {
-  try {
-    parseJS(`(\n${code}\n)`, { ecmaVersion: 'latest' })
-    return true
-  } catch {
-    return false
-  }
-}
-
 /** Names a context key may never rebind: global values and the VM's builtins. */
 const SHADOW_PROOF = new Set([
   'NaN',
   'Infinity',
   'undefined',
   'globalThis',
+  'arguments',
+  'eval',
   ...BUILTIN_OBJECTS,
   ...BUILTIN_GLOBALS,
 ])
-/** Reserved words that are identifiers lexically but cannot name a parameter. */
-const RESERVED = new Set(
-  'break case catch class const continue debugger default delete do else enum export extends false finally for function if import in instanceof let new null return super switch this throw true try typeof var void while with yield await implements interface package private protected public static arguments eval'.split(
-    ' '
+/** The lines and the function a snippet is put in, taken back out of an error's place. */
+function atItsOwnLine(e: unknown, code: string): unknown {
+  if (!(e instanceof TranspileError)) return e
+  const last = code.split('\n').length
+  const line = e.line - 1
+  const at =
+    line > last
+      ? { line: last, column: code.length - code.lastIndexOf('\n') - 1 }
+      : { line, column: e.column }
+  return new TranspileError(e.bareMessage, at, code)
+}
+
+/** Only the function it was put in: text that closes it and opens another is no snippet. */
+function parseWrapped(source: string, inner: number): Parsed {
+  const parsed = parse(source)
+  const { body } = parsed.ast
+  const fn: any = body[0]
+  if (
+    body.length !== 1 ||
+    fn.body.body.length !== inner ||
+    fn.end !== source.length
   )
-)
+    throw parsed.errorAt(source.length, "Unexpected '}'")
+  return parsed
+}
+
+const ENTRY = '__eval'
+
+/** A snippet as the program that gives its value: one expression, or statements that `return` it. */
+function parseSnippet(code: string): { source: string; parsed: Parsed } {
+  const expression = `function ${ENTRY}() { return (\n${code}\n) }`
+  try {
+    return { source: expression, parsed: parseWrapped(expression, 1) }
+  } catch (notOne) {
+    // Statements stand in a block of their own, so that they may declare a name an argument has.
+    const statements = `function ${ENTRY}() { {\n${code}\n} }`
+    let returns = false
+    try {
+      returns = tokenize(code).tokens.some(
+        (t) => t.kind === 'name' && t.text === 'return'
+      )
+      const parsed = parseWrapped(statements, 1)
+      if (returns) return { source: statements, parsed }
+    } catch (e) {
+      throw atItsOwnLine(returns ? e : notOne, code)
+    }
+    throw new TranspileError(
+      'These are statements, and none of them says what to give back: end with `return …`',
+      { line: 1, column: 0 },
+      code
+    )
+  }
+}
+
+/** Is it a whole program, whose last function is what runs, or a snippet? */
+function isProgram(code: string): boolean {
+  let first
+  try {
+    first = tokenize(code).tokens
+  } catch {
+    return false
+  }
+  const word = (i: number) =>
+    first[i]?.kind === 'name' ? first[i].text : undefined
+  return (
+    word(0) === 'function' ||
+    (word(0) === 'async' && word(1) === 'function') ||
+    word(0) === 'interface' ||
+    (word(0) === 'type' && word(1) !== undefined)
+  )
+}
+
+/** The program gives its result in a box, so that it may be any value and not only an object. */
+function boxResult(ast: any, admitsNothing: boolean): void {
+  wrapReturnValues(ast)
+  if (ast.outputSchema)
+    ast.outputSchema = {
+      type: 'object',
+      properties: { __result: ast.outputSchema },
+      additionalProperties: false,
+      ...(!admitsNothing && { required: ['__result'] }),
+    }
+}
 
 /** Options for Eval */
 export interface EvalOptions {
-  /** Code to evaluate (expression or statements with return) */
+  /**
+   * What to run: a program (`function total(rate: number, order: Order): Quote { … }`, its last function),
+   * one expression, or statements that `return` a value.
+   */
   code: string
-  /** Context variables available to the code */
+  /**
+   * By name: what the program's last function takes, checked against its types, or the variables a snippet
+   * may read.
+   */
+  args?: Record<string, unknown>
+  /** The same as `args`, by the name tjs-lang has for it. */
   context?: Record<string, unknown>
+  /**
+   * Types the code may use by name, each a JSON Schema or what tosijs-schema builds: `{ Order, Quote }`.
+   * What a program says it takes is its own claim: check what you must rely on yourself too.
+   */
+  schemas?: Record<string, unknown>
   /** Fuel budget (default: 1000) */
   fuel?: number
   /** Timeout in milliseconds (default: fuel * 10) */
@@ -284,18 +359,8 @@ export interface EvalOptions {
   /** The host's fetch policy for the run (see FetchPolicy); never visible to guest code. */
   fetchPolicy?: FetchPolicy
   /**
-   * Maximum bytes of source accepted, refused BEFORE transpilation (default 8 KB — `DEFAULT_MAX_SOURCE_BYTES`).
-   *
-   * `fuel` and `timeoutMs` are properties of `vm.run`, and transpilation happens before it —
-   * so neither bounds the compile. `preprocess` is super-linear in source length, and the
-   * measured cost with `fuel: 10, timeoutMs: 1` was 0.1s at 50 KB, 0.8s at 200 KB, 3.9s at
-   * 500 KB and ~145s at 1.8 MB, charging 0.2 fuel throughout. One request pins a core for
-   * minutes at zero metered cost, which on a hosted endpoint is a denial-of-wallet as much as
-   * a denial-of-service.
-   *
-   * The cap is on BYTES because that is the input the caller controls and the only quantity
-   * knowable before the expensive step. Set `0` to disable — meaningful only when the source
-   * is trusted, e.g. compiled from your own repository at build time.
+   * The most source taken, in bytes, refused BEFORE it is compiled (default 8 KB, `DEFAULT_MAX_SOURCE_BYTES`):
+   * `fuel` and `timeoutMs` begin when the program runs. `0` for no limit, for source you trust.
    */
   maxSourceBytes?: number
   /**
@@ -306,25 +371,12 @@ export interface EvalOptions {
   argsMaxBytes?: number
 }
 
-/** Default source-length cap. What bounds the work behind it is that every preprocess pass is
- * LINEAR on hostile input — measured at the cap (2026-09-26) over the shapes and the generated
- * token and token-PAIR grids in `src/admission.test.ts`, the worst is ~114ms; and the AJS
- * transform carries a work budget, so a scan nobody has found yet is refused, not trusted. It used to claim "well under a
- * tenth of a second" while passes were quadratic, and 32KB of `//` lines took 21.7s (0.14.0
- * final re-reviews 4-6) — a size cap bounds nothing unless the work behind it is linear. */
 export { DEFAULT_MAX_SOURCE_BYTES }
 
 /**
- * Refuse oversized source before it reaches the transpiler.
- *
- * Byte length, not `String.length`: the attacker supplies bytes, and a multi-byte payload
- * would otherwise buy several times the intended budget.
+ * Refuses source over the limit before anything reads it. Bytes, not `length`: they are what a sender sends.
  */
 function checkSourceSize(code: string, max: number, what: string): void {
-  // The shared, length-first measure (src/vm/admission.ts) — one reading of "too big" for
-  // every entry that transpiles caller text, and the one place the cap itself is VALIDATED
-  // (NaN / negative refused; 0 and Infinity disable). A local copy of that validation here
-  // was what the next caller forgot to write (re-review 11).
   const bytes = sourceBytesOver(code, max)
   if (bytes !== null) {
     throw new Error(
@@ -345,7 +397,9 @@ export async function Eval(options: EvalOptions): Promise<{
 }> {
   const {
     code,
-    context = {},
+    args: given,
+    context,
+    schemas,
     fuel = 1000,
     timeoutMs,
     maxDepth,
@@ -357,84 +411,51 @@ export async function Eval(options: EvalOptions): Promise<{
   } = options
 
   try {
-    // FIRST, and inside the try. Nothing may look at caller-supplied source before this line:
-    // the previous fix scanned `code` for names before the gate, so a refused 10MB payload
-    // cost ~1.5s of CPU and pinned ~316MB in the literal memos — the pre-fuel DoS the gate
-    // exists to close, reintroduced by the fix for it (0.14.0 final re-review, B-1). Inside
-    // the try because `Eval` does not throw: the hosted endpoints return `result.error` to the
-    // client, so a throw would be a 500 (and an unhandled rejection for anyone without a catch).
+    // First, and inside the try: nothing looks at the source before its length is known, and `Eval` gives an
+    // error rather than throwing one.
     if (typeof code !== 'string') throw new Error('Eval code must be a string')
     checkSourceSize(code, maxSourceBytes, 'Eval source')
-    // inside the try as well: a bad `coreAtoms` is refused where the VM is built
     const granted = withSystemSources(capabilities)
     const vm = getVM(coreAtoms, granted, fetchPolicy)
+    const input = { ...context, ...given }
+    const compile = (source: string, parsed?: Parsed, globals?: string[]) =>
+      transpile(source, {
+        parsed,
+        atoms: vm.atoms as any,
+        missingAtom: missingAtom(coreAtoms),
+        globals,
+        schemas,
+        anyResult: true,
+      })
 
-    // Expression or statements? An expression is anything that parses as one — which a body
-    // containing `return` inside an arrow does, so a `return` token alone cannot decide it.
-    // Statement form only when it will NOT parse as an expression and does return.
-    //
-    // Decided on the code as the parser below reads it: with `/# … #/` doc comments blank (AJS
-    // has them, and `parseAgentSource` blanks them). Read as code, an apostrophe in one hid the
-    // `return` below it and the snippet was refused as a broken expression, and the word
-    // `return` in one turned an expression into statements that return nothing (0.14.7 review,
-    // M4). After the size gate, and linear (doc-comment-scan.test.ts).
-    const text = blankDocComments(code)
-    const statements =
-      !parsesAsExpression(text) && /\breturn\b/.test(maskLiterals(text))
-    // Statements run in their own BLOCK, so code may declare a local — `let` or `const` —
-    // with a context key's name and shadow it.
-    const wrappedCode = statements
-      ? `function __eval() { {\n${code}\n} }`
-      : `function __eval() { return (\n${code}\n) }`
-    // ONE parse: identifiers are read from it before the transform, and it is handed to
-    // `transpile` rather than parsed again.
-    const parsed = parseAgentSource(wrappedCode)
-    const used = identifiersIn(parsed.ast)
-
-    // The context reaches the code as VARIABLES, imported at the AST level — never as text.
-    //
-    // Context values must be declared: atoms resolve names from declared variables, so with a
-    // bare wrapper `items.filter(…)` failed with "items is not an array" (0.14.0 docs review).
-    // Declaring them as a destructured parameter put caller-controlled key text into the
-    // transpiled source, unmeasured by the size cap (80k keys: 76s of pre-fuel transpile). Then
-    // a TEXT scan for names ran before the gate, missed names inside template interpolations,
-    // and could not see scopes (0.14.0 final re-review, B-1/M-1/M-2). Now: `varsImport`, the
-    // step every attempt compiled to, emitted directly — no source to grow.
-    //
-    // Only keys the code uses as IDENTIFIERS, read from the parse (after the gate), which sees
-    // template interpolations and does not see string literals. Importing EVERY key would be
-    // worse than it looks: an AJS v1 AST stores a string literal and a variable reference the
-    // same way, so a literal equal to an in-scope name reads the variable — with every request
-    // argument imported, `?config=…` would redirect `storeGet('config')` in stored code.
-    // (That ambiguity is the language's, tracked in TODO.md; this keeps Eval from widening it.)
-    //
-    // Never a reserved word, a forbidden prototype key, a builtin (`Math`, `JSON`,
-    // `parseInt`…) or a global value (`NaN`, `undefined`): a request argument named `Math`
-    // must not replace `Math` in stored code.
-    const keys = Object.keys(context).filter(
-      (k) =>
-        used.has(k) &&
-        IDENTIFIER.test(k) &&
-        !RESERVED.has(k) &&
-        !FORBIDDEN_KEYS_SET.has(k) &&
-        !SHADOW_PROOF.has(k) &&
-        !(k in builtins)
-    )
-    // The context keys are declared to the transpiler, which refuses a read of an undeclared
-    // name (#4002): they are put in scope by `varsImport` below, not by the source.
-    const { ast } = transpile(wrappedCode, {
-      parsed,
-      atoms: vm.atoms as any,
-      missingAtom: missingAtom(coreAtoms),
-      globals: keys,
-    })
-
-    // Box return values in objects for VM strict-return compliance.
-    // Walk AST and wrap each { op: 'return', value } into
-    // { op: 'return', value: { __result: originalValue } }
-    wrapReturnValues(ast)
-    if (keys.length) (ast as any).steps.unshift({ op: 'varsImport', keys })
-    const args = Object.fromEntries(keys.map((key) => [key, context[key]]))
+    let ast: any
+    let args: Record<string, unknown> = input
+    if (isProgram(code)) {
+      const made = compile(code)
+      ast = made.ast
+      const { returns } = made.signature
+      boxResult(ast, !returns || admitsUndefined(returns))
+    } else {
+      const { source, parsed } = parseSnippet(code)
+      // The arguments become variables by name, and only the ones the code reads: never as text, and never
+      // one named like a builtin (`Math`) or a global value, which stored code relies on.
+      const used = identifiersIn(parsed.ast)
+      const keys = Object.keys(input).filter(
+        (k) =>
+          used.has(k) &&
+          !FORBIDDEN_KEYS_SET.has(k) &&
+          !SHADOW_PROOF.has(k) &&
+          !(k in builtins)
+      )
+      try {
+        ast = compile(source, parsed, keys).ast
+      } catch (e) {
+        throw atItsOwnLine(e, code)
+      }
+      boxResult(ast, true)
+      if (keys.length) ast.steps.unshift({ op: 'varsImport', keys })
+      args = Object.fromEntries(keys.map((key) => [key, input[key]]))
+    }
     const vmResult = await vm.run(ast, args, {
       fuel,
       timeoutMs,
@@ -467,10 +488,14 @@ export async function Eval(options: EvalOptions): Promise<{
 
 /** Options for SafeFunction */
 export interface SafeFunctionOptions {
-  /** Function body code */
+  /** The statements of the function, which `return` its value */
   body: string
-  /** Parameter names (in order) */
+  /** Its parameters, in order, each a name with or without its type: `['rate: number', 'order: Order']` */
   params?: string[]
+  /** The type of what it returns: `'Quote'` */
+  returns?: string
+  /** Types it may use by name, as for `Eval` */
+  schemas?: Record<string, unknown>
   /** Fuel budget per invocation (default: 1000) */
   fuel?: number
   /** Timeout in milliseconds (default: fuel * 10) */
@@ -513,6 +538,8 @@ export async function SafeFunction(options: SafeFunctionOptions): Promise<
   const {
     body,
     params = [],
+    returns,
+    schemas,
     fuel = 1000,
     timeoutMs,
     maxDepth,
@@ -526,28 +553,38 @@ export async function SafeFunction(options: SafeFunctionOptions): Promise<
   const granted = withSystemSources(capabilities)
   const vm = getVM(coreAtoms, granted, fetchPolicy)
 
-  // Build function source with parameters
-  const paramList = params.join(', ')
-  const source = `function __safeFn(${paramList}) { ${body} }`
-  // The ASSEMBLED source: `params` are spliced in too, and measuring only `body` let 32KB of
-  // destructuring in `params` through (re-review 10).
+  const source = `function __safeFn(${params.join(', ')})${
+    returns === undefined ? '' : `: ${returns}`
+  } {\n${body}\n}`
+  // of the whole: `params` are source too
   checkSourceSize(source, maxSourceBytes, 'SafeFunction source')
-
-  // Pre-compile the AST (done once at creation time)
-  const { ast } = transpile(source, {
+  const parsed = parse(source)
+  const [fn, more] = parsed.ast.body as any[]
+  if (more || fn.end !== source.length)
+    throw parsed.errorAt(source.length, "Unexpected '}'")
+  const names = fn.params.map((param: any) => {
+    const target = param.type === 'AssignmentPattern' ? param.left : param
+    if (target.type !== 'Identifier')
+      throw parsed.errorAt(
+        param.start,
+        'A parameter of a SafeFunction is a name: take the object apart in the body'
+      )
+    return target.name as string
+  })
+  const { ast, signature } = transpile(source, {
+    parsed,
     atoms: vm.atoms as any,
     missingAtom: missingAtom(coreAtoms),
+    schemas,
+    anyResult: true,
   })
+  boxResult(ast, !signature.returns || admitsUndefined(signature.returns))
 
-  // Box return values for VM strict-return compliance
-  wrapReturnValues(ast)
-
-  // Return a function that runs the pre-compiled AST
   return async (...args: unknown[]) => {
     const context: Record<string, unknown> = {}
-    for (let i = 0; i < params.length; i++) {
-      context[params[i]] = args[i]
-    }
+    // one that isn't given is absent, so that its default holds
+    for (let i = 0; i < names.length; i++)
+      if (i < args.length) context[names[i]] = args[i]
 
     try {
       const vmResult = await vm.run(ast, context, {

@@ -4,10 +4,9 @@
  */
 import type { FunctionDeclaration, Program } from 'acorn'
 import { SyntaxError } from './types'
-import { blankDocComments, scanLiterals } from '../strip-comments'
 
 /**
- * Extract top-level function declarations from the parsed program.
+ * The top-level functions of the program.
  *
  * Returns `{ entry, helpers }` where:
  *   - `entry` is the last function declaration (the agent's entry point)
@@ -130,255 +129,81 @@ export function extractFunctions(
   return { entry, helpers }
 }
 
-/**
- * Is this gap only whitespace and line comments?
- *
- * A linear scan, not `/^(?:\s|\/\/[^\n]*)*$/`. That pattern is a quantifier inside a
- * quantifier — the shape `src/redos.ts` refuses to certify in a user predicate — and the
- * compiler enforcing a rule on user code that it does not follow itself is exactly what
- * `self-redos.test.ts` exists to stop. It also cost this project 90 seconds of a 116-second
- * transpile once already, in the module-directive detectors.
- *
- * The gap here is short, so this was low RISK rather than harmless; a linear scan is no
- * harder to read and cannot backtrack at all.
- */
-function onlyGapFiller(gap: string): boolean {
-  for (let i = 0; i < gap.length; i++) {
-    const c = gap[i]
-    if (c === ' ' || c === '\t' || c === '\n' || c === '\r') continue
-    if (c === '/' && gap[i + 1] === '/') {
-      const nl = gap.indexOf('\n', i)
-      if (nl === -1) return true // trailing line comment runs to the end
-      i = nl
-      continue
-    }
-    return false
-  }
-  return true
-}
-
-/**
- * Every doc comment in a file, scanned ONCE.
- *
- * `extractTDoc` used to do `source.substring(0, func.start)` and then run a global
- * `matchAll` over that prefix — per function. Two O(N) operations inside an O(F) loop, so
- * O(F × N): 58 functions over a 176KB file cost **89ms of a 361ms transpile**, about a
- * quarter of it, and the JSDoc fallback below it did the same thing again for every
- * function WITHOUT a `/*#` block, which is nearly all of them.
- *
- * Now the comments are located once per source (through the memoized `scanLiterals`, which
- * the rest of the pipeline already pays for) and each function binary-searches for the
- * comment that ends nearest before it.
- *
- * Going through the scanner rather than a regex also makes it literal-correct for free: a
- * doc comment written inside a string is not a doc comment. The regex it replaces was one
- * of the three patterns on the self-ReDoS ratchet, and both of its quantifiers are gone.
- */
-interface DocComment {
-  /** Offset of the opening delimiter. */
-  start: number
-  /** Offset just past the closing delimiter. */
-  end: number
-  /** `'tdoc'` for a line-start `/*#`, `'jsdoc'` for `/**`. */
-  kind: 'tdoc' | 'jsdoc'
-  /** The text between the delimiters, past the `#` for a tdoc block. */
-  body: string
-}
-
-const docCommentCache = new Map<string, DocComment[]>()
-
-function docComments(source: string): DocComment[] {
-  const hit = docCommentCache.get(source)
-  if (hit) return hit
-  const out: DocComment[] = []
-  for (const r of scanLiterals(source)) {
-    if (r.kind !== 'block-comment') continue
-    const inner = source.slice(r.innerStart, r.innerEnd)
-    if (inner.startsWith('#')) {
-      // A tdoc block only counts at the start of a line — `x = 1 /*# … */` is a trailing
-      // comment, not documentation.
-      const lineStart = source.lastIndexOf('\n', r.start) + 1
-      if (!/^[ \t]*$/.test(source.slice(lineStart, r.start))) continue
-      out.push({
-        start: r.start,
-        end: r.end,
-        kind: 'tdoc',
-        body: inner.slice(1),
-      })
-    } else if (inner.startsWith('*')) {
-      out.push({
-        start: r.start,
-        end: r.end,
-        kind: 'jsdoc',
-        body: source.slice(r.start, r.end),
-      })
-    }
-  }
-  // Bounded, like the mask memo: a transpile touches a handful of sources, and holding
-  // every one seen forever would be a leak dressed as a cache.
-  if (docCommentCache.size > 24) docCommentCache.clear()
-  docCommentCache.set(source, out)
-  return out
-}
-
-/** The last doc comment ending at or before `pos`, or undefined. */
-function docCommentBefore(
-  blocks: DocComment[],
-  pos: number,
-  kind: 'tdoc' | 'jsdoc'
-): DocComment | undefined {
-  let found: DocComment | undefined
-  let lo = 0
-  let hi = blocks.length - 1
-  let idx = -1
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1
-    if (blocks[mid].end <= pos) {
-      idx = mid
-      lo = mid + 1
-    } else {
-      hi = mid - 1
-    }
-  }
-  for (let i = idx; i >= 0; i--) {
-    if (blocks[i].kind === kind) {
-      found = blocks[i]
-      break
-    }
-  }
-  return found
-}
-
-/**
- * Extract TDoc comment from before a function
- *
- * TJS doc comments use /\*# ... \*\/ syntax and preserve full markdown content.
- * Legacy JSDoc (/\*\* ... \*\/) is supported as a fallback.
- */
-export function extractTDoc(
-  source: string,
-  func: FunctionDeclaration
-): {
+export interface Doc {
   description?: string
   params: Record<string, string>
-} {
-  const result: { description?: string; params: Record<string, string> } = {
-    params: {},
-  }
-
-  if (!func.loc) return result
-
-  // `/# … #/` doc comments are blank here (offsets kept, so `func` still indexes the text).
-  // The emitters pass the text `preprocess` blanked; this is public, and on a raw file a doc
-  // comment was code to the lexer: one apostrophe in it hid the block comments below it, and
-  // the function lost its description (0.14.7 review, M4).
-  source = blankDocComments(source)
-  const blocks = docComments(source)
-
-  // TJS doc comment: /*# … */ immediately above the function. Located by binary search
-  // rather than by re-scanning the file prefix — see `docComments`.
-  const tdoc = docCommentBefore(blocks, func.start, 'tdoc')
-  if (tdoc) {
-    // Only attach if nothing but whitespace and line comments sits between the doc and
-    // the function. This slice is the GAP, not the whole prefix.
-    const afterBlock = source.slice(tdoc.end, func.start)
-    if (onlyGapFiller(afterBlock)) {
-      let content = tdoc.body
-
-      // Remove common leading whitespace (like dedent)
-      const lines = content.split('\n')
-      const minIndent = lines
-        .filter((line) => line.trim().length > 0)
-        .reduce((min, line) => {
-          const indent = line.match(/^(\s*)/)?.[1].length || 0
-          return Math.min(min, indent)
-        }, Infinity)
-
-      if (minIndent > 0 && minIndent < Infinity) {
-        content = lines.map((line) => line.slice(minIndent)).join('\n')
-      }
-
-      result.description = content.trim()
-      return result
-    }
-  }
-
-  // Fall back to JSDoc: /** … */, which must be the last thing before the function.
-  const jsdocBlock = docCommentBefore(blocks, func.start, 'jsdoc')
-  if (!jsdocBlock) return result
-  if (!/^\s*$/.test(source.slice(jsdocBlock.end, func.start))) return result
-
-  const jsdoc = jsdocBlock.body
-
-  // Extract description (first non-tag content)
-  const description = jsdocDescription(jsdoc)
-  if (description !== undefined) result.description = description.trim()
-
-  // Extract @param tags
-  const paramRegex = /@param\s+(?:\{[^}]+\}\s+)?(\w+)\s*-?\s*(.*)/g
-  let match
-  while ((match = paramRegex.exec(jsdoc)) !== null) {
-    result.params[match[1]] = match[2].trim()
-  }
-
-  return result
 }
 
-const isSpace = (c: string) => /\s/.test(c)
+const isBlank = (text: string): boolean => text.trim() === ''
+
+/** A line of a `/** … *\/` comment, without the star it begins with. */
+const unstarred = (line: string): string => {
+  const text = line.trim()
+  return text.startsWith('*') ? text.slice(1).trim() : text
+}
+
+/** The word a text begins with, and what follows it. */
+function firstWord(text: string): [string, string] {
+  let end = 0
+  while (end < text.length && !isBlank(text[end])) end++
+  return [text.slice(0, end), text.slice(end).trim()]
+}
+
+/** `@param {type} name - what it is` */
+function readParam(line: string, params: Record<string, string>): void {
+  let [, rest] = firstWord(line)
+  if (rest.startsWith('{')) {
+    const close = rest.indexOf('}')
+    if (close < 0) return
+    rest = rest.slice(close + 1).trim()
+  }
+  const [name, said] = firstWord(rest)
+  if (name) params[name] = said.startsWith('-') ? said.slice(1).trim() : said
+}
+
+/** The text of a doc comment with the indent its lines share taken off. */
+function dedented(text: string): string {
+  const lines = text.split('\n')
+  const indent = Math.min(
+    ...lines
+      .filter((line) => !isBlank(line))
+      .map((line) => line.length - line.trimStart().length)
+  )
+  return lines
+    .map((line) => line.slice(indent))
+    .join('\n')
+    .trim()
+}
 
 /**
- * The first line of a JSDoc comment's description: exactly what
- * `jsdoc.match(/\/\*\*\s*\n?\s*\*?\s*([^@\n][^\n]*)/m)?.[1]` returns, computed in one pass.
- * That regex backtracks cubically on a run of newlines followed by `@` (three adjacent `\s*`
- * with only optional items between): 8 KB of source took over two minutes, before any budget,
- * reachable from Eval (0.14.4 security review). Its leftmost-greedy result is reproduced here,
- * quirks included, and held to it by a differential test.
+ * What the comment above a function says of it. `between` is the source from the token before the function
+ * to the function, so it holds nothing but space and comments. A comment that begins with `/*#` is Markdown;
+ * one that begins with two stars is JSDoc, and stands right above the function.
  */
-export function jsdocDescription(jsdoc: string): string | undefined {
-  for (
-    let at = jsdoc.indexOf('/**');
-    at >= 0;
-    at = jsdoc.indexOf('/**', at + 1)
-  ) {
-    const i = at + 3
-    let a = i
-    while (a < jsdoc.length && isSpace(jsdoc[a])) a++
-    const ok = (c: number) =>
-      c < jsdoc.length && jsdoc[c] !== '@' && jsdoc[c] !== '\n'
-    const line = (c: number) => {
-      const end = jsdoc.indexOf('\n', c)
-      return jsdoc.slice(c, end < 0 ? jsdoc.length : end)
+export function docOf(between: string): Doc {
+  let doc: Doc = { params: Object.create(null) }
+  for (let at = 0; at < between.length; at++) {
+    if (between[at] !== '/') continue
+    if (between[at + 1] === '/') {
+      const end = between.indexOf('\n', at)
+      if (end < 0) break
+      at = end
+      continue
     }
-    // With a star after the first whitespace run: its trailing whitespace, longest first, then
-    // the star itself (which always qualifies).
-    if (jsdoc[a] === '*') {
-      const b = a + 1
-      let e = b
-      while (e < jsdoc.length && isSpace(jsdoc[e])) e++
-      for (let c = e; c >= b; c--) if (ok(c)) return line(c)
-      return line(a)
+    // (the path in `#!/usr/bin/env`)
+    if (between[at + 1] !== '*') continue
+    const end = between.indexOf('*/', at + 2)
+    const text = between.slice(at + 2, end)
+    const lineStart = between.lastIndexOf('\n', at) + 1
+    doc = { params: Object.create(null) }
+    if (text.startsWith('#') && isBlank(between.slice(lineStart, at)))
+      doc.description = dedented(text.slice(1))
+    else if (text.startsWith('*') && isBlank(between.slice(end + 2))) {
+      for (const line of text.slice(1).split('\n').map(unstarred))
+        if (line.startsWith('@param')) readParam(line, doc.params)
+        else if (line && !line.startsWith('@')) doc.description ??= line
     }
-    if (ok(a)) return line(a)
-    // Otherwise the last whitespace before `a` that is not a newline.
-    for (let c = a - 1; c >= i; c--) if (jsdoc[c] !== '\n') return line(c)
+    at = end + 1
   }
-  return undefined
-}
-
-/** `{ line, column }` of an offset in `source`. */
-export function locAt(
-  source: string,
-  pos: number
-): { line: number; column: number } {
-  let line = 1
-  let column = 0
-  for (let i = 0; i < pos && i < source.length; i++) {
-    if (source[i] === '\n') {
-      line++
-      column = 0
-    } else {
-      column++
-    }
-  }
-  return { line, column }
+  return doc
 }

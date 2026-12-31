@@ -141,7 +141,8 @@ describe('a contract is checked on every element', () => {
 
   it('what an atom declared it takes: a list', async () => {
     const ast = compile(
-      `function f(input: { xs: [] }) { const r = takesNumbers({ xs: input.xs })\n return { r } }`
+      `function f(input: { xs: any[] }) { const r = takesNumbers({ xs: input.xs })
+ return { r } }`
     )
     received = undefined
     const bad = await run(ast, {
@@ -192,7 +193,7 @@ describe('a contract is checked on every element', () => {
 
   it('what an agent declared it takes', async () => {
     const ast = compile(
-      `function f(input: { xs: [0] }) { return { n: input.xs.length } }`
+      `function f(input: { xs: int[] }) { return { n: input.xs.length } }`
     )
     const bad = await run(ast, {
       input: { xs: allBut((i) => i, 'not a number') },
@@ -205,7 +206,7 @@ describe('a contract is checked on every element', () => {
 
   it('what an agent declared it returns', async () => {
     const ast = compile(
-      `function f(input: { xs: [] }): { xs: [0] } { return { xs: input.xs } }`
+      `function f(input: { xs: any[] }): { xs: int[] } { return { xs: input.xs } }`
     )
     const bad = await run(ast, {
       input: { xs: allBut((i) => i, 'not a number') },
@@ -260,7 +261,8 @@ describe('a contract is checked on every element', () => {
 
   it('what a guest asks Schema.isValid about', async () => {
     const ast = compile(
-      `function f(input: { xs: [] }) { const ok = Schema.isValid(input.xs, { type: 'array', items: { type: 'number' } })\n return { ok } }`
+      `function f(input: { xs: any[] }) { const ok = Schema.isValid(input.xs, { type: 'array', items: { type: 'number' } })
+ return { ok } }`
     )
     expect(
       (await run(ast, { input: { xs: allBut((i) => i, 'x') } })).result

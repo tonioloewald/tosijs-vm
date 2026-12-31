@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'bun:test'
-import { AgentVM, defineAtom } from '../index'
+import { AgentVM, defineAtom } from '../all.probe'
 import { s } from 'tosijs-schema'
 
 describe('Request Context', () => {

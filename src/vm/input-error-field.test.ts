@@ -9,7 +9,7 @@ import { transpile } from '../ajs/core'
 import { AgentVM } from './ast'
 
 const ast = transpile(
-  "function f({ item: 'mug', qty: 1 }) { return { item, qty } }"
+  'function f({ item, qty }: { item: string; qty: int }) { return { item, qty } }'
 ).ast
 const refusal = async (args: Record<string, unknown>) =>
   (await new AgentVM().run(ast, args, { fuel: 100 })).error?.message

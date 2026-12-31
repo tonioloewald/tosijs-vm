@@ -126,7 +126,7 @@ describe('Transpiler Integration', () => {
          * @param query - Search terms
          * @param limit - Max results
          */
-        function search(query: 'string', limit = 10) {
+        function search(query: string, limit = 10) {
           return { query }
         }
       `)
@@ -136,7 +136,7 @@ describe('Transpiler Integration', () => {
       expect(signature.parameters.query.type.kind).toBe('string')
       expect(signature.parameters.query.required).toBe(true)
       expect(signature.parameters.query.description).toBe('Search terms')
-      expect(signature.parameters.limit.type.kind).toBe('integer')
+      expect(signature.parameters.limit.type.kind).toBe('number')
       expect(signature.parameters.limit.required).toBe(false)
       expect(signature.parameters.limit.default).toBe(10)
       expect(signature.parameters.limit.description).toBe('Max results')
@@ -145,7 +145,7 @@ describe('Transpiler Integration', () => {
     it('should handle complex type shapes', () => {
       const { signature } = transpile(`
         function processUser(
-          user: { name: 'Anne', email: 'anne@example.com', age: 30 },
+          user: { name: string; email: string; age: int },
           options = { verbose: false, format: 'json' }
         ) {
           return { user }
@@ -173,7 +173,7 @@ describe('Transpiler Integration', () => {
          * Greet a user
          * @param name - User's name
          */
-        function greet(name: 'string') {
+        function greet(name: string) {
           let message = template({ tmpl: 'Hello, {{name}}!', vars: { name } })
           return { message }
         }
@@ -203,7 +203,7 @@ describe('Transpiler Integration', () => {
          * @param query - Search query
          * @param limit - Max results
          */
-        function search(query: 'string', limit = 10) {
+        function search(query: string, limit = 10) {
           return { results: [] }
         }
       `,
@@ -216,7 +216,7 @@ describe('Transpiler Integration', () => {
          * Summarize text
          * @param text - Text to summarize
          */
-        function summarize(text: 'string') {
+        function summarize(text: string) {
           return { summary: text }
         }
       `,

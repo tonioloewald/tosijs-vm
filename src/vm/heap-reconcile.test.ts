@@ -36,7 +36,7 @@ describe('no escape: bytes still reachable are still counted', () => {
   })
 
   it('a helper that pushes into its parameter (B1, second variant)', async () => {
-    const r = await run(`function fill(a: ['']) {
+    const r = await run(`function fill(a: string[]) {
       let i = 0
       while (i < 400) { a.push('x'.repeat(1000) + i); i = i + 1 }
       return 0

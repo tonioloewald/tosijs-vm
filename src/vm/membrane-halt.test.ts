@@ -33,7 +33,7 @@ const run = (
 ) => new AgentVM({}, { coreAtoms: 'all' }).run(transpile(src).ast, args, opts)
 
 describe('a refusal at the capability boundary ends the run', () => {
-  const REFUSED_IN_TRY = `function f(v: [0]) {
+  const REFUSED_IN_TRY = `function f(v: int[]) {
     try {
       storeGet({ key: v })
     } catch (e) {
@@ -80,7 +80,7 @@ describe('a refusal at the capability boundary ends the run', () => {
   it('a WALK refusal under fuel: Infinity keeps its own reason (the bill must not compute NaN)', async () => {
     const store = spyStore()
     const r = await run(
-      `function f(v: [{ i: 0 }]) {
+      `function f(v: { i: int }[]) {
         try {
           storeSet({ key: 'k', value: v })
         } catch (e) {
@@ -99,7 +99,7 @@ describe('a refusal at the capability boundary ends the run', () => {
     // the catch clears the step error and no later step re-reads the halt: the run's result
     // must report it anyway
     const r = await run(
-      `function f(v: [0]) {
+      `function f(v: int[]) {
         try {
           storeGet({ key: v })
         } catch (e) {}
@@ -134,7 +134,7 @@ describe('a refusal at the capability boundary ends the run', () => {
 
   it('a refusal in a sub-agent ends the parent too, past the parent try', async () => {
     const store = spyStore()
-    const child = transpile(`function child(v: [0]) {
+    const child = transpile(`function child(v: int[]) {
       storeGet({ key: v })
       return { child: true }
     }`).ast
@@ -328,7 +328,7 @@ describe('constructs that loop end promptly after a halt (review 9, gap 4)', () 
   const cases: Array<[string, string]> = [
     [
       'a while body',
-      `function f(v: [0]) {
+      `function f(v: int[]) {
         let i = 0
         while (i < 100000) { storeGet({ key: v }); i = i + 1 }
         return { i }
@@ -336,7 +336,7 @@ describe('constructs that loop end promptly after a halt (review 9, gap 4)', () 
     ],
     [
       'a while body that catches (the case only the halt stops)',
-      `function f(v: [0]) {
+      `function f(v: int[]) {
         let i = 0
         while (i < 100000) {
           try { storeGet({ key: v }) } catch (e) {}
@@ -347,7 +347,7 @@ describe('constructs that loop end promptly after a halt (review 9, gap 4)', () 
     ],
     [
       'a for...of body',
-      `function f(v: [0]) {
+      `function f(v: int[]) {
         const items = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
         for (const it of items) { storeGet({ key: v }) }
         return { done: true }
@@ -359,7 +359,7 @@ describe('constructs that loop end promptly after a halt (review 9, gap 4)', () 
         storeGet({ key: v })
         return 1
       }
-      function f(v: [0]) {
+      function f(v: int[]) {
         let i = 0
         while (i < 100000) { const r = h(v); i = i + 1 }
         return { i }
@@ -1011,7 +1011,7 @@ describe('the crossing is bounded by membraneMaxBytes and fuel; the heap applies
   it("review 16's cost case: crossings near the ceiling do not reconcile the heap each time", async () => {
     // K small crossings while ~half the heap is held: fuel grows linearly in K (no per-crossing
     // whole-heap walk). Measured against K/10 crossings of the same program.
-    const SRC = (k: number) => `function f(held: [0]) {
+    const SRC = (k: number) => `function f(held: int[]) {
       let i = 0
       while (i < ${k}) { const x = storeGet({ key: 'k' }); i = i + 1 }
       return { n: held.length }
@@ -1079,7 +1079,7 @@ describe('a lying Proxy length never puts an unwalked host value in the copy (re
     })
     it(`a length that is ${label} is refused (run argument)`, async () => {
       const r = await run(
-        `function f(list: [0]) { return { h: list[0] } }`,
+        `function f(list: int[]) { return { h: list[0] } }`,
         { list: liar(length) },
         { fuel: 1000 }
       )
@@ -1156,7 +1156,7 @@ describe('one admission step: an Array subclass is refused, never thinned (revie
     })
     it(`${label} is refused (run argument)`, async () => {
       const r = await run(
-        `function f(rule: [0]) { return { n: 1 } }`,
+        `function f(rule: int[]) { return { n: 1 } }`,
         { rule: make() },
         {
           fuel: 1000,
@@ -1210,7 +1210,7 @@ describe('an array is never admitted as a plain object (review 19, F1)', () => {
     })
     it(`an array with ${label} crosses as an array (run argument)`, async () => {
       const r = await run(
-        `function f(list: ['']) { return { n: list.length } }`,
+        `function f(list: string[]) { return { n: list.length } }`,
         { list: Object.setPrototypeOf(['a', 'b'], proto) },
         { fuel: 1000 }
       )

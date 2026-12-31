@@ -1,9 +1,10 @@
 /**
- * Builds what npm ships, `dist/ast.js` (the VM, no parser), `dist/pattern.js` (the text search
- * atoms) and their types; and, for the tests alone, `dist/test/`: the compiler and `Eval`, so that
- * a row can run in a real `node`.
+ * Builds what npm ships and its types: `dist/index.js` (the compiler, `Eval`), `dist/ast.js` (the VM, no
+ * parser) and `dist/pattern.js` (the text search atoms). The first two share the VM, in a chunk: a host
+ * that imports both has one of it. And, for the tests alone, `dist/test/`, so that a row can run in a real
+ * `node`.
  */
-import { buildSync } from 'esbuild'
+import { buildSync, type BuildOptions } from 'esbuild'
 import { gzipSync } from 'node:zlib'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -12,28 +13,43 @@ const ROOT = join(import.meta.dir, '..')
 const at = (...p: string[]) => join(ROOT, ...p)
 rmSync(at('dist'), { recursive: true, force: true })
 
+const COMMON = {
+  bundle: true,
+  format: 'esm',
+  platform: 'neutral',
+  target: 'es2022',
+  minify: true,
+  mainFields: ['module', 'main'],
+  // the pattern atoms are defined by the host's one copy of the VM, never by a second
+  external: ['tosijs-vm/ast', 'tosijs-pattern'],
+} satisfies BuildOptions
+
+buildSync({
+  ...COMMON,
+  entryPoints: { index: at('src/index.ts'), ast: at('src/vm/ast.ts') },
+  outdir: at('dist'),
+  splitting: true,
+  chunkNames: 'vm-[hash]',
+  sourcemap: true,
+})
+buildSync({
+  ...COMMON,
+  entryPoints: [at('src/pattern/index.ts')],
+  outfile: at('dist/pattern.js'),
+  sourcemap: true,
+})
 for (const [entry, out] of [
-  ['src/vm/ast.ts', 'dist/ast.js'],
-  ['src/pattern/index.ts', 'dist/pattern.js'],
   ['src/ajs/eval.ts', 'dist/test/eval.js'],
   ['src/ajs/core.ts', 'dist/test/compile.js'],
-]) {
-  buildSync({
-    entryPoints: [at(entry)],
-    outfile: at(out),
-    bundle: true,
-    format: 'esm',
-    platform: 'neutral',
-    target: 'es2022',
-    minify: true,
-    sourcemap: !out.includes('test'),
-    mainFields: ['module', 'main'],
-    // the pattern atoms are defined by the host's one copy of the VM, never by a second
-    external: ['tosijs-vm/ast', 'tosijs-pattern'],
-  })
-  const bytes = readFileSync(at(out))
+])
+  buildSync({ ...COMMON, entryPoints: [at(entry)], outfile: at(out) })
+
+for (const file of [
+  ...new Bun.Glob('{*,test/*}.js').scanSync(at('dist')),
+].sort()) {
+  const bytes = readFileSync(at('dist', file))
   console.log(
-    `${out}: ${(bytes.length / 1000).toFixed(0)} KB, ${(
+    `dist/${file}: ${(bytes.length / 1000).toFixed(0)} KB, ${(
       gzipSync(bytes).length / 1000
     ).toFixed(0)} KB gzipped`
   )
@@ -48,9 +64,7 @@ if (types.exitCode !== 0) process.exit(types.exitCode)
 
 // tsc writes the imports as the source has them, without extensions. Under `node16` and `nodenext`
 // TypeScript can't follow those, and says that the package exports nothing.
-for (const file of new Bun.Glob('{vm,pattern}/**/*.d.ts').scanSync(
-  at('dist')
-)) {
+for (const file of new Bun.Glob('**/*.d.ts').scanSync(at('dist'))) {
   const path = at('dist', file)
   const text = readFileSync(path, 'utf8')
   const fixed = text.replace(

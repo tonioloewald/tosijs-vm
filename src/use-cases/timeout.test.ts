@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'bun:test'
-import { AgentVM, isAgentError, defineAtom } from '../index'
+import { AgentVM, isAgentError, defineAtom } from '../all.probe'
 import { s } from 'tosijs-schema'
 
 // Define a slow atom that takes time but uses minimal fuel

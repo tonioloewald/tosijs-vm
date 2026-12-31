@@ -10,6 +10,8 @@
  * - `ast-fixtures/v2-0.14.1.json`: v2 ASTs as an EARLIER transpiler wrote them, frozen, with
  *   the results that release's VM gave. When the emitter starts writing a different contract
  *   for a source, the stored AST keeps the one it carries. Never regenerated.
+ * - `ast-fixtures/v2-0.1.0-rc.0.json`: the same, for the program to which tosijs-vm's own parser gives
+ *   another contract: a default of `[1, 2]` is a list of numbers, where tjs-lang wrote integers.
  *
  * Why this exists: the first v2 emitter compiled `m[i]` to `m["undefined"]` and the whole
  * suite (6,228 tests) passed. A frozen corpus of shapes is what catches that class.
@@ -63,13 +65,13 @@ describe('persisted v2 fixtures: an AST an earlier release wrote keeps its meani
   // literal set; an optional member admits a key holding `undefined`), but a stored AST
   // carries its own contract, and the VM runs it as written: `open-nullable-set-as-written`
   // still accepts 'K', because the contract 0.14.1 wrote said "any string".
-  const fixtures = load('v2-0.14.1.json')
+  const fixtures = [...load('v2-0.14.1.json'), ...load('v2-0.1.0-rc.0.json')]
   it('the corpus is non-trivial (apparatus)', () => {
-    expect(fixtures.length).toBeGreaterThanOrEqual(4)
+    expect(fixtures.length).toBeGreaterThanOrEqual(5)
   })
   for (const f of fixtures)
     it(f.name, async () => {
-      expect(f.writtenBy).toBe('0.14.1')
+      expect(['0.14.1', '0.1.0-rc.0']).toContain(f.writtenBy)
       expect(astVersionOf(f.ast)).toBe(2)
       const r = await new AstVM().run(f.ast, f.args, { capabilities: GRANTED })
       expect(r.error ? { error: r.error.message } : r.result).toEqual(f.result)

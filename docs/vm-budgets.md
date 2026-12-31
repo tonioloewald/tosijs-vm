@@ -80,7 +80,7 @@ string pays about 200 fuel for it, well inside a generous budget, and could stil
 than you want one agent to hold. So the two are separate limits:
 
 ```javascript
-import { transpile } from 'tjs-lang/lang'
+import { transpile } from 'tosijs-vm'
 import { AgentVM } from 'tosijs-vm/ast'
 
 const { ast } = transpile(`
@@ -364,7 +364,7 @@ the transpiler check calls to your atoms: a misspelled input name fails at trans
 of in the run.)
 
 ```javascript
-import { transpile } from 'tjs-lang/lang'
+import { transpile } from 'tosijs-vm'
 import { AgentVM, defineAtom } from 'tosijs-vm/ast'
 import { s } from 'tosijs-schema'
 

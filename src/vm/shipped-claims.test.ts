@@ -29,7 +29,7 @@ const read = (p: string) => readFileSync(join(ROOT, p), 'utf8')
 const pkg = JSON.parse(read('package.json'))
 const ENTRIES = Object.keys(pkg.exports).map((e) => pkg.name + e.slice(1))
 const SOURCES = [
-  ...new Bun.Glob('src/{vm,pattern}/**/*.ts').scanSync(ROOT),
+  ...new Bun.Glob('src/{vm,ajs,pattern}/**/*.ts').scanSync(ROOT),
 ].filter((f) => !/\.(test|probe)\.ts$/.test(f))
 
 /** The entries of ours that `text` imports. */
@@ -38,10 +38,10 @@ const imports = (text: string): string[] =>
 
 describe('what we ship says only what is there', () => {
   it('finds an import of an entry that does not exist (the check itself)', () => {
-    expect(imports("import { transpile } from 'tosijs-vm'")).toEqual([
-      'tosijs-vm',
+    expect(imports("import { transpile } from 'tosijs-vm/lang'")).toEqual([
+      'tosijs-vm/lang',
     ])
-    expect(ENTRIES).not.toContain('tosijs-vm')
+    expect(ENTRIES).not.toContain('tosijs-vm/lang')
   })
 
   for (const file of [

@@ -157,13 +157,38 @@ const nodes = (x: unknown): number =>
 const LEVELS: Record<string, number> = {}
 for (const c of cases) LEVELS[c.name] = / at the key/.test(c.name) ? 30 : 15
 
+/** A value written out, as the compiler writes one: it takes 100 levels at most, and these go deeper. */
+const written = (value: unknown): Json =>
+  Array.isArray(value)
+    ? { $expr: 'array', elements: value.map(written) }
+    : value && typeof value === 'object'
+    ? {
+        $expr: 'object',
+        properties: Object.entries(value).map(([key, v]) => ({
+          key,
+          value: written(v),
+        })),
+      }
+    : { $expr: 'literal', value }
+
 /** The guest's program: `filter` with a schema written into it. */
-const filterProgram = (schema: Json) =>
-  transpile(
-    `function f(v: any) { let r = null
-  try { r = filter(v, ${JSON.stringify(schema)}) } catch (e) { r = 'refused' }
+const filterProgram = (schema: Json) => {
+  const program = (literal: string) =>
+    transpile(
+      `function f(v: any) { let r = null
+  try { r = filter(v, ${literal}) } catch (e) { r = 'refused' }
   return { r } }`
-  ).ast
+    ).ast
+  const put = (ast: any, value: unknown) => {
+    const call = ast.steps.find((step: any) => step.op === 'try').try[0].value
+    call.arguments[1] = written(value)
+    return ast
+  }
+  const sample = { type: 'object', properties: { a: { enum: [1, null] } } }
+  const asCompiled = program(JSON.stringify(sample))
+  expect(put(program('{}'), sample)).toEqual(asCompiled)
+  return put(program('{}'), schema)
+}
 /** A v1 program (a persisted format, which the transpiler no longer writes): a `return` schema. */
 const returnProgram = (schema: Json): any => ({
   op: 'seq',

@@ -34,7 +34,7 @@ export default defineSiteConfig({
   // most of our code is a host's, and is not meant to run in a page: ```js:inline does
   liveExamples: 'opt-in',
   exampleView: 'code',
-  checkExamples: { contextKeys: ['tosijs-vm/ast', 'tjs-lang/lang'] },
+  checkExamples: { contextKeys: ['tosijs-vm/ast', 'tosijs-vm'] },
   emitLibrary: false,
   strict: true,
 })

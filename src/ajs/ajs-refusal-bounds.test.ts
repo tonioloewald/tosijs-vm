@@ -243,6 +243,7 @@ function f(o): N { return { a: 1 } }
 function f(o): E { return { a: 1 } }
 function f(o): { N: number } { return { a: 1 } }
 function f(o): { a: number } { return E }
+function N(o): number { return 1 }
 function f(o): { a: number } { const x = 1 }
 function f(o): { a: number } { return N }
 function* f(o) { return { a: 1 } }
@@ -268,11 +269,10 @@ function f(N = 1n) { return { a: 1 } }`
 
 /** Refusals nothing here can reach, by the text at the site, and why. */
 const UNREACHED: Record<string, string> = {
-  "'const declarations must be initialized'":
-    'the parser refuses it first: acorn, "Missing initializer"',
+  "'const declarations must be initialized'": 'the parser refuses it first',
   'Internal: cannot compile this assignment':
     'a check on the compiler itself: a step that binds nothing',
-  AWAIT_REMEDY: 'the parser refuses every `await` first, with the same words',
+  AWAIT: 'the parser refuses every `await` first, with the same words',
 }
 
 const source = readFileSync(EMIT, 'utf8')

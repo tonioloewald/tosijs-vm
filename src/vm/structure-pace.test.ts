@@ -136,7 +136,7 @@ describe('what a walk is charged for', () => {
       )
       const r = await vm.run(
         transpile(
-          `function f(n: 0) {
+          `function f(n: int) {
             let k = 0
             while (k < n) { try { const x = load({}) } catch (e) { } k = k + 1 }
             return { k }

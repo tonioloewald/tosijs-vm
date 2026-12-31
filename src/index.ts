@@ -1,8 +1,24 @@
 /**
- * `tosijs-vm`: compile a program and run it. Not exported yet: the first release candidate has
- * `tosijs-vm/ast` alone, and this entry arrives with the parser that reads TypeScript syntax.
+ * `tosijs-vm`: compile a program someone else wrote, and run it.
+ *
+ * The compiler, `Eval` and `SafeFunction`, and all of `tosijs-vm/ast`. A server that is sent compiled
+ * programs imports that one alone: it holds no parser.
  */
 export * from './vm/public'
-export * from './ajs/core'
-export { Eval, SafeFunction } from './ajs/eval'
-export * from './builder'
+export { Eval, SafeFunction, DEFAULT_MAX_SOURCE_BYTES } from './ajs/eval'
+export type {
+  EvalOptions,
+  FetchPolicy,
+  SafeCapabilities,
+  SafeFunctionOptions,
+} from './ajs/eval'
+export { transpile, getToolDefinitions } from './ajs/core'
+export { TranspileError } from './ajs/types'
+export type {
+  FunctionSignature,
+  ParameterDescriptor,
+  TranspileOptions,
+  TranspileResult,
+  TranspileWarning,
+  TypeDescriptor,
+} from './ajs/types'

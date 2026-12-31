@@ -17,7 +17,7 @@ import { transpile } from './core'
 import { AgentVM } from '../vm/ast'
 
 const INPUT = { a: 1, pair: [1, 2], rows: [{ a: 1 }, { a: 2 }] }
-const SIG = `input: { a: 1, pair: [1, 2], rows: [{ a: 1 }] }`
+const SIG = `input: { a: int, pair: int[], rows: { a: int }[] }`
 
 const refusal = (lines: string[]): string => {
   try {

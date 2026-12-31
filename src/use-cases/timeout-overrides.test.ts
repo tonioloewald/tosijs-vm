@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'bun:test'
-import { AgentVM, isAgentError, defineAtom } from '../index'
+import { AgentVM, isAgentError, defineAtom } from '../all.probe'
 import { s } from 'tosijs-schema'
 
 // A deliberately slow atom whose builtin timeout would normally trip.

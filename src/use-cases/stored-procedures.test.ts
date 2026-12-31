@@ -14,7 +14,7 @@
  */
 
 import { describe, it, expect, beforeEach } from 'bun:test'
-import { AgentVM, ajs, defineAtom } from '../index'
+import { AgentVM, ajs, defineAtom } from '../all.probe'
 import { s } from 'tosijs-schema'
 import {
   createProcedureStore,

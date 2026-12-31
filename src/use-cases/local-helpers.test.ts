@@ -64,8 +64,8 @@ describe('Local helper functions', () => {
     // Examples are representative values: floats for a fractional-scaling fn.
     const result = await run(
       `
-      function scale(x: 1.5, factor: 0.5): 0.75 { return x * factor }
-      function main(n: 1.5): { s: 0.75 } {
+      function scale(x: number, factor: number): number { return x * factor }
+      function main(n: number): { s: number } {
         const s = scale(n, 0.5)
         return { s }
       }`,
@@ -220,17 +220,13 @@ describe('Local helper functions', () => {
   })
 
   it('rejects same-name same-arity functions (collision)', () => {
-    // Two identical-signature `dup` declarations collide. Since the AJS core stopped
-    // running TJS's polymorphic-merge pass (see `parser-agent.ts`), the rejection comes
-    // from acorn instead: a duplicate top-level declaration is a module-scope error in
-    // JavaScript, and AJS is a JavaScript subset. Same outcome, from the rule that
-    // actually governs the language rather than from a TJS transform that leaked in.
+    // TypeScript refuses a second declaration of a function too.
     expectTranspileError(
       `
       function dup(x) { return x }
       function dup(x) { return x }
       function main(n) { const v = dup(n); return { v } }`,
-      /ambiguous signatures|Duplicate helper|already been declared/
+      /'dup' is declared already/
     )
   })
 

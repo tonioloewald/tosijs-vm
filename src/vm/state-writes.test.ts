@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'bun:test'
 import { readFileSync } from 'fs'
 import { join } from 'path'
-import { maskLiterals } from '../strip-comments'
+import { maskLiterals } from '../mask-source.probe'
 import { AgentVM } from './vm'
 
 /**

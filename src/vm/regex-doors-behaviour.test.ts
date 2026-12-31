@@ -114,7 +114,10 @@ for (const [door, call] of DOORS)
       const schema = wrap(`{ type: 'string', pattern: ${supply(p)} }`)
       SOURCES.push([
         `${door}: ${how} pattern ${where}`,
-        `function f(p: '', s: '') { return { v: ${call(schema, data)} } }`,
+        `function f(p: string, s: string) { return { v: ${call(
+          schema,
+          data
+        )} } }`,
         { p, s: INPUT },
       ])
     }
@@ -128,7 +131,7 @@ for (const [name, body] of [
 ] as const)
   SOURCES.push([
     `pattern text to ${name}`,
-    `function f(p: '', s: '') { return { m: ${body} } }`,
+    `function f(p: string, s: string) { return { m: ${body} } }`,
     { p: evil(), s: INPUT },
   ])
 
@@ -248,7 +251,7 @@ describe('no guest-chosen pattern reaches the host regex engine', () => {
     // and the transpiler refuses what the hand-built rows hold
     for (const body of ['s.match(p)', 's.search(p)', 's.search(/(a+)+$/)'])
       expect(() =>
-        transpile(`function f(p: '', s: '') { return { m: ${body} } }`)
+        transpile(`function f(p: string, s: string) { return { m: ${body} } }`)
       ).toThrow(/Regular expressions are not part of AJS/)
   })
 

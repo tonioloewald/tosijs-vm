@@ -18,7 +18,9 @@ import {
   type ProcedureStore,
 } from './procedure-store'
 
-const SUB = transpile(`function add(a: 1, b: 2) { return { sum: a + b } }`).ast
+const SUB = transpile(
+  `function add(a: int, b: int) { return { sum: a + b } }`
+).ast
 
 const run = (
   src: string,
@@ -41,9 +43,9 @@ describe('without the procedures capability, nothing is stored or resolved', () 
   })
   it('releaseProcedure and clearExpiredProcedures are refused', async () => {
     for (const src of [
-      `function f(input: { t: '' }) { const ok = releaseProcedure({ token: input.t })
+      `function f(input: { t: string }) { const ok = releaseProcedure({ token: input.t })
     return { ok } }`,
-      `function f(input: { t: '' }) { const n = clearExpiredProcedures({})
+      `function f(input: { t: string }) { const n = clearExpiredProcedures({})
     return { n } }`,
     ]) {
       const r = await run(src, { input: { t: 'proc_x' } })
@@ -56,7 +58,7 @@ describe('without the procedures capability, nothing is stored or resolved', () 
     const token = (stored.result as any).token
     expect(token).toMatch(/^proc_/)
     const r = await run(
-      `function f(input: { t: '' }) { const out = agentRun({ agentId: input.t, input: { a: 1, b: 2 } })
+      `function f(input: { t: string }) { const out = agentRun({ agentId: input.t, input: { a: 1, b: 2 } })
     return { out } }`,
       { input: { t: token } }
     )
@@ -91,7 +93,7 @@ describe("the store's ceilings are the host's; a guest can only lower them", () 
   it("a guest's maxSize cannot raise the host's maxAstBytes", async () => {
     const procedures = createProcedureStore({ maxAstBytes: 500 })
     const r = await run(
-      `function f(input: { pad: '' }) {
+      `function f(input: { pad: string }) {
         const t = storeProcedure({ ast: { op: 'seq', steps: [], pad: input.pad }, maxSize: 1e9 })
         return { t }
       }`,
@@ -207,7 +209,7 @@ describe('a token belongs to the store that issued it', () => {
       (await run(STORE, { input: { ast: SUB } }, { procedures: a }))
         .result as any
     ).token
-    const call = `function f(input: { t: '' }) { const out = agentRun({ agentId: input.t, input: { a: 1, b: 2 } })
+    const call = `function f(input: { t: string }) { const out = agentRun({ agentId: input.t, input: { a: 1, b: 2 } })
     return { out } }`
     const viaA = await run(call, { input: { t: token } }, { procedures: a })
     expect(viaA.result).toEqual({ out: { sum: 3 } })
@@ -239,7 +241,7 @@ describe('a token belongs to the store that issued it', () => {
       (await run(STORE, { input: { ast: SUB } }, { procedures })).result as any
     ).token
     const r = await run(
-      `function f(input: { t: '' }) { const ok = releaseProcedure({ token: input.t })
+      `function f(input: { t: string }) { const ok = releaseProcedure({ token: input.t })
     const n = clearExpiredProcedures({})
     return { ok, n } }`,
       { input: { t: token } },
@@ -454,7 +456,7 @@ describe('a stored procedure keeps no state between runs (review B1)', () => {
       get: () => (gets++, undefined),
     }
     const r = await run(
-      `function f(input: { t: '' }) { const out = agentRun({ agentId: input.t, input: {} })
+      `function f(input: { t: string }) { const out = agentRun({ agentId: input.t, input: {} })
     return { out } }`,
       { input: { t: 'proc_' + 'x'.repeat(MAX_PROCEDURE_TOKEN) } },
       { procedures }
@@ -476,7 +478,7 @@ describe('a token that no store could issue never reaches a store (re-review)', 
       'proc_' + 'x'.repeat(MAX_PROCEDURE_TOKEN),
     ]) {
       const r = await run(
-        `function f(input: { t: '' }) { const ok = releaseProcedure({ token: input.t })
+        `function f(input: { t: string }) { const ok = releaseProcedure({ token: input.t })
     return { ok } }`,
         { input: { t } },
         { procedures }

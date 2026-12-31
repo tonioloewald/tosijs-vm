@@ -159,7 +159,7 @@ describe('lastIndexOf is linear, charged per step, and agrees with JavaScript', 
 
   it('the quadratic shape is linear on the VM, and paid for', async () => {
     // 'ab'.repeat(n) searched backwards for 'ab'.repeat(n/2 - 1) + 'ba': O(n²) in both engines.
-    const ast = transpile(`function f(input: { n: 0 }) {
+    const ast = transpile(`function f(input: { n: int }) {
   const t = 'ab'.repeat(input.n)
   const p = 'ab'.repeat(input.n / 2 - 1) + 'ba'
   const r = t.lastIndexOf(p)

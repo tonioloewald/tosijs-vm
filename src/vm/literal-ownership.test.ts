@@ -131,7 +131,7 @@ describe('what a run costs is what fuel says (R1)', () => {
     do {
       const t = performance.now()
       const r = await run(
-        `function f(input: { big: [0] }) {
+        `function f(input: { big: int[] }) {
   const big = input.big
   let i = 0
   while (i < 30) {
@@ -208,7 +208,7 @@ describe('what a run costs is what fuel says (R1)', () => {
     const fuelFor = async (n: number) =>
       (
         await run(
-          `function f(input: { t: '', n: 0 }) {
+          `function f(input: { t: string; n: int }) {
   let i = 0
   while (i < input.n) {
     const out = agentRun({ agentId: input.t, input: {} })

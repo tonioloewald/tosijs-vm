@@ -1,0 +1,72 @@
+[
+  {
+    "name": "default-param-is-assigned",
+    "writtenBy": "0.1.0-rc.0",
+    "source": "function f({ n = [1, 2] }) { return { n } }",
+    "args": {},
+    "ast": {
+      "$ajs": 2,
+      "op": "seq",
+      "steps": [
+        {
+          "op": "varsImport",
+          "keys": [
+            "n"
+          ]
+        },
+        {
+          "op": "if",
+          "condition": {
+            "$expr": "binary",
+            "op": "==",
+            "left": {
+              "$expr": "ident",
+              "name": "n"
+            },
+            "right": {
+              "$expr": "literal",
+              "value": null
+            }
+          },
+          "then": [
+            {
+              "op": "varAssign",
+              "key": "n",
+              "value": [
+                1,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "op": "return",
+          "value": {
+            "n": {
+              "$expr": "ident",
+              "name": "n"
+            }
+          }
+        }
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "n": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "result": {
+      "n": [
+        1,
+        2
+      ]
+    }
+  }
+]

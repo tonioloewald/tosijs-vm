@@ -484,7 +484,7 @@ describe('Edge Cases', () => {
 
     const ast = ajs(`
       function getAst() {
-        let code = 'function add(a: 1, b: 2) { return { sum: a + b } }'
+        let code = 'function add(a: number, b: number) { return { sum: a + b } }'
         let ast = transpileCode({ code })
         return { ast }
       }

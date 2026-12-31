@@ -12,7 +12,9 @@
       "steps": [
         {
           "op": "varsImport",
-          "keys": ["x"]
+          "keys": [
+            "x"
+          ]
         },
         {
           "op": "constSet",
@@ -38,7 +40,9 @@
         "properties": {
           "x": {}
         },
-        "required": ["x"],
+        "required": [
+          "x"
+        ],
         "additionalProperties": false
       }
     },
@@ -63,12 +67,19 @@
       "steps": [
         {
           "op": "varsImport",
-          "keys": ["user", "i"]
+          "keys": [
+            "user",
+            "i"
+          ]
         },
         {
           "op": "constSet",
           "key": "xs",
-          "value": [10, 20, 30]
+          "value": [
+            10,
+            20,
+            30
+          ]
         },
         {
           "op": "return",
@@ -111,7 +122,10 @@
           "user": {},
           "i": {}
         },
-        "required": ["user", "i"],
+        "required": [
+          "user",
+          "i"
+        ],
         "additionalProperties": false
       }
     },
@@ -243,7 +257,11 @@
     "version": 2,
     "source": "function f({ words }) { let s = ''; let count = 0; for (const w of words) { s = s + w; count += 1 } return { s, count } }",
     "args": {
-      "words": ["a", "b", "c"]
+      "words": [
+        "a",
+        "b",
+        "c"
+      ]
     },
     "ast": {
       "$ajs": 2,
@@ -251,7 +269,9 @@
       "steps": [
         {
           "op": "varsImport",
-          "keys": ["words"]
+          "keys": [
+            "words"
+          ]
         },
         {
           "op": "varSet",
@@ -325,7 +345,9 @@
         "properties": {
           "words": {}
         },
-        "required": ["words"],
+        "required": [
+          "words"
+        ],
         "additionalProperties": false
       }
     },
@@ -501,7 +523,9 @@
       "steps": [
         {
           "op": "varsImport",
-          "keys": ["n"]
+          "keys": [
+            "n"
+          ]
         },
         {
           "op": "constSet",
@@ -565,7 +589,9 @@
         "properties": {
           "n": {}
         },
-        "required": ["n"],
+        "required": [
+          "n"
+        ],
         "additionalProperties": false
       }
     },
@@ -585,7 +611,9 @@
       "steps": [
         {
           "op": "varsImport",
-          "keys": ["n"]
+          "keys": [
+            "n"
+          ]
         },
         {
           "op": "if",
@@ -605,7 +633,10 @@
             {
               "op": "varAssign",
               "key": "n",
-              "value": [1, 2]
+              "value": [
+                1,
+                2
+              ]
             }
           ]
         },
@@ -625,7 +656,7 @@
           "n": {
             "type": "array",
             "items": {
-              "type": "integer"
+              "type": "number"
             }
           }
         },
@@ -633,7 +664,10 @@
       }
     },
     "result": {
-      "n": [1, 2]
+      "n": [
+        1,
+        2
+      ]
     }
   },
   {
@@ -750,7 +784,10 @@
       }
     },
     "result": {
-      "out": [3, 3],
+      "out": [
+        3,
+        3
+      ],
       "x": 1
     }
   },
@@ -778,7 +815,9 @@
           "try": [
             {
               "op": "Error",
-              "args": ["boom"]
+              "args": [
+                "boom"
+              ]
             }
           ],
           "catch": [
@@ -877,7 +916,9 @@
           "try": [
             {
               "op": "Error",
-              "args": ["boom"]
+              "args": [
+                "boom"
+              ]
             }
           ],
           "catch": [
@@ -944,13 +985,16 @@
       }
     },
     "result": {
-      "log": ["caught boom", "cleanup"]
+      "log": [
+        "caught boom",
+        "cleanup"
+      ]
     }
   },
   {
     "name": "nullable-literal-set-refuses-an-outsider",
     "version": 2,
-    "source": "function conv({ unit: 'C' | 'F' | undefined }) { return { unit } }",
+    "source": "function conv({ unit }: { unit: 'C' | 'F' | undefined }) { return { unit } }",
     "args": {
       "unit": "K"
     },
@@ -960,7 +1004,9 @@
       "steps": [
         {
           "op": "varsImport",
-          "keys": ["unit"]
+          "keys": [
+            "unit"
+          ]
         },
         {
           "op": "return",
@@ -979,7 +1025,10 @@
             "anyOf": [
               {
                 "type": "string",
-                "enum": ["C", "F"]
+                "enum": [
+                  "C",
+                  "F"
+                ]
               },
               {
                 "type": "null",
@@ -998,7 +1047,7 @@
   {
     "name": "nullable-literal-set-may-be-absent",
     "version": 2,
-    "source": "function conv({ unit: 'C' | 'F' | undefined }) { return { unit } }",
+    "source": "function conv({ unit }: { unit: 'C' | 'F' | undefined }) { return { unit } }",
     "args": {},
     "ast": {
       "$ajs": 2,
@@ -1006,7 +1055,9 @@
       "steps": [
         {
           "op": "varsImport",
-          "keys": ["unit"]
+          "keys": [
+            "unit"
+          ]
         },
         {
           "op": "return",
@@ -1025,7 +1076,10 @@
             "anyOf": [
               {
                 "type": "string",
-                "enum": ["C", "F"]
+                "enum": [
+                  "C",
+                  "F"
+                ]
               },
               {
                 "type": "null",
@@ -1042,7 +1096,7 @@
   {
     "name": "null-in-a-literal-set-is-required-and-admitted",
     "version": 2,
-    "source": "function conv({ unit: null | 'C' | 'F' }) { return { unit } }",
+    "source": "function conv({ unit }: { unit: null | 'C' | 'F' }) { return { unit } }",
     "args": {
       "unit": null
     },
@@ -1052,7 +1106,9 @@
       "steps": [
         {
           "op": "varsImport",
-          "keys": ["unit"]
+          "keys": [
+            "unit"
+          ]
         },
         {
           "op": "return",
@@ -1071,7 +1127,10 @@
             "anyOf": [
               {
                 "type": "string",
-                "enum": ["C", "F"]
+                "enum": [
+                  "C",
+                  "F"
+                ]
               },
               {
                 "type": "null"
@@ -1079,7 +1138,9 @@
             ]
           }
         },
-        "required": ["unit"],
+        "required": [
+          "unit"
+        ],
         "additionalProperties": false
       }
     },
@@ -1090,7 +1151,7 @@
   {
     "name": "nullable-literal-set-in-the-result",
     "version": 2,
-    "source": "function label({ x: '' }): { label: 'low' | 'high' | undefined } { return { label: x } }",
+    "source": "function label({ x }: { x: string }): { label?: 'low' | 'high' } { return { label: x } }",
     "args": {
       "x": "mid"
     },
@@ -1100,7 +1161,9 @@
       "steps": [
         {
           "op": "varsImport",
-          "keys": ["x"]
+          "keys": [
+            "x"
+          ]
         },
         {
           "op": "return",
@@ -1119,7 +1182,9 @@
             "type": "string"
           }
         },
-        "required": ["x"],
+        "required": [
+          "x"
+        ],
         "additionalProperties": false
       },
       "outputSchema": {
@@ -1129,7 +1194,10 @@
             "anyOf": [
               {
                 "type": "string",
-                "enum": ["low", "high"]
+                "enum": [
+                  "low",
+                  "high"
+                ]
               },
               {
                 "type": "null",

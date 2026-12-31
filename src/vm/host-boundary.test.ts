@@ -450,7 +450,7 @@ describe('a program nested deeper than the host stack', () => {
       expect(process.env.CI).toBeUndefined()
       return
     }
-    const { ast } = transpile(`function f(kind: 'if') {
+    const { ast } = transpile(`function f(kind: string) {
       let p = { op: 'return', value: { $expr: 'object', properties: [] } }
       let i = 0
       while (i < 2500) {
@@ -501,18 +501,18 @@ describe('objects with number-like names, at the default options', () => {
     }))
   const compiled = (source: string) => transpile(source).ast
   const COUNT = compiled(
-    'function f(rows: [{}]) { return { n: rows.length, last: rows[rows.length - 1].codes } }'
+    'function f(rows: object[]) { return { n: rows.length, last: rows[rows.length - 1].codes } }'
   )
   const GET = compiled(`function f() {
     const rows = storeGet({ key: 'k' })
     return { n: rows.length }
   }`)
-  const SET = compiled(`function f(rows: [{}]) {
+  const SET = compiled(`function f(rows: object[]) {
     storeSet({ key: 'k', value: rows })
     return { n: rows.length }
   }`)
   const PARSE = compiled(
-    `function f(text: '') { return { n: JSON.parse(text).length } }`
+    `function f(text: string) { return { n: JSON.parse(text).length } }`
   )
   const store = (value?: unknown) =>
     ({ store: { get: async () => value, set: async () => {} } } as any)
@@ -553,7 +553,7 @@ describe('objects with number-like names, at the default options', () => {
   })
   it('beside what the run holds already', async () => {
     // 20 MB of tables, beside a text that counts for 46
-    const holding = compiled(`function f(times: 0) {
+    const holding = compiled(`function f(times: int) {
       const text = 'x'.repeat(times)
       const rows = storeGet({ key: 'k' })
       storeSet({ key: 'k', value: rows })
@@ -570,7 +570,7 @@ describe('objects with number-like names, at the default options', () => {
       /number-like keys take more memory than maxHeapBytes has room for/
     )
     // and what it held once, and let go of, takes none
-    const letGo = compiled(`function f(times: 0) {
+    const letGo = compiled(`function f(times: int) {
       let text = 'x'.repeat(times)
       text = ''
       const rows = storeGet({ key: 'k' })

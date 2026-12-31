@@ -6,19 +6,24 @@
  * 0.6 ms per fuel at 8 KB of nesting. Now each forwards straight to the context that owns it.
  * Made fast, the steps stopped yielding, and a descent through 600 nested blocks overflowed
  * Node's stack (the old slowness had hidden it); an await every STACK_BREAK_EVERY levels now
- * unwinds the chain. transpile() rows.
+ * unwinds the chain. The compiler takes 100 levels at most, so the rest are put in by hand.
  */
 import { describe, it, expect } from 'bun:test'
 import { transpile } from '../ajs/core'
 import { AgentVM } from './ast'
 
-const nested = (d: number) =>
-  transpile(
-    `function f(x) { let i = 0\n while (i < 1000) { i = i + 1\n ${'{'.repeat(
-      d
-    )}${'}'.repeat(d)} }\n return { i } }`,
-    { maxSourceBytes: 16384 }
-  ).ast
+const nested = (d: number) => {
+  const { ast } = transpile(
+    'function f(x) { let i = 0\n while (i < 1000) { i = i + 1\n { } }\n return { i } }'
+  )
+  const loop: any = (ast.steps as any[]).find((step) => step.op === 'while')
+  const inner = loop.body.at(-1)
+  expect(inner.op).toBe('scope')
+  let block = inner
+  for (let i = 1; i < d; i++) block = { ...inner, steps: [block] }
+  loop.body[loop.body.length - 1] = block
+  return ast
+}
 
 const msPerFuel = async (d: number) => {
   const ast = nested(d)

@@ -27,49 +27,49 @@ describe('a declared AJS result is enforced', () => {
     // [what, source, args, whether the result meets the contract]
     [
       'a matching result',
-      'function f(n: 0): { x: 0 } { return { x: n } }',
+      'function f(n: int): { x: int } { return { x: n } }',
       { n: 3 },
       true,
     ],
     [
       'a wrongly typed member',
-      "function f(n: 0): { x: 0 } { return { x: 'str' } }",
+      "function f(n: int): { x: int } { return { x: 'str' } }",
       { n: 3 },
       false,
     ],
     [
       'an integer member given a fraction',
-      'function f(n: 1.5): { x: 0 } { return { x: n } }',
+      'function f(n: number): { x: int } { return { x: n } }',
       { n: 1.5 },
       false,
     ],
     [
       'an undeclared member',
-      'function f(n: 0): { x: 0 } { return { x: n, extra: 1 } }',
+      'function f(n: int): { x: int } { return { x: n, extra: 1 } }',
       { n: 3 },
       false,
     ],
     [
       'a missing member',
-      'function f(n: 0): { x: 0, y: 0 } { return { x: n } }',
+      'function f(n: int): { x: int; y: int } { return { x: n } }',
       { n: 3 },
       false,
     ],
     [
       'no result at all',
-      'function f(n: 0): { x: 0 } { const y = n }',
+      'function f(n: int): { x: int } { const y = n }',
       { n: 3 },
       false,
     ],
     [
       'a literal union member',
-      "function f(m: ''): { m: 'a' | 'b' } { return { m } }",
+      "function f(m: string): { m: 'a' | 'b' } { return { m } }",
       { m: 'z' },
       false,
     ],
     [
       'a nested shape',
-      "function f(n: 0): { p: { q: '' } } { return { p: { q: 'ok' } } }",
+      "function f(n: int): { p: { q: string } } { return { p: { q: 'ok' } } }",
       { n: 1 },
       true,
     ],
@@ -82,7 +82,9 @@ describe('a declared AJS result is enforced', () => {
     })
 
   it('the contract is in the AST, where any VM can read it', () => {
-    const { ast } = transpile('function f(n: 0): { x: 0 } { return { x: n } }')
+    const { ast } = transpile(
+      'function f(n: int): { x: int } { return { x: n } }'
+    )
     expect((ast as any).outputSchema).toEqual({
       type: 'object',
       properties: { x: { type: 'integer' } },
@@ -92,14 +94,14 @@ describe('a declared AJS result is enforced', () => {
   })
 
   it('no annotation, no contract: undeclared results are unchanged', async () => {
-    const { ast } = transpile("function f(n: 0) { return { x: 'anything' } }")
+    const { ast } = transpile("function f(n: int) { return { x: 'anything' } }")
     expect((ast as any).outputSchema).toBeUndefined()
     expect((await vm.run(ast, { n: 1 })).result).toEqual({ x: 'anything' })
   })
 
   it("a run that fails reports ITS error, not the contract's", async () => {
     const r = await run(
-      "function f(n: 0): { x: 0 } { const r = httpFetch({ url: 'https://example.test' }); return { x: n } }",
+      "function f(n: int): { x: int } { const r = httpFetch({ url: 'https://example.test' }); return { x: n } }",
       { n: 1 }
     )
     expect(String(r.error?.message)).not.toMatch(/declared result/)
@@ -107,7 +109,7 @@ describe('a declared AJS result is enforced', () => {
 
   it('checking the result is paid for: a run that cannot afford it is out of fuel', async () => {
     const src =
-      'function f(n: 0): { xs: [0] } { const xs = []; let i = 0; while (i < n) { xs.push(i); i = i + 1 } return { xs } }'
+      'function f(n: int): { xs: int[] } { const xs = []; let i = 0; while (i < n) { xs.push(i); i = i + 1 } return { xs } }'
     const rich = await run(src, { n: 2000 }, 100_000)
     expect(rich.error).toBeUndefined()
     const { ast } = transpile(src)
@@ -122,10 +124,17 @@ describe('a declared AJS result is enforced', () => {
 })
 
 describe('a declared result that can never be met is refused at transpile time', () => {
-  for (const ann of ['0', "''", 'true', '[0]'])
-    it(`: ${ann}`, () => {
+  for (const type of ['number', 'string[]', 'string | null', "'a' | 'b'"])
+    it(`: ${type}`, () => {
       expect(() =>
-        transpile(`function f(n: 0): ${ann} { return { n } }`)
+        transpile(`function f(n: number): ${type} { return n }`)
       ).toThrow(/returns an object/)
     })
+  it('and Promise<…> is what an async function returns', () => {
+    expect(() =>
+      transpile(
+        'async function f(): Promise<{ n: number }> { return { n: 1 } }'
+      )
+    ).not.toThrow()
+  })
 })

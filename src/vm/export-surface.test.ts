@@ -80,6 +80,30 @@ const PUBLIC = {
   ],
 }
 
+/** What `tosijs-vm` has beside all of `tosijs-vm/ast`. */
+const COMPILER = {
+  values: [
+    'DEFAULT_MAX_SOURCE_BYTES',
+    'Eval',
+    'SafeFunction',
+    'TranspileError',
+    'getToolDefinitions',
+    'transpile',
+  ],
+  types: [
+    'EvalOptions',
+    'FetchPolicy',
+    'FunctionSignature',
+    'ParameterDescriptor',
+    'SafeCapabilities',
+    'SafeFunctionOptions',
+    'TranspileOptions',
+    'TranspileResult',
+    'TranspileWarning',
+    'TypeDescriptor',
+  ],
+}
+
 /** Every name a module exports, read with the checker: `[values, types]`, sorted. */
 function exportsOf(
   files: string[]
@@ -113,13 +137,19 @@ function exportsOf(
 
 describe("the VM's public surface", () => {
   const ENTRIES = ['src/vm/ast.ts']
-  const found = exportsOf(ENTRIES)
+  const found = exportsOf([...ENTRIES, 'src/index.ts'])
 
   for (const entry of ENTRIES)
     it(`${entry} exports the list and nothing else`, () => {
       expect(found[entry].values).toEqual(PUBLIC.values)
       expect(found[entry].types).toEqual(PUBLIC.types)
     })
+
+  it('tosijs-vm exports that, the compiler, and nothing else', () => {
+    const { values, types } = found['src/index.ts']
+    expect(values).toEqual([...PUBLIC.values, ...COMPILER.values].sort())
+    expect(types).toEqual([...PUBLIC.types, ...COMPILER.types].sort())
+  })
 
   it('the list is the size it was reviewed at', () => {
     // 161 before there was a list (tjs-lang). A number, so that growth is seen as growth.
@@ -146,12 +176,7 @@ describe("the VM's public surface", () => {
     }
     expect(stars('src/vm/ast.ts')).toEqual(['./public'])
     expect(stars('src/vm/public.ts')).toEqual([])
-    const main = stars('src/index.ts')
-    expect(
-      main.filter(
-        (m) => m.startsWith('./vm') || m === './runtime' || m === './atoms'
-      )
-    ).toEqual(['./vm/public'])
+    expect(stars('src/index.ts')).toEqual(['./vm/public'])
   })
 
   it('the main entry leaks no VM value past the list', async () => {

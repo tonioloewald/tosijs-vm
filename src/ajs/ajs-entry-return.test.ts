@@ -28,9 +28,9 @@ describe('an entry with no return on some path', () => {
     ).toEqual({ result: { big: true } })
   })
   it('a declared result still applies: {} does not meet { x: 0 }', async () => {
-    expect((await run('function f({}): { x: 0 } { let y = 1 }')).error).toMatch(
-      /declared result type/
-    )
+    expect(
+      (await run('function f({}): { x: int } { let y = 1 }')).error
+    ).toMatch(/declared result type/)
   })
   it('a helper keeps its own return semantics (only the entry is changed)', async () => {
     expect(

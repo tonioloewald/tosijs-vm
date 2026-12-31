@@ -7,7 +7,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'bun:test'
-import { AgentVM, ajs, coreAtoms } from '../index'
+import { AgentVM, ajs, coreAtoms } from '../all.probe'
 import type { Server } from 'bun'
 
 const AGENT_DEPTH_HEADER = 'X-Agent-Depth'
@@ -159,7 +159,7 @@ describe('Recursive Fetch Protection', () => {
     requestLog = []
 
     const code = `
-      function add(a: 1, b: 2) {
+      function add(a: int, b: int) {
         let sum = a + b
         return { sum }
       }
@@ -234,7 +234,7 @@ describe('Recursive Fetch Protection', () => {
 
     // Agent that tries to call itself recursively
     const recursiveCode = `
-      function recurse(n: 0) {
+      function recurse(n: number) {
         if (n <= 0) {
           return { done: true, n }
         }

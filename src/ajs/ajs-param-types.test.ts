@@ -3,9 +3,7 @@
  * parameter optional (#4106).
  *
  * `function s({ a: integer })` is a RENAME in JavaScript (`a` bound to a variable `integer`), so `a`
- * was never imported and its contract silently vanished: `{ a: 'x', b: 2 }` was accepted. And
- * `note: '' | undefined` stayed required on a parameter, while the same spelling in a declared
- * result made the member optional.
+ * was never imported and its contract silently vanished: `{ a: 'x', b: 2 }` was accepted.
  */
 import { describe, it, expect } from 'bun:test'
 import { transpile } from './core'
@@ -13,13 +11,16 @@ import { AgentVM } from '../vm/ast'
 
 describe('an unknown type name in a parameter', () => {
   it('is refused, with the remedy', () => {
+    expect(() => transpile(`function s(a: integer) { return {} }`)).toThrow(
+      /There is no type 'integer'/
+    )
     expect(() => transpile(`function s({ a: integer }) { return {} }`)).toThrow(
-      /'integer' is not a type AJS knows.*a: 0 for an integer/
+      /not supported yet: take 'a'/
     )
   })
   it('known type names and examples still work (the other direction)', () => {
     const { ast } = transpile(
-      `function s({ a: string, b: int, c: 0.0 }) { return { a, b, c } }`
+      `function s({ a, b, c }: { a: string; b: int; c: number }) { return { a, b, c } }`
     )
     expect([...ast.inputSchema.required].sort()).toEqual(['a', 'b', 'c'])
   })
@@ -27,7 +28,7 @@ describe('an unknown type name in a parameter', () => {
 
 describe('| undefined on a parameter', () => {
   const ast = transpile(
-    `function f({ note: '' | undefined, n: 0 }) { return { note, n } }`
+    `function f({ note, n }: { note: string | undefined; n: int }) { return { note, n } }`
   ).ast
   const run = (args: any) => new AgentVM().run(ast, args, { fuel: 100 })
   it('makes it optional', async () => {

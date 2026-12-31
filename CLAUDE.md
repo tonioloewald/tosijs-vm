@@ -48,8 +48,7 @@ old VM move here.
   test fails until you add it there with the reason it is safe. Don't widen a bound or add an entry to
   make a test pass without asking what it found.
 
-Each test file's header says what it guards and what it cannot see. Read it before editing the test: if
-one goes red, the change broke a promise, and updating the expectation is almost always the wrong move.
+Read a test file's header before editing it, for what it guards: if one goes red, the change broke a promise, and updating the expectation is almost always the wrong move.
 
 - **A bug gets a failing test first.** Build it from `transpile()` output wherever the compiler can
   express the program; hand-build only what it can't, and say so in the row.
@@ -86,15 +85,15 @@ tjs-lang's, not a file someone deleted.
 ## Layout
 
 - `src/vm/`: the VM. `public.ts` is the whole public surface, a written list.
-- `src/ajs/`: the compiler, from source to a program. Its parser (`parser-agent.ts`, `parser-params.ts`,
-  acorn) is tjs-lang's and is being replaced; it isn't exported yet. `corpus/` holds the 189 programs
-  tjs-lang's documentation showed, which the new one is held to.
+- `src/ajs/`: the compiler, from source to a program: `tokens.ts` → `parse.ts` (ESTree, with types) → `types-of.ts`
+  (contracts) → `emit.ts`. No regular expressions (owner, 2026-12-31): a scan that keeps its state, or
+  tosijs-pattern. `corpus/` holds the 189 programs tjs-lang's documentation showed.
 - `src/pattern/`: `tosijs-vm/pattern`, text search atoms written on the public surface, as a host's are.
 - `site/`: the doc site, https://vm.tosijs.net. `gh workflow run pages.yml` deploys it, and so does a
-  release tag. Its packages are dev dependencies only.
+  release tag.
 - `grok/`: asks a model that is told nothing about AJS for TypeScript, and counts what AJS refuses. Run it
   before and after a change to the language (owner, 2026-12-28). `grok/results/` holds the readings.
-- `src/builder.ts`: the fluent builder (`vm.Agent`), which writes version 1 programs.
+- `src/builder.ts`: the fluent builder (`vm.Agent`); it writes version 1.
 
 ## Commands
 

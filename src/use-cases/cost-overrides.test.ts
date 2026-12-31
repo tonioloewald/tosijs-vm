@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'bun:test'
-import { AgentVM } from '../index'
+import { AgentVM } from '../all.probe'
 
 describe('Cost Overrides', () => {
   it('should use default costs when no overrides provided', async () => {

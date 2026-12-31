@@ -459,7 +459,7 @@ describe('round 13: a Set, Date and regex are data (seventeenth re-review)', () 
     const run = (n: number) =>
       new AgentVM({}, { coreAtoms: 'all' }).run(
         transpile(
-          'function f(a: [0]) { const s = Set([])\n for (const x of a) { s.add(x) }\n return { n: s.length } }'
+          'function f(a: int[]) { const s = Set([])\n for (const x of a) { s.add(x) }\n return { n: s.length } }'
         ).ast,
         { a: Array.from({ length: n }, (_, i) => i) },
         opts

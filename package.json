@@ -1,9 +1,15 @@
 {
   "name": "tosijs-vm",
-  "version": "0.1.0-rc.0",
+  "version": "0.1.0-rc.1",
   "description": "Runs a program you didn't write: metered, confined to what you hand it, with its inputs and result checked.",
   "type": "module",
   "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "bun": "./src/index.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
     "./ast": {
       "types": "./dist/vm/ast.d.ts",
       "bun": "./src/vm/ast.ts",
@@ -96,6 +102,7 @@
     "format:check": "prettier --check .",
     "build": "bun scripts/build.ts",
     "build:emoji-ranges": "bun scripts/build-emoji-ranges.ts",
+    "build:identifier-ranges": "bun scripts/build-identifier-ranges.ts",
     "prepare": "git config core.hooksPath .githooks || true",
     "site": "bun site/build.ts"
   },
@@ -127,9 +134,7 @@
     "dist",
     "!dist/test",
     "src",
-    "!src/ajs",
-    "!src/index.ts",
-    "!src/strip-comments.ts",
+    "!src/ajs/corpus",
     "!src/test-utils.ts",
     "!src/use-cases",
     "!src/**/*.test.ts",

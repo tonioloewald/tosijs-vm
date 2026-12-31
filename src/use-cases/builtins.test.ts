@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'bun:test'
-import { ajs, AgentVM } from '../index'
+import { ajs, AgentVM } from '../all.probe'
 import { systemClock, systemRandom } from '../vm/system-sources'
 
 describe('Builtins', () => {

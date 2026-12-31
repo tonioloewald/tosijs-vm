@@ -1,117 +1,55 @@
 /**
- * Type definitions for the Agent99 JavaScript transpiler
+ * What the compiler takes, gives and says.
  */
 
-import type { Node } from 'acorn'
 import type { SeqNode } from '../builder'
 
 // ============================================================================
 // Type System Types
 // ============================================================================
 
-/** Represents a type extracted from value patterns */
+/** What a type written in a program means (`types-of.ts`). */
 export interface TypeDescriptor {
-  /**
-   * Set when an annotation could NOT be resolved to a runtime type and degraded to
-   * `any` — carries the original text so tooling can say what was dropped and suggest
-   * a remedy. Absent when `any` was asked for explicitly, because that isn't a
-   * degradation: `any` means unconstrained and we honour it.
-   */
-  unresolved?: string
-  /**
-   * Set when an example was a call or a member path (`Math.round(1.0)`, `k.n`): it is not
-   * evaluated at transpile time, so the type is `any`. Carries a short label of the
-   * expression so the transpiler can report the parameter as unchecked (#4114).
-   */
-  unexamined?: string
-  /**
-   * For `kind: 'string'` declared with a REGEXP example (`s: /^\d{5}$/`) — the value
-   * must be a string AND match. This is finer grain than TypeScript can express without
-   * template-literal-type gymnastics, and unlike those it survives to runtime.
-   */
-  pattern?: string
-  flags?: string
-  /**
-   * For `kind: 'literal-union'` — the members, as VALUES.
-   *
-   * A literal union is PRAGMATIC, not formal: membership is the language's `==`, so
-   * `'yes' | 'no'` is satisfied by `new String('yes')`, and `+0 | +1` is identical to
-   * `0 | 1` because the source-level narrowing does not survive into a value. Stored
-   * canonicalised (boxed unwrapped, `undefined` folded to `null`) so an O(1) `Set`
-   * membership test and the language's `==` cannot disagree.
-   */
-  values?: unknown[]
   kind:
-    | 'literal-union'
     | 'string'
     | 'number'
     | 'integer'
     | 'non-negative-integer'
-    | 'bigint'
     | 'boolean'
     | 'null'
     | 'undefined'
+    | 'any'
     | 'array'
     | 'object'
+    /** `Record<string, T>`: any names, each with a value of `items` */
+    | 'record'
     | 'union'
-    | 'function'
-    | 'declared'
-    /**
-     * A Type IMPORTED from another module (#46). Distinct from `declared` because it is
-     * checked at RUNTIME — `declaredTypes` is per-module, so the name cannot be resolved
-     * statically, and the alternative to paying for a runtime check is degrading to `any`.
-     */
-    | 'declared-import'
-    /**
-     * A module-level `const X = …` whose initialiser can produce a runtime type —
-     * `const Shape = Union('kind', { … })`, `const MaybeEmail = Nullable(TEmail)` (#45). Its
-     * value is known only at runtime, so like an import it is checked with its own `.check`
-     * when it IS a runtime type and left unchecked when it is not; unlike an import it can be
-     * in TDZ when a function is called, so the check is sentinel-guarded like `declared`.
-     */
-    | 'declared-binding'
-    | 'any'
-  /**
-   * For `kind: 'declared'` — the name of a `Type`/`Generic` declared in this module.
-   * For `kind: 'declared-import'` — the imported binding's local name.
-   * For `kind: 'declared-binding'` — the `const`'s name.
-   * The check is `<name>.check(v)`, which already composes example-inferred structure
-   * with the declared predicate (and gets `null` right, unlike raw `typeof`).
-   */
-  typeName?: string
-  nullable?: boolean
-  /** For arrays: the element type */
+    /** `'a' | 'b'`: one of `values` */
+    | 'literal-union'
+    /** a type the host named in `schemas`: `schema` is its JSON Schema */
+    | 'schema'
+  /** of an array or a record */
   items?: TypeDescriptor
-  /** For objects: the shape */
+  /** of an object: its members */
   shape?: Record<string, TypeDescriptor>
-  /** For unions: the member types */
+  /** of a union */
   members?: TypeDescriptor[]
-  /** For destructured parameters: full parameter descriptors */
-  destructuredParams?: Record<string, ParameterDescriptor>
-  /** For functions: declared parameters with names and inferred types */
-  params?: Array<{ name: string; type: TypeDescriptor }>
-  /** For functions: inferred return type. Concise arrow bodies infer from
-   * the expression; block bodies and complex expressions stay `any`. */
-  returns?: TypeDescriptor
-  /**
-   * With `kind: 'any'`: the value is a Promise, and this is what it resolves to. Set for
-   * `Promise.resolve(x)` as an example and for what an `async` arrow returns (#4586). A
-   * promise is not checked at run time, so the kind stays `any`; a declaration file states
-   * `Promise<…>`.
-   */
-  promise?: TypeDescriptor
+  values?: unknown[]
+  schema?: object
+  /** a variable that a call on this name built: a `Set` has other methods than a list */
+  madeBy?: 'Set' | 'Schema'
 }
 
-/** Describes a function parameter */
+/** A parameter of the entry function, or a member of the object it takes apart. */
 export interface ParameterDescriptor {
   name: string
   type: TypeDescriptor
   required: boolean
   default?: any
-  /** The example value used to infer the type (for autocomplete) */
-  example?: any
   description?: string
-  /** Source location for error reporting */
+  /** Checked, and not a variable of the program: `({ a }: { a: string; b: string })` says b */
+  unread?: boolean
+  /** where it stands */
   loc?: { start: number; end: number }
 }
 
@@ -129,21 +67,16 @@ export interface FunctionSignature {
 
 /** Options for the transpile function */
 export interface TranspileOptions {
-  /**
-   * @internal The result of `parseAgentSource(source)`, when the caller already has it, so
-   * the source is not parsed twice. `Eval` reads identifiers from the same parse; parsing
-   * twice doubled its pre-fuel work at the size cap (0.14.0 final re-review 2).
-   */
+  /** @internal What `parse(source)` gave, when the caller has it already. */
   parsed?: unknown
+  /** @internal The caller boxes the result (`Eval`), so it need not be an object. */
+  anyResult?: boolean
   /**
    * Refuse source over this many bytes BEFORE parsing it (default: no cap — trusted source).
-   * Set it when transpiling UNTRUSTED source in-process: parsing runs before any budget, and
-   * some hostile shapes cost super-linear time. `DEFAULT_MAX_SOURCE_BYTES` (8KB) is the value
+   * Set it when transpiling UNTRUSTED source in-process: compiling runs before any budget. `DEFAULT_MAX_SOURCE_BYTES` (8KB) is the value
    * the VM's own entries use. Better still, transpile on the caller's side or in a worker.
    */
   maxSourceBytes?: number
-  /** Include source locations in output AST */
-  sourceMaps?: boolean
   /**
    * The host's atoms (e.g. `vm.atoms`). Each atom call is checked against its declared
    * `inputSchema` (input names and required inputs), so a bad parameter fails HERE, with a message,
@@ -172,10 +105,13 @@ export interface TranspileOptions {
    * keys. A read of any other undeclared name is a transpile error (#4002).
    */
   globals?: readonly string[]
+  /**
+   * Types the source may use by name, each a JSON Schema or what tosijs-schema builds:
+   * `{ Order }` for `function f(order: Order)`. They are written into the program as its contract.
+   */
+  schemas?: Record<string, unknown>
   /** Filename for error messages */
   filename?: string
-  /** Whether to use strict type checking */
-  strict?: boolean
 }
 
 /** Result of transpilation */
@@ -184,8 +120,6 @@ export interface TranspileResult {
   ast: SeqNode
   /** The function signature with types */
   signature: FunctionSignature
-  /** Source map (if enabled) */
-  sourceMap?: SourceMap
   /** Warnings (non-fatal issues) */
   warnings: TranspileWarning[]
 }
@@ -196,33 +130,6 @@ export interface TranspileWarning {
   line: number
   column: number
   source?: string
-}
-
-/**
- * Per-declaration report of whether a `Type`/`Generic` predicate body verified
- * as predicate-safe (→ compiled to a fuel-bounded, DoS-safe native guard) or
- * fell back to a plain unverified function (still valid — TJS ⊇ JS — but not
- * fuel-bounded or safe to run on untrusted data). Surfaced on the transpile
- * result so tools can flag unverifiable predicates.
- */
-export interface PredicateVerification {
-  /** The `Type` / `Generic` declaration name. */
-  name: string
-  kind: 'Type' | 'Generic'
-  /** True → verified + compiled to a native guard; false → raw-function fallback. */
-  verified: boolean
-  /** When `!verified`, the verifier's reason(s). */
-  reason?: string
-  /** When `!verified`, how to make it verifiable (or accept that it is not), as a worked example. */
-  remedy?: string
-}
-
-/** Source map for debugging */
-export interface SourceMap {
-  version: 3
-  file: string
-  sources: string[]
-  mappings: string
 }
 
 // ============================================================================
@@ -326,31 +233,6 @@ export class SyntaxError extends TranspileError {
   }
 }
 
-/** Type error during transpilation or runtime */
-export class TypeError extends TranspileError {
-  expected?: string
-  received?: string
-  suggestion?: string
-
-  constructor(
-    message: string,
-    location: { line: number; column: number },
-    options?: {
-      expected?: string
-      received?: string
-      suggestion?: string
-      source?: string
-      filename?: string
-    }
-  ) {
-    super(message, location, options?.source, options?.filename)
-    this.name = 'TypeError'
-    this.expected = options?.expected
-    this.received = options?.received
-    this.suggestion = options?.suggestion
-  }
-}
-
 // ============================================================================
 // Transform Context
 // ============================================================================
@@ -399,8 +281,8 @@ export interface TransformContext {
    * transitive recursion.
    */
   helperTransforming?: Set<string>
-  /** Every function's declared return annotation (source), by name: helpers' are enforced. */
-  helperReturnTypes?: Record<string, string>
+  /** What each function says it returns, by name (`types-of.ts`) */
+  results?: Map<string, TypeDescriptor>
   /** Compiling a helper's or a callback's body: its `return` is not the agent's. */
   inner?: boolean
   /**
@@ -427,7 +309,7 @@ export function createChildContext(parent: TransformContext): TransformContext {
     helperSteps: parent.helperSteps,
     helperTransforming: parent.helperTransforming,
     builderCalls: parent.builderCalls,
-    helperReturnTypes: parent.helperReturnTypes,
+    results: parent.results,
     returnCheck: parent.returnCheck,
     inner: parent.inner,
   }
@@ -457,34 +339,12 @@ export function lookupVariable(
 // AST Node Helpers
 // ============================================================================
 
-/** Extract location from an Acorn node */
-export function getLocation(node: Node): { line: number; column: number } {
+/** Where a node of the tree begins. */
+export function getLocation(node: {
+  loc?: { start: { line: number; column: number } } | null
+}): { line: number; column: number } {
   if (node.loc) {
     return { line: node.loc.start.line, column: node.loc.start.column }
   }
   return { line: 1, column: 0 }
-}
-
-/**
- * True if a parameter's `(type, default)` pair qualifies as a TjsDictDefaults
- * dictionary param — an `= {object literal}` default over an object shape. The
- * SINGLE source of truth for this test: the JS emitter's merge gate and the
- * `.d.ts` emitter's deep-partial gate must agree, or the caller-facing type
- * advertises a partial the runtime rejects (or vice versa). Callers add their
- * own context gates (the `dictDefaults` mode flag; the `.d.ts` optional-param
- * flag) around this.
- */
-export function isDictDefaultParam(
-  type: TypeDescriptor | undefined,
-  defaultValue: unknown
-): boolean {
-  return (
-    !!type &&
-    type.kind === 'object' &&
-    !!type.shape &&
-    defaultValue !== undefined &&
-    defaultValue !== null &&
-    typeof defaultValue === 'object' &&
-    !Array.isArray(defaultValue)
-  )
 }

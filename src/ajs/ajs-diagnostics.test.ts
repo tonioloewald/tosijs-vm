@@ -47,13 +47,13 @@ describe('AJS diagnostics (#4107)', () => {
   })
   it('(5) a callback passed by name', () => {
     expect(
-      refused("function f(xs: ['']) { return { n: xs.map(parseInt) } }")
+      refused('function f(xs: string[]) { return { n: xs.map(parseInt) } }')
     ).toMatch(/written in place[\s\S]*xs\.map\(\(x\) => parseInt\(x\)\)/)
   })
   it('(6) an unavailable method is refused in any position', () => {
     for (const src of [
-      "function f(s: '') { let m = s.matchAll(/a/g); return { m } }",
-      "function f(s: '') { return { m: s.matchAll(/a/g) } }",
+      'function f(s: string) { let m = s.matchAll(/a/g); return { m } }',
+      'function f(s: string) { return { m: s.matchAll(/a/g) } }',
     ])
       expect(refused(src)).toMatch(/Method 'matchAll' is not available/)
   })
@@ -70,14 +70,14 @@ describe('AJS diagnostics (#4107)', () => {
   it('(8) an atom given its inputs in a variable', () => {
     expect(
       refused(
-        "function f(opts: { key: '', value: '' }) { storeSet(opts); return {} }"
+        'function f(opts: { key: string, value: string }) { storeSet(opts); return {} }'
       )
     ).toMatch(/storeSet\(\{ key: opts\.key, value: opts\.value \}\)/)
   })
   it('(11) the entry called as a helper is warned about', () => {
     expect(
       warned(
-        'function main(x: 0) { return { y: helper(x) } }\nfunction helper(n: 0) { return n * 2 }'
+        'function main(x: int) { return { y: helper(x) } }\nfunction helper(n: int) { return n * 2 }'
       )
     ).toMatch(/'helper' is the entry[\s\S]*move it to the end/)
   })
@@ -103,12 +103,12 @@ describe('AJS diagnostics (#4107)', () => {
 describe('what still compiles (the other direction)', () => {
   for (const src of [
     'function f() { const a = 1; if (true) { let a = 2; a = 3 } return { a } }',
-    'function f(xs: [0]) { const n = xs.map((x) => x * 2); return { n } }',
-    "function f(s: '') { return { u: s.toUpperCase(), m: Math.max(1, 2) } }",
+    'function f(xs: int[]) { const n = xs.map((x) => x * 2); return { n } }',
+    'function f(s: string) { return { u: s.toUpperCase(), m: Math.max(1, 2) } }',
     'function f() { const sc = Schema.object({ n: Schema.number }); return { v: Schema.isValid({ n: 5 }, sc) } }',
     'function f() { const s = Set([1]); s.add(2); return { h: s.has(2) } }',
-    'function f(xs: [0]) { xs.push(1); return { h: xs.includes(1) } }',
-    'function helper(n: 0) { return n * 2 }\nfunction main(x: 0) { const y = helper(x); return { y } }',
+    'function f(xs: int[]) { xs.push(1); return { h: xs.includes(1) } }',
+    'function helper(n: int) { return n * 2 }\nfunction main(x: int) { const y = helper(x); return { y } }',
   ])
     it(src.slice(0, 60), () => {
       expect(() => transpile(src)).not.toThrow()

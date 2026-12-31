@@ -8,6 +8,6 @@
     "outDir": "dist",
     "rootDir": "src"
   },
-  "files": ["src/vm/ast.ts", "src/pattern/index.ts"],
+  "files": ["src/index.ts", "src/vm/ast.ts", "src/pattern/index.ts"],
   "include": []
 }

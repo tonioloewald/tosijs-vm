@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'bun:test'
 import { readFileSync, readdirSync } from 'fs'
 import { join } from 'path'
-import { commentRanges, maskLiterals } from '../strip-comments'
+import { commentRanges, maskLiterals } from '../mask-source.probe'
 import { coreAtoms, type AtomDef } from './runtime'
 import { STORE_ACCESSOR_CALL } from './capability-calls.probe'
 

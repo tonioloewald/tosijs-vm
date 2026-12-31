@@ -2,6 +2,37 @@
 
 # Changelog
 
+## [0.1.0-rc.1]
+
+**The compiler**: `tosijs-vm` has `Eval`, `SafeFunction` and `transpile`, and all of `tosijs-vm/ast`. It has no
+dependencies, and nothing it does to source takes longer than in proportion to its length.
+
+### If you compile with tjs-lang
+
+Import from `tosijs-vm`. Of the 189 programs in tjs-lang's docs, 178 compile as they are, to the same steps. The rest are
+refused, saying what to write:
+
+- **BREAKING: a signature has types, not examples.** `rate: 0.5` is `rate: number`, `rows: [{ n: 0 }]` is
+  `rows: { n: int }[]`, and `{ city: '' }` is `{ city }: { city: string }`. In TypeScript `rate: 0` means exactly 0,
+  so it is refused rather than quietly change what your program accepts. Defaults (`limit = 5`) work as before.
+  [scripts/example-types.ts](https://github.com/tonioloewald/tosijs-vm/blob/main/scripts/example-types.ts)
+  rewrites a file for you.
+- **BREAKING: a default is a `number`**, as TypeScript has it. `limit = 5` accepted only whole numbers. For those,
+  write `limit: int = 5`.
+- **A type on a variable or a callback is accepted**, and is for your editor. A type nobody declared is refused.
+- **`schemas: { Order }`** gives a program types by name, from the host. They are written into what is compiled.
+- **`Eval` runs a whole program**, with `args`, as well as an expression or statements. `context` still works.
+- **`SafeFunction`** takes types too: `params: ['rate: number']`, `returns: 'Quote'`. A parameter that isn't given is
+  absent, so its default holds.
+- `ajs`, `createAgent`, `extractTDoc` and the builder aren't exported. `transpile(source).ast` is what `ajs` gave.
+
+The section "Not in this version" below lists what else the compiler does differently. It holds now.
+
+### The VM
+
+- **`Schema.isValid` checks a union.** `Schema.isValid('a', Schema.union([Schema.string, Schema.number]))` was false, and
+  so was a check against `Schema.const`. `filter` had the same fault.
+
 ## [0.1.0-rc.0]
 
 The virtual machine from tjs-lang, as a package of its own. It starts from tjs-lang's unreleased 0.15
@@ -143,9 +174,9 @@ answer, or an error, where the old one was wrong. Look for BREAKING below. What 
 
 ### Not in this version: what the compiler will change
 
-This version has no compiler. Compile with tjs-lang 0.14, where these programs still do what each entry
-says they **did**. Two matter for safety: write a guard as `if (!ok) { Error('denied') }`, never
-`ok || Error('denied')`, and stop a program with `Error()`, not `console.error`. When the compiler comes:
+This version has no compiler: it came in 0.1.0-rc.1. With tjs-lang 0.14's, these programs still do what each
+entry says they **did**. Two matter for safety: write a guard as `if (!ok) { Error('denied') }`, never
+`ok || Error('denied')`, and stop a program with `Error()`, not `console.error`.
 
 - **BREAKING: an expression used as a statement runs.** `ok || Error('no')`, `ok && storeSet(…)`
   and `ok ? xs.push(1) : 0` were dropped with a warning, and the program carried on. They now do what

@@ -8,10 +8,10 @@ These run in this page, on the virtual machine's own source. Change the code and
 
 ```js:inline
 import { AgentVM } from 'tosijs-vm/ast'
-import { transpile } from 'tjs-lang/lang'
+import { transpile } from 'tosijs-vm'
 
 const { ast } = transpile(`
-  function total({ rate = 0.5, lines = [{ price: 1.5, qty: 1 }] }) {
+  function total(rate: number, lines: { price: number; qty: int }[]) {
     const net = lines.reduce((sum, line) => sum + line.price * line.qty, 0)
     return { net, tax: net * rate }
   }
@@ -34,10 +34,10 @@ It runs out of fuel, and the failure comes back as `error`. Nothing is thrown.
 
 ```js:inline
 import { AgentVM } from 'tosijs-vm/ast'
-import { transpile } from 'tjs-lang/lang'
+import { transpile } from 'tosijs-vm'
 
 const { ast } = transpile(`
-  function forever({ n = 0 }) {
+  function forever(n: int) {
     while (true) { n = n + 1 }
     return { n }
   }

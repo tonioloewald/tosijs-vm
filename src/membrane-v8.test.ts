@@ -52,7 +52,8 @@ describe('membrane copies are fast-mode objects in V8', () => {
       required: ['v'],
     }
     const { ast } = transpile(
-      `function f(input: { x: { a: 1, b: { c: 2 }, list: [{ d: 3 }] } }) { const r = look({ v: input.x })\n return { out: input.x, r } }`,
+      `function f(input: { x: { a: int; b: { c: int }; list: { d: int }[] } }) { const r = look({ v: input.x })
+ return { out: input.x, r } }`,
       { atoms: { look: { op: 'look', inputSchema } } as any }
     )
     expect(

@@ -8,8 +8,8 @@
  * source is refused with a message that teaches the fix; and the built file.
  *
  * And the controls, since each of those is satisfied by a walker that finds nothing and a VM that
- * does nothing: the same walk FINDS the parser from `ajs/eval.ts`, the eval bundle DOES contain
- * acorn, and the VM still runs a program.
+ * does nothing: the same walk FINDS the parser from `ajs/eval.ts`, the eval bundle DOES contain it, and the
+ * VM still runs a program. The compiler reaches no package either: the parser is our own.
  */
 import { describe, it, expect } from 'bun:test'
 import ts from 'typescript'
@@ -91,7 +91,8 @@ describe('the VM reaches no parser, and no package', () => {
     const compiler = importGraph(join(ROOT, 'src', 'ajs', 'eval.ts'))
     expect(compiler.files).toContain('src/ajs/core.ts')
     expect(compiler.files).toContain('src/vm/vm.ts')
-    expect(compiler.bare).toContain('acorn')
+    expect(compiler.files).toContain('src/ajs/parse.ts')
+    expect(compiler.bare).toEqual([])
   })
 })
 
@@ -133,9 +134,17 @@ describe('the built file', () => {
   })
 
   it.skipIf(!built)('holds no parser and imports nothing', () => {
-    const vm = readFileSync(dist('ast.js'), 'utf8')
+    // the entry, and the chunk of the VM it shares with `tosijs-vm`
+    const entry = readFileSync(dist('ast.js'), 'utf8')
+    const chunks = [...entry.matchAll(/from"\.\/(vm-\w+\.js)"/g)].map(
+      (m) => m[1]
+    )
+    expect(chunks.length).toBe(1)
+    const vm = readFileSync(dist(chunks[0]), 'utf8')
     const withParser = readFileSync(dist('test', 'eval.js'), 'utf8')
-    expect(vm.includes('acorn')).toBe(false)
+    // (what the tokenizer says of a string with no end)
+    const PARSER = 'is never closed'
+    expect(vm.includes(PARSER)).toBe(false)
     // its statements, not a scan of its text: an error message quotes an import
     const imports = ts
       .createSourceFile('ast.js', vm, ts.ScriptTarget.Latest)
@@ -146,7 +155,7 @@ describe('the built file', () => {
       )
     expect(imports.length).toBe(0)
     // the controls: the other bundle has one, and is much the larger for it
-    expect(withParser.includes('acorn')).toBe(true)
-    expect(vm.length).toBeLessThan(withParser.length * 0.6)
+    expect(withParser.includes(PARSER)).toBe(true)
+    expect(vm.length).toBeLessThan(withParser.length * 0.8)
   })
 })

@@ -1,46 +1,42 @@
 /**
- * Every program tjs-lang's documentation shows (2026-12-27) still compiles, and TypeScript reads
- * all but a known few of them as TypeScript.
- *
- * The corpus is what the TypeScript-syntax parser will be held to: a program people were taught
- * to write either keeps working, or is refused with what to write instead, and the list of those
- * is short and written down.
+ * Every program tjs-lang's documentation shows (2026-12-27) still compiles, but for the few whose signature
+ * gives an example where TypeScript has a type. Those are refused, saying what to write, and compile as
+ * `scripts/example-types.ts` rewrites them.
  */
 import { describe, it, expect } from 'bun:test'
 import ts from 'typescript'
+import { modernize } from '../../scripts/example-types'
 import { patternBuilders } from '../pattern/index'
 import { transpile } from './core'
 import programs from './corpus/tjs-lang-docs.json'
-
-/** Why each is not TypeScript as it stands: a member given an example, where TypeScript renames. */
-const NOT_TYPESCRIPT = /\{ [\w, :.'"-]*: ([-+]?\d|'|\[|\{)/
 
 describe('the documented programs', () => {
   it('apparatus: they are here', () =>
     expect(programs.length).toBeGreaterThan(180))
 
-  it('every one compiles', () => {
-    const refused = programs.flatMap(({ from, source }) => {
-      try {
-        transpile(source, { builders: patternBuilders })
-        return []
-      } catch (e) {
-        return [`${from}: ${(e as Error).message.split('\n')[0]}`]
-      }
-    })
-    expect(refused).toEqual([])
+  const compiles = (source: string): string | undefined => {
+    try {
+      transpile(source, { builders: patternBuilders })
+    } catch (e) {
+      return (e as Error).message
+    }
+  }
+
+  it('all but eleven compile as they are, and those say what to write', () => {
+    const refused = programs.flatMap(({ source }) => compiles(source) ?? [])
+    expect(refused.length).toBe(11)
+    for (const message of refused)
+      expect(message).toMatch(
+        /as a type is that one value\. For any \w+, write \w+|A type stands after the whole pattern/
+      )
   })
 
-  it('TypeScript reads all but three as TypeScript', () => {
-    const not = programs.filter(({ source }) => {
-      const file: any = ts.createSourceFile(
-        'p.ts',
-        source,
-        ts.ScriptTarget.Latest
-      )
-      return file.parseDiagnostics.length > 0
-    })
-    expect(not.filter(({ source }) => !NOT_TYPESCRIPT.test(source))).toEqual([])
-    expect(not.length).toBe(3)
+  it('all compile once their examples are types, and TypeScript reads them all', () => {
+    for (const { from, source } of programs) {
+      const now = compiles(source) ? modernize(source) : source
+      expect([from, compiles(now)]).toEqual([from, undefined])
+      const file: any = ts.createSourceFile('p.ts', now, ts.ScriptTarget.Latest)
+      expect(file.parseDiagnostics).toEqual([])
+    }
   })
 })

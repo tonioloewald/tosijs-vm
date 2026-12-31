@@ -1,28 +1,6 @@
 /**
- * Bare type names (`x: string`, `n: number`) work on the AJS path.
- *
- * ## Why this file exists
- *
- * CLAUDE.md calls treating `x: string` as a TypeScript annotation "the single most common
- * LLM mistake" with TJS, and it is: the colon value is an **example**, so the natural
- * reading is wrong. The language answered that by accepting the type NAME too — `string`
- * and `number` resolve through `TYPE_NAMES` (`src/ajs/inference.ts`) — which turns the
- * most common mistake into a spelling that simply works.
- *
- * That fix was never pinned on the AJS path, and the only place the knowledge lived was
- * `src/use-cases/ajs-grokkability.test.ts`, as two regex REPAIRS that silently rewrote
- * `: string` -> `: ''` before measuring. So the grokkability rate was computed on repaired
- * output, and the repairs had been dead for however long — the harness was fixing
- * something the language already handled, which is precisely why the improvement never
- * appeared in the number meant to show it.
- *
- * The repairs are deleted. This is what replaces them: a deterministic, fast-lane pin that
- * fails if the support regresses, rather than a silent rewrite that hides whether it exists.
- *
- * Asserting on BEHAVIOUR (the validator rejects the wrong type) rather than on the parse
- * succeeding: a parse that accepts the annotation and then infers `any` would pass a
- * parses-without-throwing test while silently validating nothing, which is the failure mode
- * that actually costs a user something.
+ * Bare type names (`x: string`, `n: number`) are the types they name, on every path that compiles a
+ * signature: what a model writes first. tjs-lang read a signature as EXAMPLES, and these as names for them.
  */
 import { describe, it, expect } from 'bun:test'
 import { transpile } from './core'
@@ -34,14 +12,19 @@ describe('a bare type name is a type — the path grokkability measures', () => 
   const SPELLINGS: [string, string, unknown, unknown][] = [
     [
       'string',
-      `function agent({ city: string }) { return { out: city } }`,
+      `function agent({ city }: { city: string }) { return { out: city } }`,
       'Oslo',
       4,
     ],
-    ['number', `function agent({ n: number }) { return { out: n } }`, 2.5, 'x'],
+    [
+      'number',
+      `function agent({ n }: { n: number }) { return { out: n } }`,
+      2.5,
+      'x',
+    ],
     [
       'boolean',
-      `function agent({ b: boolean }) { return { out: b } }`,
+      `function agent({ b }: { b: boolean }) { return { out: b } }`,
       true,
       'yes',
     ],

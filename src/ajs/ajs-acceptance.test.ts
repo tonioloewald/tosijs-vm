@@ -76,9 +76,15 @@ const ACCEPTED: Array<[string, string]> = [
   ],
   // The one piece of syntax AJS has that JavaScript does not — and the only reason
   // `transformParenExpressions` is in the AJS pipeline at all.
-  ['colon shorthand params', `function f(n: 0, s: 'x') { return { n, s } }`],
+  [
+    'colon shorthand params',
+    `function f(n: int, s: string) { return { n, s } }`,
+  ],
   ['default param', `function f(limit = 10) { return { limit } }`],
-  ['return type annotation', `function f(n: 0): { v: 0 } { return { v: n } }`],
+  [
+    'return type annotation',
+    `function f(n: int): { v: int } { return { v: n } }`,
+  ],
   // Destructured PARAMETERS are the documented entry shape (DOCS-AJS.md § Input/Output).
   [
     'destructured parameter',

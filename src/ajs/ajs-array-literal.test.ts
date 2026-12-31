@@ -17,7 +17,7 @@ import { transpile } from './core'
 import { AgentVM } from '../vm/ast'
 
 const INPUT = { a: [1, 2], o: { k: 1 } }
-const SIG = `input: { a: [1], o: { k: 1 } }`
+const SIG = `input: { a: int[], o: { k: int } }`
 
 /** Each position wraps the literal `L` in a different kind of enclosing expression. */
 const POSITIONS: Record<string, (lit: string) => string> = {

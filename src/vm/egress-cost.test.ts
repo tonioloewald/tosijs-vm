@@ -48,7 +48,7 @@ async function fuelFor(src: string, args: Record<string, any>, fuel = 1e6) {
 }
 
 describe('egress is charged by the bytes it moves', () => {
-  const LOOP = `function f(v: [{ i: 0 }], n: 0) {
+  const LOOP = `function f(v: { i: int }[], n: int) {
     let k = 0
     while (k < n) {
       storeSet({ key: 'k', value: v })
@@ -74,7 +74,7 @@ describe('egress is charged by the bytes it moves', () => {
   // looped on. See 'a refusal at the capability boundary ends the run' below.
   it('a walk stopped by membraneMaxBytes ends the run, billed for what it read', async () => {
     const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
-      transpile(`function f(v: [{ i: 0 }]) {
+      transpile(`function f(v: { i: int }[]) {
         storeSet({ key: 'k', value: v })
         return { done: true }
       }`).ast,
@@ -129,7 +129,7 @@ describe('a refused walk is billed whatever refused it (cumulative review 6, B-1
   for (let i = 0; i < 10_010; i++) deep = { n: deep }
 
   it('a heap-refused copy ends the run with its own error, billed once, never overdrawn', async () => {
-    const SRC = `function f(v: [{ i: 0 }]) {
+    const SRC = `function f(v: { i: int }[]) {
       storeSet({ key: 'k', value: v })
       return { done: true }
     }`
@@ -329,7 +329,7 @@ describe('a top-level string is refused like a nested one (review 10, minor)', (
 
 describe('egress copies are transient heap, released when the step ends (review 6, gap 6)', () => {
   it('many large copies under a small heap ceiling do not accumulate', async () => {
-    const LOOP = `function f(v: [{ i: 0 }], n: 0) {
+    const LOOP = `function f(v: { i: int }[], n: int) {
       let k = 0
       while (k < n) {
         storeSet({ key: 'k', value: v })

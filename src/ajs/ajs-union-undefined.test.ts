@@ -18,7 +18,7 @@ import { AgentVM } from '../vm/ast'
 const run = (src: string, args: Record<string, unknown> = {}) =>
   new AgentVM().run(transpile(src).ast, args, { fuel: 1000 })
 
-const RESULT = `function score({ n = 12, which = 'none' }): { score: 0, label: 'low' | 'high' } {
+const RESULT = `function score({ n = 12, which = 'none' }): { score: int; label: 'low' | 'high' } {
   let o = { a: 1 }
   if (which == 'low') { return { score: n, label: 'low' } }
   if (which == 'typo') { return { score: n, label: o.typo } }
@@ -50,7 +50,7 @@ describe('a declared result', () => {
 })
 
 describe('a declared input', () => {
-  const INPUT = `function f({ label: 'low' | 'high' }) { return { label } }`
+  const INPUT = `function f({ label }: { label: 'low' | 'high' }) { return { label } }`
   it('refuses { label: undefined }', async () => {
     const r = await run(INPUT, { label: undefined })
     expect(r.error?.message).toMatch(/Input validation failed/)
@@ -68,7 +68,7 @@ describe('a declared input', () => {
 describe('| undefined still means optional (the other direction)', () => {
   it("a result member written 'a' | 'b' | undefined may be absent", async () => {
     const r = await run(
-      `function f({}): { x: 'a' | 'b' | undefined, y: 0 } { return { y: 1 } }`
+      `function f({}): { x?: 'a' | 'b'; y: int } { return { y: 1 } }`
     )
     expect(r.error).toBeUndefined()
     expect(r.result).toEqual({ y: 1 })

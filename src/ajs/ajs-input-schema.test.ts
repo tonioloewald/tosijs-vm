@@ -22,15 +22,15 @@ const refused = (r: { error?: unknown }) => r.error !== undefined
 describe('declared AJS inputs are enforced', () => {
   const rows: [string, string, unknown, unknown][] = [
     // [what, source, a value that must pass, a value that must be refused]
-    ['an integer example', 'function f(n: 10) { return { n } }', 7, 'x'],
+    ['an integer example', 'function f(n: int) { return { n } }', 7, 'x'],
     [
       'an integer example refuses a fraction',
-      'function f(n: 10) { return { n } }',
+      'function f(n: int) { return { n } }',
       7,
       1.5,
     ],
-    ['a float example', 'function f(n: 1.5) { return { n } }', 2.5, 'x'],
-    ['a non-negative example', 'function f(n: +0) { return { n } }', 3, -1],
+    ['a float example', 'function f(n: number) { return { n } }', 2.5, 'x'],
+    ['a non-negative example', 'function f(n: uint) { return { n } }', 3, -1],
     ['a literal union', "function f(m: 'a' | 'b') { return { m } }", 'b', 'z'],
     [
       'a destructured integer default',
@@ -43,26 +43,26 @@ describe('declared AJS inputs are enforced', () => {
     // every string so did any union whose members overlap.
     [
       'an object example requires its members',
-      'function f(p: { x: 0 }) { return { p } }',
+      'function f(p: { x: int }) { return { p } }',
       { x: 1 },
       {},
     ],
     [
       'a member that may be absent',
-      "function f(p: { x: 0, y: '' | undefined }) { return { p } }",
+      'function f(p: { x: int; y?: string }) { return { p } }',
       { x: 1, y: 'hi' },
       { y: 'hi' },
     ],
     [
       'a union admits a value matching more than one member',
-      "function f(s: '' | undefined) { return { s } }",
+      'function f(s: string | undefined) { return { s } }',
       'hi',
       5,
     ],
-    // `'' | undefined` admitted 5 (undefined mapped to `{}`); `'' | null` refused null.
+    // `null` in a union once stood for any value, so 5 passed.
     [
-      'a nullable example admits null',
-      "function f(s: '' | null) { return { s } }",
+      'a type or null admits null, and nothing else',
+      'function f(s: string | null) { return { s } }',
       null,
       5,
     ],
@@ -76,10 +76,10 @@ describe('declared AJS inputs are enforced', () => {
 
   it('the schema says so', () => {
     const props = (src: string) => transpile(src).ast.inputSchema.properties
-    expect(props('function f(n: 10) { return { n } }').n).toEqual({
+    expect(props('function f(n: int) { return { n } }').n).toEqual({
       type: 'integer',
     })
-    expect(props('function f(n: +0) { return { n } }').n).toEqual({
+    expect(props('function f(n: uint) { return { n } }').n).toEqual({
       type: 'integer',
       minimum: 0,
     })
@@ -92,14 +92,14 @@ describe('declared AJS inputs are enforced', () => {
 })
 
 describe('inputs JSON cannot carry are refused at transpile time, with a remedy', () => {
-  it('a bigint example', () => {
-    expect(() => transpile('function f(n: 10n) { return { n } }')).toThrow(
-      /JSON|string/
+  it('a bigint default', () => {
+    expect(() => transpile('function f(n = 1n) { return { n } }')).toThrow(
+      /default/
     )
   })
-  it('a regex-pattern example', () => {
-    expect(() =>
-      transpile('function f(zip: /^\\d{5}$/) { return { zip } }')
-    ).toThrow(/regexMatch|pattern/)
+  it('a regular expression', () => {
+    expect(() => transpile('function f(zip = /a/) { return { zip } }')).toThrow(
+      /default/
+    )
   })
 })

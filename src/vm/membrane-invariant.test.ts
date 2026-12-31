@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'bun:test'
 import { readFileSync } from 'fs'
 import { join } from 'path'
-import { maskLiterals } from '../strip-comments'
+import { maskLiterals } from '../mask-source.probe'
 
 /**
  * The membrane never reads a host value directly. Enforced by reading the source.
