@@ -107,8 +107,10 @@ answer, or an error, where the old one was wrong. Look for BREAKING below. What 
 - **What the VM itself holds while other steps run counts**, when the program has let go of it: an error or a
   `return` that waits for its `finally`, a loop's item, `reduce`'s value so far, a sub-agent's program. Calls inside each other could hold many times `maxHeapBytes` this way.
 - **BREAKING: a sub-agent runs a copy of a program its caller made**, which counts, and costs fuel to make.
-  Changing the original while it runs changes nothing. One that holds itself is refused, and on Node so is one
-  nested some thousands deep.
+  Changing the original while it runs changes nothing. One that holds itself is refused.
+- **BREAKING: a reply from `agent.run` whose `error` or `result` can't be read is refused**: a getter, or a field
+  of the reply's class. A failure given so was taken for a success. Return `{ result, error, fuelUsed }` as
+  plain data. `cache` runs its steps again for an entry like that.
 - **A value refused for its size is let go of.** Calls inside each other could each keep one.
 - **BREAKING: each step that runs others counts 3 KB while it runs**, about what the engines take. Only deep
   nesting under a small ceiling notices: 170 blocks or calls inside each other reach 1 MB. A ceiling of some
