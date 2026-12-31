@@ -830,8 +830,7 @@ describe('the answers that were wrong', () => {
     const run = (n: unknown, body: string) =>
       new AgentVM({}, { coreAtoms: ['pure', 'runCode'] }).run(
         transpile(
-          `function main({ n = null }) { const a = runCode({ code: 'x', args: { n } })\n return { a } }`,
-          { coreAtoms: ['pure', 'runCode'] } as any
+          `function main({ n = null }) { const a = runCode({ code: 'x', args: { n } })\n return { a } }`
         ).ast,
         { n },
         {

@@ -5,7 +5,8 @@
 ## [0.1.0-rc.1]
 
 **The compiler**: `tosijs-vm` has `Eval`, `SafeFunction` and `transpile`, and all of `tosijs-vm/ast`. It has no
-dependencies, and nothing it does to source takes longer than in proportion to its length.
+dependencies, and the time it takes is bounded: a source of 8 KB, the most `Eval`
+takes unless you raise it, compiles or is refused in under a tenth of a second.
 
 ### If you compile with tjs-lang
 
@@ -25,8 +26,12 @@ refused, saying what to write:
   `throw new Error`, `push(...xs)`, `Math.max(...xs)`, a fixed `const` before the functions, and a callback or a
   call to a helper or the host inside an expression. Each was refused.
 - **`e.message` in a `catch` is the message.** It was `undefined`, because what a `catch` gives is the message itself.
-  `e.stack` and `instanceof` are refused, but for `e instanceof Error`.
+  `e.stack` and `instanceof` are refused, but for `e instanceof Error`. A helper or an object you give `e` to has
+  the string: give it `e.message`.
 - **`schemas: { Order }`** gives a program types by name, from the host. They are written into what is compiled.
+- **BREAKING: an option nobody knows is refused**, by `Eval`, `SafeFunction` and `transpile`. A misspelt limit was
+  ignored. `Eval` and `SafeFunction` take `maxHeapBytes`.
+- **`const x = 'x'` holds its text.** A variable whose value was its own name read as `undefined`.
 - **`Eval` runs a whole program**, with `args`, as well as an expression or statements. `context` still works.
 - **`SafeFunction`** takes types too: `params: ['rate: number']`, `returns: 'Quote'`. A parameter that isn't given is
   absent, so its default holds.

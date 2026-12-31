@@ -192,12 +192,15 @@ export function contractsOf(
   let made = 0
   const inside: string[] = []
 
-  const describe = (type: TypeNode, where: string): TypeDescriptor => {
+  const count = (type: TypeNode, where: string) => {
     if (++made > MAX_TYPES)
       fail(
         type.start,
         `${where}: the type is too large, with every name in it written out`
       )
+  }
+  const describe = (type: TypeNode, where: string): TypeDescriptor => {
+    count(type, where)
     const no = (why: string): never => fail(type.start, `${where}: ${why}`)
     switch (type.kind) {
       case 'name': {
@@ -254,9 +257,10 @@ export function contractsOf(
         const values: unknown[] = []
         const members: TypeDescriptor[] = []
         for (const each of type.of)
-          if (each.kind === 'literal' && each.value !== null)
+          if (each.kind === 'literal' && each.value !== null) {
+            count(each, where)
             values.push(each.value)
-          else members.push(describe(each, where))
+          } else members.push(describe(each, where))
         // tjs-lang's `'' | undefined`, a string or nothing, would come to mean the empty string
         if (
           values.length === 1 &&

@@ -11752,8 +11752,8 @@ function admitSource(ctx: RuntimeContext, code: unknown, op: string): string {
     )
   // Priced as TRANSPILING, not as a string operand: per character at the string rate, an 8 KB
   // source cost 0.8 fuel for ~10 ms of typical transpile work and up to 343 ms of a hostile
-  // one (0.14.4 security review L2). Measured ~1 µs a character typical, ~4 µs at worst now
-  // that the AJS parameter transform bounds pattern nesting (MAX_PAREN_DEPTH).
+  // one (0.14.4 security review L2). At worst about 4 µs a character, held under 10 by
+  // `compile-cost.test.ts`.
   if (
     ctx.fuel &&
     (ctx.fuel.current -= code.length * TRANSPILE_FUEL_PER_CHAR) <= 0

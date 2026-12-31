@@ -360,12 +360,9 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
   /**
    * Run an agent: an AST, or a stored-procedure token.
    *
-   * **Passing AJS SOURCE here is deprecated (0.14.0).** It still works, but the VM should never
-   * be the thing that parses: parsing is the one step whose worst case is caller-controlled
-   * and happens before any budget. Transpile separately — `transpile` from `tjs-lang/lang`, in
-   * a worker, another process, or on the caller's machine — and run the AST with
-   * `tjs-lang/vm-ast`, which contains no parser, so a bad payload can take down only the step
-   * that parsed it. Source is capped at 8KB (`maxSourceBytes`) meanwhile.
+   * Source is refused: this VM has no parser, because parsing is the one step whose worst case is
+   * caller-controlled and happens before any budget. Compile it first, with `transpile` from `tosijs-vm`: on
+   * the caller's machine, in a worker, or in another process. `tosijs-vm/ast` is the VM without the compiler.
    */
   async run(
     astOrToken: BaseNode | string,
@@ -404,7 +401,7 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
         throw new Error(
           `AgentVM runs an AST, not source. Transpile first, on the caller's side or in a ` +
             `step you can afford to lose, and pass the AST:\n\n` +
-            `    import { transpile } from 'tjs-lang/lang'\n` +
+            `    import { transpile } from 'tosijs-vm'\n` +
             `    const { ast } = transpile(source)\n` +
             `    await vm.run(ast, args)`
         )

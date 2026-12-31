@@ -50,11 +50,17 @@
     ],
     "instructionsBudget": 9643,
     "securityEntries": [
+      "src/index.ts",
       "src/vm/ast.ts",
       "src/pattern/index.ts"
     ],
     "securityGuards": [
       "src/ajs/eval-no-transpile-execution.test.ts",
+      "src/ajs/eval-source-cap.test.ts",
+      "src/ajs/compile-cost.test.ts",
+      "src/ajs/lower.test.ts",
+      "src/ajs/parse.test.ts",
+      "src/ajs/types-of.test.ts",
       "src/vm/ast-entry.test.ts",
       "src/vm/door-rules.test.ts",
       "src/vm/host-doors.test.ts",

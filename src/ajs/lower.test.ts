@@ -24,8 +24,28 @@ const inEngine = (source: string): unknown => {
     return `stopped: ${e.message}`
   }
 }
+/** Every list of steps holds steps: a list in one was compiled without a word, and stopped the run there. */
+const checkSteps = (node: any): void => {
+  if (!node || typeof node !== 'object') return
+  if (Array.isArray(node)) return node.forEach(checkSteps)
+  for (const key of [
+    'steps',
+    'then',
+    'else',
+    'body',
+    'try',
+    'catch',
+    'finally',
+  ])
+    if (Array.isArray(node[key]) && typeof node.op === 'string')
+      for (const step of node[key])
+        if (typeof step?.op !== 'string')
+          throw new Error(`${node.op}.${key} holds ${JSON.stringify(step)}`)
+  Object.values(node).forEach(checkSteps)
+}
 const inVM = async (source: string): Promise<unknown> => {
   const { ast } = transpile(source)
+  checkSteps(ast)
   const { result, error } = await vm.run(ast, {}, { fuel: 10_000 })
   return error
     ? `stopped: ${error.message}`
@@ -33,6 +53,25 @@ const inVM = async (source: string): Promise<unknown> => {
 }
 
 const BODIES: Record<string, string[]> = {
+  'a branch without braces': [
+    'const a = 3; const b = 1; if (a > b) return Object.assign({ a }, { b }); return { r: b - a }',
+    'const a = 3; if (a < 1) return { r: 1 }; else return Object.assign({}, { r: a - 1 })',
+    'const xs = [1, 5]; return { ys: xs.map((x) => { if (x > 2) return x - 1; return -x }) }',
+    'const xs = [1, 5]; let n = 0; for (const x of xs) if (x > 2) n += Math.max(x, 1); else n -= 1; return { n }',
+    'let n = 0; while (n < 3) n = Math.max(n + 1, 0); return { n }',
+    'const xs = [3]; if (xs.length) xs.push(1, 2); return { xs }',
+  ],
+  'a text that is the name of a variable': [
+    "const status = 'status'; return { status }",
+    "let status = 'status'; return { status }",
+    "const x = 'x', y = 'x'; let z = 'y'; z = 'z'; return { x, y, z }",
+    "const ys = [1].map((x) => { const y = 'y'; return y }); return { ys }",
+  ],
+  'what was caught, by another name': [
+    "try { throw new Error('m') } catch (e) { const err = e; return { m: err.message } }",
+    "try { throw new Error('m') } catch (e) { let err = e; const last = err; return { m: last.message, n: err['message'] } }",
+    "try { throw new Error('m') } catch (e) { const o = { message: e.message }; return { m: o.message } }",
+  ],
   'callbacks in an expression': [
     'const xs = [1, 2, 3]; return { a: xs.filter((x) => x > 1).map((x) => x * 2) }',
     'const xs = [1, 2, 3]; return { a: xs.map((x) => x + 1).join("-"), n: xs.length }',
@@ -56,6 +95,7 @@ const BODIES: Record<string, string[]> = {
     'const log = []; const a = log.length > 0 && [1].map((x) => { log.push(x); return x }); return { a, log }',
     'const log = []; const a = log.length > 0 || [1].map((x) => { log.push(x); return x }); return { a, log }',
     'const o = { xs: null }; const ys = (o.xs ?? [1, 2]).map((x) => x + 1); return { ys, zs: o.xs ?? [1].map((x) => x) }',
+    'const [first, ...rest] = "xyz"; const [, ...more] = [1, 2, 3]; return { first, rest, more }',
     'const log = []; const f = (log.length ? [1].map((x) => { log.push("a"); return x }) : [2].map((x) => { log.push("b"); return x })); return { f, log }',
     'const log = []; [1].map((x) => x).length > 0 && log.push([2].map((x) => x)); return { log }',
   ],
@@ -228,6 +268,25 @@ describe('what would not do the same is refused', () => {
       'const T = Date.now()\nfunction f() { return { T } }',
     ])
       expect(() => transpile(source)).toThrow(/top-level variable is never run/)
+  })
+  it('a member of what may be a caught error, or something else', () => {
+    for (const body of [
+      "let last; try { Error('m') } catch (e) { last = e } return { m: last.message }",
+      "let last = { message: 'a' }; for (const x of [1, 2]) { if (last.message) { } try { Error('m') } catch (e) { last = e } } return { a: 1 }",
+      "try { Error('m') } catch (e) { e = { message: 'q' }; return { m: e.message } }",
+      "try { Error('m') } catch (e) { return { m: tell(e) } }",
+    ])
+      expect(() =>
+        transpile(
+          `function tell(e: any) { return e.message }\nfunction f() { ${body} }`
+        )
+      ).toThrow(/what a catch g(ave|ives)/)
+    // as the text it is, wherever it goes
+    for (const body of [
+      "let last = null; try { Error('m') } catch (e) { last = e } return { last }",
+      "try { Error('m') } catch (e) { return { m: same(e) } }",
+    ])
+      transpile(`function same(e: any) { return e }\nfunction f() { ${body} }`)
   })
   it("a caught error's other members", () => {
     expect(() =>
@@ -439,7 +498,16 @@ describe('generated programs', () => {
               'log.push(...log.slice(0, 2), n)',
             ])
       if (kind === 3) return `log.push(${expression(vars)})`
-      if (kind === 4) return `if (${test(vars)}) { ${deeper(loop, sw)} }`
+      if (kind === 4)
+        return next(3)
+          ? `if (${test(vars)}) { ${deeper(loop, sw)} }`
+          : `if (${test(vars)}) ${pick([
+              `log.push(${expression(vars)})`,
+              `n = ${pick(vars)} + h(log, 3)`,
+              ...(depth || loop || sw
+                ? []
+                : [`return Object.assign({ log }, { n, o })`]),
+            ])}; else ${say()}`
       if (kind === 5)
         return `if (${test(vars)}) { ${deeper(loop, sw)} } else { ${deeper(
           loop,

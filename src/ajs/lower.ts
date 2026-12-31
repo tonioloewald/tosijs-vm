@@ -54,7 +54,18 @@ const LOOPS = new Set([
 const MAX_COPIED = 10_000
 const LOGICAL_ASSIGNMENT = new Set(['??=', '||=', '&&='])
 
+/**
+ * Looks at a node that one `lower` may take, for each node of the program. Each is lowered once, and what is
+ * asked of it is asked a few times, so this is never met. It is here so that a mistake in that is refused, and
+ * can't hold a host: nothing limits a compiler from outside.
+ */
+const MAX_LOOKS = 100
+let looks = 0
+let looksLeft = Infinity
+
 const childrenOf = (node: Node): Node[] => {
+  looks++
+  if (--looksLeft < 0) throw new RangeError('Too much to work out')
   const out: Node[] = []
   for (const key in node) {
     if (key === 'loc' || key === 'typeAnnotation' || key === 'returnType')
@@ -183,33 +194,25 @@ const declaredIn = (statements: Node[]): Set<string> =>
       .flatMap((s) => s.declarations.flatMap((d: Node) => boundBy(d.id)))
   )
 
-/** Does evaluating this do anything a later or an earlier part could notice? */
-const mayChange = (node: Node, ours?: Set<string>): boolean =>
-  holds(node, (n) => {
-    if (n.type === 'AssignmentExpression' || n.type === 'UpdateExpression')
-      return !ours?.has((n.left ?? n.argument).name)
-    if (n.type === 'NewExpression' || n.type === 'ThrowStatement') return true
-    if (n.type !== 'CallExpression') return false
-    const callee = n.callee
-    if (callee.type === 'Identifier') return !PURE_CALLS.has(callee.name)
-    if (callee.type !== 'MemberExpression' || callee.computed) return true
-    if (
-      callee.object.type === 'Identifier' &&
-      PURE_NAMESPACES.has(callee.object.name)
-    )
-      return false
-    if (ours?.has(callee.object.name)) return false
-    return !READS_ONLY.has(callee.property.name)
-  })
+/** The names these assign. */
+const assignedIn = (nodes: Node[]): Set<string> => {
+  const out = new Set<string>()
+  const go = (n: Node): void => {
+    if (n.type === 'AssignmentExpression')
+      for (const name of boundBy(n.left)) out.add(name)
+    else if (n.type === 'UpdateExpression') out.add(n.argument.name)
+    childrenOf(n).forEach(go)
+  }
+  nodes.forEach(go)
+  return out
+}
 
-const assigns = (node: Node, names: Set<string>): boolean =>
-  holds(
-    node,
-    (n) =>
-      (n.type === 'AssignmentExpression' &&
-        boundBy(n.left).some((name) => names.has(name))) ||
-      (n.type === 'UpdateExpression' && names.has(n.argument.name))
-  )
+/** Every name in it, whatever it names. */
+const namesIn = (node: Node, out = new Set<string>()): Set<string> => {
+  if (node.type === 'Identifier') out.add(node.name)
+  for (const each of childrenOf(node)) namesIn(each, out)
+  return out
+}
 
 /** `node` with each free read of a name in `reads` replaced by what it gives. Undefined if it is assigned. */
 function substitute(
@@ -251,32 +254,78 @@ function substitute(
   return failed ? undefined : result
 }
 
-export function lower(functions: Node[], constants: Node[] = []): void {
-  const names = new Set<string>()
-  const collect = (node: Node): void => {
-    if (node.type === 'Identifier') names.add(node.name)
-    childrenOf(node).forEach(collect)
+/** Rewrites the functions' bodies. Gives how many nodes it looked at, for each that there was. */
+export function lower(functions: Node[], constants: Node[] = []): number {
+  try {
+    return lowered(functions, constants)
+  } finally {
+    looksLeft = Infinity
   }
-  functions.forEach(collect)
-  constants.forEach(collect)
+}
+
+function lowered(functions: Node[], constants: Node[]): number {
+  const names = new Set<string>()
+  looks = 0
+  for (const each of [...functions, ...constants]) namesIn(each, names)
+  const size = looks
+  looksLeft = MAX_LOOKS * (size + 100)
   /** The names made here: what happens to one is no one else's business. */
   const ours = new Set<string>()
+  /** By base, the number to try next: those before it are taken. */
+  const numbers = new Map<string, number>()
   /** A name nothing in the program uses. */
   const fresh = (base: string): string => {
     let name = base
-    for (let n = 2; names.has(name); n++) name = `${base}${n}`
+    let n = numbers.get(base) ?? 2
+    while (names.has(name)) name = `${base}${n++}`
+    numbers.set(base, n)
     names.add(name)
     ours.add(name)
     return name
+  }
+
+  const changing = new WeakMap<Node, boolean>()
+  const changingOther = new WeakMap<Node, boolean>()
+  /**
+   * Does evaluating this do anything a later or an earlier part could notice? `other`: to a thing that isn't
+   * one of ours. Asked of a node and then of the one around it, so what it was is kept.
+   */
+  const mayChange = (n: Node, other = false): boolean => {
+    if (!n) return false
+    const known = other ? changingOther : changing
+    let is = known.get(n)
+    if (is === undefined) {
+      is =
+        does(n, other) || childrenOf(n).some((each) => mayChange(each, other))
+      known.set(n, is)
+    }
+    return is
+  }
+  const does = (n: Node, other: boolean): boolean => {
+    if (n.type === 'AssignmentExpression' || n.type === 'UpdateExpression')
+      return !(other && ours.has((n.left ?? n.argument).name))
+    if (n.type === 'NewExpression' || n.type === 'ThrowStatement') return true
+    if (n.type !== 'CallExpression') return false
+    const callee = n.callee
+    if (callee.type === 'Identifier') return !PURE_CALLS.has(callee.name)
+    if (callee.type !== 'MemberExpression' || callee.computed) return true
+    if (
+      callee.object.type === 'Identifier' &&
+      PURE_NAMESPACES.has(callee.object.name)
+    )
+      return false
+    if (other && ours.has(callee.object.name)) return false
+    return !READS_ONLY.has(callee.property.name)
   }
 
   // ---- patterns ----
 
   /** A read of a member, no more than a few deep: cheap to write out wherever its name was used. */
   const isShort = (node: Node, depth = 0): boolean =>
-    node.type === 'Identifier' ||
+    (node.type === 'Identifier' && node.name.length < 50) ||
     (node.type === 'MemberExpression' &&
       depth < 3 &&
+      String(node.property.name ?? node.property.value).length < 50 &&
       isShort(node.object, depth + 1))
 
   /**
@@ -325,7 +374,10 @@ export function lower(functions: Node[], constants: Node[] = []): void {
           : each.type === 'RestElement'
           ? unpack(
               each.argument,
-              call(each, member(each, from, 'slice'), [literal(each, i)]),
+              // a list, of a string too
+              own(each, 'Array', 'from', [
+                call(each, member(each, from, 'slice'), [literal(each, i)]),
+              ]),
               kind,
               out
             )
@@ -361,37 +413,51 @@ export function lower(functions: Node[], constants: Node[] = []): void {
     return id(init, name)
   }
 
-  /** Could it matter that `own` runs before `earlier`, and not after it as written? */
-  const matters = (earlier: Node, own: Node[]): boolean => {
-    if (!earlier || earlier.type === 'Literal' || isFunction(earlier))
-      return false
-    // a variable holds what it held until it is assigned, whatever happens to its value
-    if (earlier.type === 'Identifier')
-      return own.some((each) => assigns(each, new Set([earlier.name])))
-    return mayChange(earlier) || own.some((each) => mayChange(each, ours))
-  }
-
   /**
    * Parts evaluated one after another. Where one needs statements before it, those before it that could tell
    * are put on a `const` first, so that everything happens in the order it was written.
    */
   const inOrder = (nodes: Node[], before: Node[], held: boolean): Node[] => {
     const out: Node[] = []
+    // Those not yet on a `const`, by what could tell: any statement, one that changes something, and for a
+    // variable, which holds what it held whatever happens to its value, one that assigns it.
+    let first: number[] = []
+    let second: number[] = []
+    const reads = new Map<string, number[]>()
     for (const node of nodes) {
-      const own: Node[] = []
+      const isSettled = !first.length && !second.length && !reads.size
+      const own: Node[] = isSettled ? before : []
       const isSpread = node?.type === 'SpreadElement'
       const made = value(isSpread ? node.argument : node, own, false, held)
-      if (own.length) {
-        out.forEach((earlier, i) => {
-          const inner =
-            earlier?.type === 'SpreadElement' ? earlier.argument : earlier
-          if (!matters(inner, own)) return
-          const kept = keep('value', inner, before)
-          out[i] = inner === earlier ? kept : { ...earlier, argument: kept }
-        })
-        before.push(...own)
+      if (!isSettled && own.length) {
+        const told = first
+        first = []
+        if (second.length && own.some((each) => mayChange(each, true))) {
+          told.push(...second)
+          second = []
+        }
+        if (reads.size)
+          for (const name of assignedIn(own)) {
+            told.push(...(reads.get(name) ?? []))
+            reads.delete(name)
+          }
+        for (const i of told.sort((a, b) => a - b)) {
+          const earlier = out[i]
+          out[i] =
+            earlier.type === 'SpreadElement'
+              ? {
+                  ...earlier,
+                  argument: keep('value', earlier.argument, before),
+                }
+              : keep('value', earlier, before)
+        }
+        for (const each of own) before.push(each)
       }
-      out.push(isSpread ? { ...node, argument: made } : made)
+      const i = out.push(isSpread ? { ...node, argument: made } : made) - 1
+      if (!made || made.type === 'Literal' || isFunction(made)) continue
+      if (made.type !== 'Identifier') (mayChange(made) ? first : second).push(i)
+      else if (reads.has(made.name)) reads.get(made.name)!.push(i)
+      else if (!ours.has(made.name)) reads.set(made.name, [i])
     }
     return out
   }
@@ -883,13 +949,15 @@ export function lower(functions: Node[], constants: Node[] = []): void {
           if (each.id.type !== 'Identifier' && init && node.kind !== 'var') {
             if (init.type !== 'Identifier') {
               source = id(each.id, fresh('value'))
-              reads.push(declare(each, 'const', source.name, init))
+              own.push(declare(each, 'const', source.name, init))
             }
+            // (`init` is lowered, and not to be again)
             if (unpack(each.id, source, node.kind, reads)) {
               out.push(...own, ...reads.flatMap(statement))
               continue
             }
           }
+          if (source !== init) own.pop()
           out.push(...own, {
             ...node,
             declarations: [{ ...each, init }],
@@ -949,7 +1017,7 @@ export function lower(functions: Node[], constants: Node[] = []): void {
             operator === '=',
             LOGICAL_ASSIGNMENT.has(operator)
           )
-          if (operator !== '=' && matters(left, before)) {
+          if (operator !== '=' && assignedIn(before).has(left.name)) {
             // `x += f()` reads x, and then calls
             const name = fresh('value')
             return [
@@ -1497,7 +1565,7 @@ export function lower(functions: Node[], constants: Node[] = []): void {
     if (node.cases.some((c: Node) => c.test && c.test.type !== 'Literal'))
       return refused
     const before: Node[] = []
-    let on = value(node.discriminant, before)
+    let on = node.discriminant
     if (on.type !== 'Identifier' && on.type !== 'Literal') {
       const name = fresh('on')
       before.push(declare(node.discriminant, 'const', name, on))
@@ -1514,29 +1582,29 @@ export function lower(functions: Node[], constants: Node[] = []): void {
       chain = [when(node, test, group.body, chain)]
     }
     if (otherwise && groups.length === 1) chain = [block(node, chain)]
+    // `raw`: the loop it stands in lowers what it is made of. Each is lowered once
     const all = [...before, ...chain]
-    return raw
-      ? all
-      : all.flatMap((s, i) => (i < before.length ? [s] : statement(s)))
+    return raw ? all : all.flatMap(statement)
   }
 
   // ---- the program ----
 
+  const byName = new Map(
+    constants.map((each) => [each.declarations[0].id.name, each])
+  )
   for (const fn of functions) {
     const own = declaredIn(fn.body.body)
     for (const name of fn.params.flatMap((p: Node) => boundBy(p))) own.add(name)
     const needed = new Set<Node>()
     const need = (node: Node): void => {
-      for (const each of constants) {
-        const [name] = boundBy(each.declarations[0].id)
-        if (own.has(name) || needed.has(each)) continue
-        if (!holds(node, (n) => n.type === 'Identifier' && n.name === name))
-          continue
+      for (const name of namesIn(node)) {
+        const each = byName.get(name)
+        if (!each || own.has(name) || needed.has(each)) continue
         needed.add(each)
         need(each.declarations[0].init)
       }
     }
-    need(fn.body)
+    if (byName.size) need(fn.body)
     fn.body = {
       ...fn.body,
       body: statements([
@@ -1545,6 +1613,7 @@ export function lower(functions: Node[], constants: Node[] = []): void {
       ]),
     }
   }
+  return looks / size
 }
 
 /**
@@ -1566,11 +1635,13 @@ export function constantsOf(program: Node): {
     node.type === 'TemplateElement'
       ? childrenOf(node).every(isFixed)
       : node.type === 'Identifier' && known.has(node.name)
-  /** Is every mention of `name` a read of one of its members, a turn of a loop, or a method that only reads? */
+  /** Names with a mention that isn't a read of a member, a turn of a loop, or a method that only reads. */
+  let others: Set<string> | undefined
   const isOnlyRead = (name: string): boolean => {
-    let ok = true
+    if (others) return !others.has(name)
+    const found = (others = new Set<string>())
     const go = (node: Node, by?: Node, above?: Node): void => {
-      if (node.type === 'Identifier' && node.name === name) {
+      if (node.type === 'Identifier') {
         const isDeclared = by?.type === 'VariableDeclarator' && by.id === node
         const isKey =
           by?.type === 'Property' &&
@@ -1603,12 +1674,12 @@ export function constantsOf(program: Node): {
           !isLooped &&
           !isListed
         )
-          ok = false
+          found.add(node.name)
       }
       for (const child of childrenOf(node)) go(child, node, by)
     }
     go(program)
-    return ok
+    return !found.has(name)
   }
   for (const node of program.body) {
     if (node.type !== 'VariableDeclaration' || node.kind !== 'const') continue

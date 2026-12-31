@@ -1,10 +1,11 @@
 /** The compiler: `transpile` turns a program into what the VM runs. */
-import { sourceBytesOver } from '../vm/admission'
+import { sourceBytesOver, unknownOption } from '../vm/admission'
 import type { SeqNode } from '../builder'
-import type {
-  TranspileOptions,
-  TranspileResult,
-  FunctionSignature,
+import {
+  TranspileError,
+  type TranspileOptions,
+  type TranspileResult,
+  type FunctionSignature,
 } from './types'
 import { docOf, extractFunctions } from './source'
 import { parse, type Parsed } from './parse'
@@ -25,6 +26,8 @@ export function transpile(
   source: string,
   options: TranspileOptions = {}
 ): TranspileResult {
+  const wrong = unknownOption(options, Object.keys(OPTIONS))
+  if (wrong) throw new Error(`transpile: ${wrong}`)
   const maxSourceBytes = options.maxSourceBytes
   if (maxSourceBytes !== undefined) {
     const over = sourceBytesOver(source, maxSourceBytes)
@@ -33,6 +36,35 @@ export function transpile(
         `Source is ${over} bytes, over the ${maxSourceBytes}-byte limit (maxSourceBytes).`
       )
   }
+  try {
+    return compiled(source, options)
+  } catch (e) {
+    // A chain of thousands (`a + a + …`) is as deep as it is long, and the stack is the engine's: how deep it
+    // goes differs. (Nesting is limited where it is read, `MAX_DEPTH`.)
+    if (!(e instanceof RangeError)) throw e
+    throw new TranspileError(
+      'This program has something too long or too deep to compile, such as a chain of thousands of operators: ' +
+        'give parts of it names',
+      { line: 1, column: 0 },
+      source,
+      options.filename
+    )
+  }
+}
+
+const OPTIONS: Record<keyof Required<TranspileOptions>, true> = {
+  parsed: true,
+  anyResult: true,
+  maxSourceBytes: true,
+  atoms: true,
+  missingAtom: true,
+  builders: true,
+  globals: true,
+  schemas: true,
+  filename: true,
+}
+
+function compiled(source: string, options: TranspileOptions): TranspileResult {
   const parsed =
     (options.parsed as Parsed | undefined) ?? parse(source, options.filename)
   const shared = constantsOf(parsed.ast)

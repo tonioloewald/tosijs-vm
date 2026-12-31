@@ -3,7 +3,7 @@
  * text that closes the function it is put in is refused, and an error says where in the CALLER's text it is.
  */
 import { describe, it, expect } from 'bun:test'
-import { Eval, SafeFunction } from '../index'
+import { Eval, SafeFunction, transpile } from '../index'
 
 const Line = {
   type: 'object',
@@ -114,5 +114,60 @@ describe('SafeFunction', () => {
     await expect(
       SafeFunction({ body: 'return a', params: ['{ a }'] })
     ).rejects.toThrow(/A parameter of a SafeFunction is a name/)
+  })
+})
+
+describe('what is a program, and what is a snippet', () => {
+  const total = 'function total(n: number): number { return n * RATE }'
+  for (const code of [
+    `const RATE = 2\n${total}`,
+    `// the rate\n/* it is fixed */ const RATE = 2;${total}`,
+    `type N = number\nconst RATE = 2\n${total}`,
+    `const NAMES = { a: '}' }, RATE = 2\n\nasync ${total.replace(
+      ': number {',
+      ': Promise<number> {'
+    )}`,
+    `const S = \`\${1 + 1} function\`; const RATE = 2\n${total}`,
+  ])
+    it(`a program: ${code.slice(0, 40).replaceAll('\n', ' ')}…`, async () => {
+      expect(await Eval({ code, args: { n: 3 } })).toMatchObject({ result: 6 })
+    })
+  for (const code of [
+    'const n = 3; return n * 2',
+    "const s = 'function'; return s.length - 2",
+    'const xs = [1, 2]; return xs.map((x) => x * 3)[1]',
+  ])
+    it(`a snippet: ${code}`, async () => {
+      expect(await Eval({ code })).toMatchObject({ result: 6 })
+    })
+  it('a result from `finally` is one like any other', async () => {
+    expect(
+      await Eval({ code: 'try { return 1 } finally { return 2 }' })
+    ).toMatchObject({ result: 2 })
+  })
+})
+
+describe('an option we do not know is refused, and a limit holds', () => {
+  it('in each entry', async () => {
+    const wrong = { fule: 1 } as any
+    expect((await Eval({ code: '1', ...wrong })).error?.message).toMatch(
+      /unknown option 'fule': did you mean 'fuel'/
+    )
+    expect(SafeFunction({ body: 'return 1', ...wrong })).rejects.toThrow(
+      /unknown option 'fule'/
+    )
+    expect(() =>
+      transpile('function f() { return {} }', { maxSourceByte: 1 } as any)
+    ).toThrow(/unknown option 'maxSourceByte': did you mean 'maxSourceBytes'/)
+  })
+  it('maxHeapBytes', async () => {
+    const limits = { fuel: 100_000, maxHeapBytes: 1024 * 1024 }
+    const body = "const s = 'x'.repeat(4000000); return s.length"
+    expect((await Eval({ code: body, ...limits })).error?.message).toBeDefined()
+    const fn = await SafeFunction({ body, ...limits })
+    expect((await fn()).error?.message).toBeDefined()
+    expect(
+      await Eval({ code: body, ...limits, maxHeapBytes: 20_000_000 })
+    ).toMatchObject({ result: 4_000_000 })
   })
 })

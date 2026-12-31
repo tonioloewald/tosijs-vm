@@ -161,6 +161,9 @@ try { E } finally { E }
 try { E } catch (P) { E }
 try { E } catch { E }
 try { E } catch (e) { const x = e.stack }
+try { E } catch (e) { let N = e; N = E; const x = N.message }
+try { E } catch (e) { e = E; const x = e.message }
+try { E } catch (e) { const x = tells(e) }
 while ({ [E]: E }) {}
 while (o.map((x) => E)) {}
 while (helper(E)) {}
@@ -343,7 +346,7 @@ function attempt(row: string, program: string, options: any): void {
 }
 
 const body = (statement: string) =>
-  `function helper(a) { return a }\nfunction f(o) {\n  let i = 0\n  ${statement}\n  return { i }\n}`
+  `function helper(a) { return a }\nfunction tells(e) { return e.message }\nfunction f(o) {\n  let i = 0\n  ${statement}\n  return { i }\n}`
 
 for (const [kind, lines] of [
   ['statement', STATEMENTS],

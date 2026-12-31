@@ -683,7 +683,7 @@ instrumented.
   and an insertion is checked before it happens, so a refused value is never left inside a
   structure.
 - **A declared `inputSchema` is validated before the run, on a capped budget.** The transpiler
-  derives an agent's `inputSchema` from its parameter examples. Validation runs
+  derives an agent's `inputSchema` from its parameters' types. Validation runs
   before the run's timer exists, so it is capped at 1M argument paths and 1e8 (schema nodes ×
   paths), whatever the fuel. Past either, the run is refused with `Arguments too large to validate
   against the inputSchema …`: validate in the host, or pass smaller arguments. What the check

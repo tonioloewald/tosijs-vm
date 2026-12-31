@@ -6,7 +6,11 @@
 
 import { AgentVM, type AgentVMOptions } from '../vm/vm'
 import { ATOM_CAPABILITY } from '../vm/atom-capabilities'
-import { sourceBytesOver, DEFAULT_MAX_SOURCE_BYTES } from '../vm/admission'
+import {
+  sourceBytesOver,
+  DEFAULT_MAX_SOURCE_BYTES,
+  unknownOption,
+} from '../vm/admission'
 import { transpile } from './core'
 import { admitsUndefined } from './json-schema'
 import { parse, type Parsed } from './parse'
@@ -110,6 +114,7 @@ function wrapReturnValues(node: any): void {
   if (node.body) wrapReturnValues(node.body)
   if (node.try) wrapReturnValues(node.try)
   if (node.catch) wrapReturnValues(node.catch)
+  if (node.finally) wrapReturnValues(node.finally)
 }
 
 /** Ops whose `steps` are a callback body, with a `return` of their own — unless marked
@@ -142,7 +147,7 @@ export interface SafeCapabilities {
    *
    * `init` is chosen by the guest, after the VM admits its shape (http/https, GET/HEAD unless
    * `fetchPolicy.methods` allows more, a closed header list). Your fetch owns the destination:
-   * check the hostname, or set `fetchPolicy.domains`. See guides/safe-eval.md for a complete one.
+   * check the hostname, or set `fetchPolicy.domains`.
    *
    * This used to be typed `typeof globalThis.fetch`, which invited exactly that call, and the
    * README's own example made it (0.14.0 docs review). TypeScript cannot forbid it —
@@ -300,12 +305,32 @@ function isProgram(code: string): boolean {
   }
   const word = (i: number) =>
     first[i]?.kind === 'name' ? first[i].text : undefined
-  return (
-    word(0) === 'function' ||
-    (word(0) === 'async' && word(1) === 'function') ||
-    word(0) === 'interface' ||
-    (word(0) === 'type' && word(1) !== undefined)
-  )
+  if (word(0) === 'interface' || (word(0) === 'type' && word(1) !== undefined))
+    return true
+  // It has a function of its own, a statement outside every bracket. (A snippet has none: AJS has no function
+  // inside a function.) Constants and comments may come first
+  let depth = 0
+  return first.some((t, i) => {
+    if (t.kind === 'template') {
+      // a piece of it, from one hole to the next
+      depth += (t.tail ? 0 : 1) - (t.head ? 0 : 1)
+      return false
+    }
+    if (t.kind === 'punct') {
+      if ('([{'.includes(t.text)) depth++
+      else if (')]}'.includes(t.text)) depth--
+      return false
+    }
+    if (depth !== 0 || word(i) !== 'function') return false
+    const before = first[word(i - 1) === 'async' ? i - 2 : i - 1]
+    const opening = word(i - 1) === 'async' ? first[i - 1] : t
+    return (
+      !before ||
+      (before.kind === 'punct' &&
+        (before.text === ';' || before.text === '}')) ||
+      (opening.newline && before.text !== '=' && before.text !== '=>')
+    )
+  })
 }
 
 /** The program gives its result in a box, so that it may be any value and not only an object. */
@@ -341,10 +366,12 @@ export interface EvalOptions {
   schemas?: Record<string, unknown>
   /** Fuel budget (default: 1000) */
   fuel?: number
-  /** Timeout in milliseconds (default: fuel * 10) */
+  /** Timeout in milliseconds, for the whole run (default: a minute, or more where an atom may take longer) */
   timeoutMs?: number
   /** Nested levels a value may have crossing in or out (`vm.run`'s `maxDepth`; default 2,000) */
   maxDepth?: number
+  /** The most a program may hold at once, in bytes (`vm.run`'s `maxHeapBytes`; default 24 MB). */
+  maxHeapBytes?: number
   /** Capabilities to inject (fetch, console, etc.) */
   capabilities?: SafeCapabilities
   /**
@@ -372,6 +399,37 @@ export interface EvalOptions {
 }
 
 export { DEFAULT_MAX_SOURCE_BYTES }
+
+/** What both take. An option we don't know is refused: a limit that is misspelt, or isn't one, was ignored. */
+const SHARED_OPTIONS = {
+  schemas: true,
+  fuel: true,
+  timeoutMs: true,
+  maxDepth: true,
+  maxHeapBytes: true,
+  capabilities: true,
+  coreAtoms: true,
+  fetchPolicy: true,
+  maxSourceBytes: true,
+  argsMaxBytes: true,
+} as const
+const EVAL_OPTIONS: Record<keyof Required<EvalOptions>, true> = {
+  ...SHARED_OPTIONS,
+  code: true,
+  args: true,
+  context: true,
+}
+const SAFE_FUNCTION_OPTIONS: Record<keyof Required<SafeFunctionOptions>, true> =
+  {
+    ...SHARED_OPTIONS,
+    body: true,
+    params: true,
+    returns: true,
+  }
+function knowsOptions(what: string, options: object, known: object): void {
+  const wrong = unknownOption(options, Object.keys(known))
+  if (wrong) throw new Error(`${what}: ${wrong}`)
+}
 
 /**
  * Refuses source over the limit before anything reads it. Bytes, not `length`: they are what a sender sends.
@@ -403,6 +461,7 @@ export async function Eval(options: EvalOptions): Promise<{
     fuel = 1000,
     timeoutMs,
     maxDepth,
+    maxHeapBytes,
     capabilities = {},
     maxSourceBytes = DEFAULT_MAX_SOURCE_BYTES,
     argsMaxBytes,
@@ -413,6 +472,7 @@ export async function Eval(options: EvalOptions): Promise<{
   try {
     // First, and inside the try: nothing looks at the source before its length is known, and `Eval` gives an
     // error rather than throwing one.
+    knowsOptions('Eval', options, EVAL_OPTIONS)
     if (typeof code !== 'string') throw new Error('Eval code must be a string')
     checkSourceSize(code, maxSourceBytes, 'Eval source')
     const granted = withSystemSources(capabilities)
@@ -460,6 +520,7 @@ export async function Eval(options: EvalOptions): Promise<{
       fuel,
       timeoutMs,
       maxDepth,
+      maxHeapBytes,
       capabilities: granted,
       argsMaxBytes,
       context: fetchContext(fetchPolicy),
@@ -498,10 +559,12 @@ export interface SafeFunctionOptions {
   schemas?: Record<string, unknown>
   /** Fuel budget per invocation (default: 1000) */
   fuel?: number
-  /** Timeout in milliseconds (default: fuel * 10) */
+  /** Timeout in milliseconds, for the whole run (default: a minute, or more where an atom may take longer) */
   timeoutMs?: number
   /** Nested levels a value may have crossing in or out (`vm.run`'s `maxDepth`; default 2,000) */
   maxDepth?: number
+  /** The most a program may hold at once, in bytes (`vm.run`'s `maxHeapBytes`; default 24 MB). */
+  maxHeapBytes?: number
   /** Capabilities to inject (fetch, console, etc.) */
   capabilities?: SafeCapabilities
   /**
@@ -543,6 +606,7 @@ export async function SafeFunction(options: SafeFunctionOptions): Promise<
     fuel = 1000,
     timeoutMs,
     maxDepth,
+    maxHeapBytes,
     capabilities = {},
     maxSourceBytes = DEFAULT_MAX_SOURCE_BYTES,
     argsMaxBytes,
@@ -550,6 +614,7 @@ export async function SafeFunction(options: SafeFunctionOptions): Promise<
     coreAtoms,
   } = options
 
+  knowsOptions('SafeFunction', options, SAFE_FUNCTION_OPTIONS)
   const granted = withSystemSources(capabilities)
   const vm = getVM(coreAtoms, granted, fetchPolicy)
 
@@ -591,6 +656,7 @@ export async function SafeFunction(options: SafeFunctionOptions): Promise<
         fuel,
         timeoutMs,
         maxDepth,
+        maxHeapBytes,
         capabilities: granted,
         argsMaxBytes,
         context: fetchContext(fetchPolicy),

@@ -622,19 +622,18 @@ function transformVariableDeclaration(
         isConst
       )
 
-      if (step) {
-        steps.push(step)
-      } else if (resultVar !== name) {
-        // Simple value assignment
-        steps.push({
-          op: opName,
-          key: name,
-          value: resultVar,
-        })
-      }
+      // (without a step it is the value: `const x = 'x'` is a text, and was taken for the name)
+      steps.push(step ?? { op: opName, key: name, value: resultVar })
 
       // Track variable type
-      ctx.locals.set(name, variableOf(folded ? undefined : declarator.init))
+      ctx.locals.set(
+        name,
+        folded
+          ? { kind: 'any' }
+          : isCaught(declarator.init, ctx)
+          ? { kind: 'any', caught: true }
+          : variableOf(declarator.init)
+      )
       if (isConst) (ctx.consts ??= new Set()).add(name)
       // A const keeps what it was built as, for later chains; a `let` may be assigned again,
       // so it is only the data it holds. Either way a new declaration shadows an outer built.
@@ -1305,6 +1304,7 @@ function transformAssignment(
       ctx.filename
     )
 
+  noteAssigned(name, right, expr, ctx)
   if (step) {
     const st = step as any
     // A pure expression: `varSet name <expr>` → `varAssign name <expr>`.
@@ -1327,6 +1327,13 @@ function transformAssignment(
   }
 }
 
+/** The steps of a statement that stands as a body, in braces or not: one statement may be several steps. */
+function stepsOf(stmt: Statement, ctx: TransformContext): BaseNode[] {
+  if (stmt.type === 'BlockStatement') return transformBlock(stmt, ctx)
+  const steps = transformStatement(stmt, ctx)
+  return !steps ? [] : Array.isArray(steps) ? steps : [steps]
+}
+
 /**
  * Transform if statement
  */
@@ -1338,28 +1345,12 @@ function transformIfStatement(
   const condition = expressionToExprNode(stmt.test, ctx)
 
   // Transform then branch
-  const thenSteps =
-    stmt.consequent.type === 'BlockStatement'
-      ? transformBlock(
-          stmt.consequent as BlockStatement,
-          createChildContext(ctx)
-        )
-      : ([transformStatement(stmt.consequent, ctx)].filter(
-          Boolean
-        ) as BaseNode[])
+  const thenSteps = stepsOf(stmt.consequent, createChildContext(ctx))
 
   // Transform else branch if present
   let elseSteps: BaseNode[] | undefined
   if (stmt.alternate) {
-    elseSteps =
-      stmt.alternate.type === 'BlockStatement'
-        ? transformBlock(
-            stmt.alternate as BlockStatement,
-            createChildContext(ctx)
-          )
-        : ([transformStatement(stmt.alternate, ctx)].filter(
-            Boolean
-          ) as BaseNode[])
+    elseSteps = stepsOf(stmt.alternate, createChildContext(ctx))
   }
 
   return {
@@ -1379,10 +1370,7 @@ function transformWhileStatement(
 ): BaseNode {
   const condition = expressionToExprNode(stmt.test, ctx)
 
-  const body =
-    stmt.body.type === 'BlockStatement'
-      ? transformBlock(stmt.body as BlockStatement, createChildContext(ctx))
-      : ([transformStatement(stmt.body, ctx)].filter(Boolean) as BaseNode[])
+  const body = stepsOf(stmt.body, createChildContext(ctx))
 
   return {
     op: 'while',
@@ -1445,12 +1433,7 @@ function transformForOfStatement(
   childCtx.locals.set(varName, { kind: 'any' })
 
   // Transform body
-  const steps =
-    stmt.body.type === 'BlockStatement'
-      ? transformBlock(stmt.body as BlockStatement, childCtx)
-      : ([transformStatement(stmt.body, childCtx)].filter(
-          Boolean
-        ) as BaseNode[])
+  const steps = stepsOf(stmt.body, childCtx)
 
   // `loop: true`: a for...of BODY is not a callback. `map` runs both, and gave a loop body
   // callback semantics, so a `return` inside the loop returned from an imagined callback and
@@ -1469,24 +1452,90 @@ function transformForOfStatement(
 const isCaught = (node: any, ctx: TransformContext): boolean =>
   node?.type === 'Identifier' && lookupVariable(node.name, ctx)?.caught === true
 
+const OF_AN_ERROR = new Set(['message', 'name', 'stack', 'cause', 'code'])
+
+/** Says more of the variable `name`, where it is declared. */
+function note(
+  name: string,
+  more: Partial<TypeDescriptor>,
+  ctx: TransformContext
+): void {
+  for (let c: TransformContext | undefined = ctx; c; c = c.parent) {
+    const known = c.locals.get(name)
+    if (known) return void c.locals.set(name, { ...known, ...more })
+  }
+}
+
+const errorReads = new WeakMap<object, Set<string>>()
+/** The names of which a function reads `.message`, or another member an error has. Asked at each call of it. */
+function readAsErrors(fn: object): Set<string> {
+  const known = errorReads.get(fn)
+  if (known) return known
+  const out = new Set<string>()
+  const go = (node: any): void => {
+    if (!node || typeof node !== 'object') return
+    if (Array.isArray(node)) return node.forEach(go)
+    if (
+      node.type === 'MemberExpression' &&
+      node.object.type === 'Identifier' &&
+      OF_AN_ERROR.has(node.computed ? node.property.value : node.property.name)
+    )
+      out.add(node.object.name)
+    for (const key in node) if (key !== 'loc') go(node[key])
+  }
+  go(fn)
+  errorReads.set(fn, out)
+  return out
+}
+
+/** Reading `.message` of what may be an error's text, or may be something else, has no one answer. */
+function mixedError(name: string, node: any, ctx: TransformContext): never {
+  throw new TranspileError(
+    `'${name}' may hold what a catch gave, which is the error's message and has no members. Use '${name}' ` +
+      `as the text, and give anything else a variable of its own.`,
+    getLocation(node),
+    ctx.source,
+    ctx.filename
+  )
+}
+
+/** After `name = right`: does the variable hold what was caught? */
+function noteAssigned(
+  name: string,
+  right: Expression,
+  node: any,
+  ctx: TransformContext
+): void {
+  const held = lookupVariable(name, ctx)
+  if (!held || isCaught(right, ctx) === (held.caught === true)) return
+  if (held.readAsError) mixedError(name, node, ctx)
+  note(name, { caught: undefined, mayBeCaught: true }, ctx)
+}
+
 /**
  * `e.message`, of a caught `e`, is `e`: the message is what is caught. It read a member of a string, which is
  * undefined, in the handler every TypeScript author writes. Another member of it is refused.
  */
 function ofCaught(node: any, ctx: TransformContext): Expression | undefined {
-  if (node.type !== 'MemberExpression' || node.computed) return undefined
+  if (
+    node.type !== 'MemberExpression' ||
+    node.object.type !== 'Identifier' ||
+    !OF_AN_ERROR.has(node.computed ? node.property.value : node.property.name)
+  )
+    return undefined
+  const held = lookupVariable(node.object.name, ctx)
+  if (held?.mayBeCaught) mixedError(node.object.name, node, ctx)
+  if (held) note(node.object.name, { readAsError: true }, ctx)
   if (!isCaught(node.object, ctx)) return undefined
-  const name = node.property.name
+  const name = node.computed ? node.property.value : node.property.name
   if (name === 'message') return node.object
-  if (['name', 'stack', 'cause', 'code'].includes(name))
-    throw new TranspileError(
-      `What a catch gives is the error's message, a string, so it has no '${name}'. Its message is ` +
-        `${renderForFix(node.object)}, and the step that failed is errorOp.`,
-      getLocation(node),
-      ctx.source,
-      ctx.filename
-    )
-  return undefined
+  throw new TranspileError(
+    `What a catch gives is the error's message, a string, so it has no '${name}'. Its message is ` +
+      `${renderForFix(node.object)}, and the step that failed is errorOp.`,
+    getLocation(node),
+    ctx.source,
+    ctx.filename
+  )
 }
 
 /**
@@ -2055,6 +2104,20 @@ function transformCallExpression(
   // node), so call sites stay tiny and recursion is just a runtime loop.
   if (ctx.helpers?.has(funcName)) {
     const paramNames = ensureHelperTransformed(funcName, ctx, expr)
+    expr.arguments.forEach((arg, i) => {
+      if (!isCaught(arg, ctx)) return
+      const param: any = ctx.helpers!.get(funcName)!.params[i]
+      const name = param?.left?.name ?? param?.name
+      if (name && readAsErrors(ctx.helpers!.get(funcName)!).has(name))
+        throw new TranspileError(
+          `'${funcName}' reads a member of '${name}' as of an error, and what a catch gives is the error's ` +
+            `message, a string. Pass { message: ${renderForFix(arg)} }, or ` +
+            `have '${funcName}' take the text.`,
+          getLocation(expr),
+          ctx.source,
+          ctx.filename
+        )
+    })
     const argExprs = expr.arguments.map((arg) =>
       expressionToValue(arg as Expression, ctx)
     )

@@ -35,8 +35,11 @@ export function admitsUndefined(type: TypeDescriptor): boolean {
 /** The values of a choice, with a type beside each `enum`: `undefined` passes an `enum` that stands alone. */
 function choice(values: readonly unknown[]): JSONSchemaObject {
   const byType = new Map<string, unknown[]>()
-  for (const value of values)
-    byType.set(typeof value, [...(byType.get(typeof value) ?? []), value])
+  for (const value of values) {
+    const of = byType.get(typeof value)
+    if (of) of.push(value)
+    else byType.set(typeof value, [value])
+  }
   const branches = [...byType].map(([type, of]) => ({ type, enum: of }))
   return branches.length === 1 ? branches[0] : { anyOf: branches }
 }

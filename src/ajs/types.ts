@@ -12,6 +12,10 @@ import type { SeqNode } from '../builder'
 export interface TypeDescriptor {
   /** of a `catch`'s name: it holds the error's message */
   caught?: true
+  /** @internal It was given what was caught, and may hold something else. */
+  mayBeCaught?: true
+  /** @internal A member an error has was read of it. */
+  readAsError?: true
   kind:
     | 'string'
     | 'number'

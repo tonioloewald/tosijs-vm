@@ -78,7 +78,8 @@ function prices(skus: string[]) {
 
 ## What differs from TypeScript
 
-- **What a `catch` gives is the error's message**, a string. `e.message` is that too; it has no `stack`.
+- **What a `catch` gives is the error's message**, a string. `e.message` is that too; it has no `stack`. Put in an
+  object or given to a helper, it is that string: pass `e.message` where that is what you mean.
 - **`==` converts nothing**: it is `===`.
 - **`sort()` takes no comparator.** It sorts as text, as JavaScript's does without one: 10 comes before 9.
 - **No regular expressions.** Use string methods, or the atoms of `tosijs-vm/pattern`.

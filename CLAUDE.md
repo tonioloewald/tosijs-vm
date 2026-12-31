@@ -12,9 +12,8 @@ tosijs-schema's computed types and the rest of the ecosystem's security model st
 one goal, in the owner's words: *"I want AJS, and specifically the AST-executing virtual machine, to be
 rock solid."*
 
-The plan is board card [#5978](https://virta.tosijs.net/?5978): the VM first (this repo), then a small
-parser of our own that reads programs written in a subset of TypeScript, then the projects that use the
-old VM move here.
+The plan is board card [#5978](https://virta.tosijs.net/?5978): the VM, then the compiler, then the projects that
+use the old VM move here.
 
 ## Rules that are decided
 
@@ -48,7 +47,8 @@ old VM move here.
   test fails until you add it there with the reason it is safe. Don't widen a bound or add an entry to
   make a test pass without asking what it found.
 
-Read a test file's header before editing it, for what it guards: if one goes red, the change broke a promise, and updating the expectation is almost always the wrong move.
+Read a test file's header before editing it, for what it guards. If one goes red, the change broke a promise:
+updating the expectation is almost always wrong.
 
 - **A bug gets a failing test first.** Build it from `transpile()` output wherever the compiler can
   express the program; hand-build only what it can't, and say so in the row.
@@ -103,7 +103,7 @@ bun test                    # the suite, about 10 minutes. Run nothing heavy bes
 bun run typecheck
 bun run format              # prettier; format:check looks
 bun run site                # the doc site into .site/; --serve also serves it. docs/ is its SOURCE
-bun run build:emoji-ranges  # regenerate src/vm/emoji-ranges.ts from the engine's Unicode data
+bun run build:emoji-ranges  # and build:identifier-ranges: tables from the engine's Unicode data
 bun run release:ready       # records a run of the suite; commit it alone, tag that
 ```
 
