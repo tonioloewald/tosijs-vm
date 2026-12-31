@@ -1,14 +1,14 @@
 {
   "version": "0.1.0-rc.0",
-  "tree": "3c8e475848915c692d7a95b4e976399eec964c58",
-  "commit": "295638d871467c74641346647ddcae31135e40a6",
+  "tree": "60a9350a6b76471ebaf0f6439cfffbbe18e6ffcc",
+  "commit": "1cf52b91ea4de9ade8db1f93374799b6b34e8885",
   "bun": "1.4.2",
   "lanes": {
-    "test:full": {
+    "test": {
       "command": "bun run build && bun test",
       "exitCode": 0,
-      "durationMs": 548724,
-      "tail": "src/use-cases/optimization.test.ts:\n\n 4043 pass\n 0 fail\n 108862 expect() calls\nRan 4043 tests across 198 files. [547.70s]"
+      "durationMs": 548391,
+      "tail": "src/use-cases/optimization.test.ts:\n\n 4043 pass\n 0 fail\n 108862 expect() calls\nRan 4043 tests across 198 files. [547.32s]"
     }
   },
   "shipped": {
@@ -46,7 +46,7 @@
     "dist/vm/vm.d.ts": "fdd64e75fefdbd45245723ed6f18aaf4210d758d66ab8d668160c48a4a58d604",
     "docs/vm-budgets.md": "9fda2cb4eb3ac116725e806ae0b5e07ecfce48908ae9f37cd5c116bd9179f09c",
     "llms.txt": "ae8760b057c402470a8d2b3a548725bc8bdce5bc945fe3aeeaa816ba016270b0",
-    "package.json": "1002cc104b1c2c683fc285ac5cf7ee08e5c4ad452a1f101c1fa33df661a933d3",
+    "package.json": "622782007eadd4d6533d5e7e6b0be5a0cb2d48bc5e2635dcb7b36097691a1dd2",
     "src/builder.ts": "d01f6308ebbb95b2b2602948336f8551a567185c042ec05b17908cf3d83ad912",
     "src/forbidden-keys.ts": "37549c205872d9e872acabb834c4cb49a6bced6a9c0171977235ef2b2ec7ac6c",
     "src/pattern/index.ts": "4618ffa5e0e4aef1bcb28e5260bb9f7beb235bdf1e6e0c6e64860460f2287c0d",
