@@ -9,6 +9,7 @@ import type {
 import { docOf, extractFunctions } from './source'
 import { parse, type Parsed } from './parse'
 import { contractsOf } from './types-of'
+import { constantsOf, lower } from './lower'
 import { transformFunction } from './emit'
 import { admitsUndefined, typeDescriptorToJSONSchema } from './json-schema'
 
@@ -34,8 +35,14 @@ export function transpile(
   }
   const parsed =
     (options.parsed as Parsed | undefined) ?? parse(source, options.filename)
-  const { entry, helpers } = extractFunctions(parsed.ast, options.filename)
+  const shared = constantsOf(parsed.ast)
+  const { entry, helpers } = extractFunctions(
+    parsed.ast,
+    options.filename,
+    shared.statements
+  )
   const contracts = contractsOf(parsed, entry, helpers.values(), options)
+  lower([...helpers.values(), entry], shared.constants)
   const { ast, signature, warnings } = transformFunction(
     entry,
     source,

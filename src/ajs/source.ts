@@ -21,7 +21,9 @@ import { SyntaxError } from './types'
  */
 export function extractFunctions(
   ast: Program,
-  filename?: string
+  filename?: string,
+  /** top-level variables every function that reads one gets (`lower.ts`) */
+  constants: ReadonlySet<unknown> = new Set()
 ): { entry: FunctionDeclaration; helpers: Map<string, FunctionDeclaration> } {
   // Top-level construct checks (same as validateSingleFunction)
   for (const node of ast.body) {
@@ -65,6 +67,7 @@ export function extractFunctions(
     if (
       node.type !== 'FunctionDeclaration' &&
       node.type !== 'EmptyStatement' &&
+      !constants.has(node) &&
       !(node.type === 'ExpressionStatement' && (node as any).directive)
     ) {
       throw new SyntaxError(

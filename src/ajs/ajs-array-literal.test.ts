@@ -154,7 +154,7 @@ describe('the messages', () => {
     let message = ''
     try {
       transpile(
-        `function f(${SIG}) {\nconst n = Math.max(...input.a)\nreturn { n }\n}`
+        `function f(${SIG}) {\nconst n = String.fromCharCode(...input.a)\nreturn { n }\n}`
       )
     } catch (e: any) {
       message = e.message

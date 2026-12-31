@@ -73,9 +73,9 @@ describe('assignment to a declared name still compiles (the other direction)', (
 })
 
 describe('a top-level statement is refused where it is written (#4103)', () => {
-  it('a top-level const, which no function could read', () => {
+  it('a top-level variable that a function could not have a copy of', () => {
     expect(() =>
-      transpile(`const RATE = 2\nfunction f({}) { return { r: 1 } }`)
+      transpile(`let rate = 2\nfunction f({}) { return { r: 1 } }`)
     ).toThrow(/top-level variable is never run/)
   })
   it('a top-level call, which never ran', () => {

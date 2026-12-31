@@ -1,0 +1,545 @@
+/**
+ * THE COMMON FORMS DO WHAT JAVASCRIPT DOES. Each program is run twice, by the VM and by this engine, and the
+ * two must agree on the result and on the `log` of what was done, in order. Then programs are generated:
+ * loops, `break`, `continue`, `switch` and callbacks, in each other.
+ *
+ * `FORMS_SEED` and `FORMS_N` replay and widen them. It can't see a form that nobody wrote and the generator
+ * doesn't make, nor what a program costs.
+ */
+import { describe, it, expect } from 'bun:test'
+import ts from 'typescript'
+import { AgentVM } from '../vm/ast'
+import { transpile } from './core'
+
+const vm = new AgentVM()
+/** What a program gives here, as the VM would say it. */
+const inEngine = (source: string): unknown => {
+  const js = ts.transpile(source, { target: ts.ScriptTarget.ES2022 })
+  const name = /function (\w+)\([^]*$/.exec(
+    source.slice(source.lastIndexOf('\nfunction '))
+  )![1]
+  try {
+    return JSON.parse(JSON.stringify(new Function(`${js}\nreturn ${name}()`)()))
+  } catch (e: any) {
+    return `stopped: ${e.message}`
+  }
+}
+const inVM = async (source: string): Promise<unknown> => {
+  const { ast } = transpile(source)
+  const { result, error } = await vm.run(ast, {}, { fuel: 10_000 })
+  return error
+    ? `stopped: ${error.message}`
+    : JSON.parse(JSON.stringify(result))
+}
+
+const BODIES: Record<string, string[]> = {
+  'callbacks in an expression': [
+    'const xs = [1, 2, 3]; return { a: xs.filter((x) => x > 1).map((x) => x * 2) }',
+    'const xs = [1, 2, 3]; return { a: xs.map((x) => x + 1).join("-"), n: xs.length }',
+    'const xs = [3, 1]; const n = xs.map((x) => x * 2).reduce((a, b) => a + b, 0) + 1; return { n }',
+    'const xs = [{ t: [1, 2] }, { t: [] }]; return { a: xs.map((x) => x.t.filter((t) => t > 1).length) }',
+    'const xs = [1, 2]; if (xs.filter((x) => x > 1).length > 0) { return { a: 1 } } return { a: 2 }',
+    'const xs = [1]; if (xs.length > 5) { return { a: 0 } } else if (xs.map((x) => x + 1)[0] === 2) { return { a: 1 } } return { a: 2 }',
+    'const o = { xs: [1, 2] }; return { ...o, ys: o.xs.map((x) => ({ x, y: x })) }',
+    'let n = 1; n += [1, 2].map((x) => x).length; return { n }',
+    'const xs = [1, 2]; let s = ""; for (const x of xs.filter((x) => x > 1).map((x) => x * 3)) { s = `${s}${x}` } return { s }',
+    'const ys = [[1], [2, 3]].flatMap((x) => x); return { ys, zs: [1, 2].flatMap((x) => [x, x]) }',
+    'const mapped = 5; return { mapped, a: [1].map((x) => x + mapped) }',
+    'const xs = ["a", "b"]; return { s: `<${xs.map((x) => `[${x}]`).join("")}>` }',
+    'const log = []; const a = [1, 2].map((x) => { log.push(x); return x }).concat([3].map((x) => { log.push(x); return x })); return { a, log }',
+  ],
+  'evaluated in the order it is written': [
+    'const xs = [1]; return { n: xs.length, ys: xs.map((x) => { xs.push(x); return x }), m: xs.length }',
+    'let n = 1; const r = [n, [1].map((x) => { n = 5; return x }), n]; return { r }',
+    'let n = 1; n += [1].map((x) => { n = 5; return x }).length; return { n }',
+    'const xs = [1]; const ok = xs.length > 0 && xs.some((x) => x > 0); return { ok }',
+    'const log = []; const a = log.length > 0 && [1].map((x) => { log.push(x); return x }); return { a, log }',
+    'const log = []; const a = log.length > 0 || [1].map((x) => { log.push(x); return x }); return { a, log }',
+    'const o = { xs: null }; const ys = (o.xs ?? [1, 2]).map((x) => x + 1); return { ys, zs: o.xs ?? [1].map((x) => x) }',
+    'const log = []; const f = (log.length ? [1].map((x) => { log.push("a"); return x }) : [2].map((x) => { log.push("b"); return x })); return { f, log }',
+    'const log = []; [1].map((x) => x).length > 0 && log.push([2].map((x) => x)); return { log }',
+  ],
+  'member writes': [
+    'const o = { a: 1 }; const p = o; o.a = 2; o.b = 3; return { o, p }',
+    'const o = { a: 1 }; const k = "b"; o[k] = 2; o[`${k}c`] = 3; o.a += 5; o[k]++; return { o }',
+    'const xs = [1, 2]; const i = 1; xs[i] = 5; xs[0] = 4; xs[i] -= 1; return { xs }',
+    'const n = {}; for (const w of ["a", "b", "a"]) { n[w] = (n[w] ?? 0) + 1 } return { n }',
+    'const g = {}; for (const { t, id } of [{ t: "x", id: 1 }, { t: "x", id: 2 }]) { if (!g[t]) g[t] = []; g[t].push(id) } return { g }',
+    'const o = { a: { b: [1] } }; o.a.b[0] = 2; o.a.c = [1, 2].map((x) => x + 1); return { o }',
+    'const o = { a: 1 }; o.a = o.a + [1].map((x) => { o.a = 5; return x }).length; return { o }',
+    'const o = { a: 1 }; o.a += [1].map((x) => { o.a = 5; return x }).length; return { o }',
+    'const xs = [[1], [2]]; xs.forEach((x, i) => { x[0] = 9 }); return { xs }'.replace(
+      '(x, i)',
+      '(x)'
+    ),
+  ],
+  'keys that are computed': [
+    'const k = "a"; return { o: { [k]: 1, b: 2, [`${k}b`]: 3 } }',
+    'const k = "a"; return { o: { a: 0, [k]: 1 }, p: { [k]: 1, a: 0 }, q: { ...{ a: 5 }, [k]: 6 } }',
+    'const o = ["x", "y"].reduce((all, k) => ({ ...all, [k]: k.length }), {}); return { o }',
+    'return { ys: ["x"].map((k) => ({ [k]: 1 })) }',
+  ],
+  'spread in a call': [
+    'const xs = [1]; const ys = [2, 3]; xs.push(...ys); xs.push(0, ...xs, 9); return { xs }',
+    'const o = { xs: [1] }; o.xs.push(...[2]); return { o }',
+    'const xs = [3, 1, 2]; return { a: Math.max(...xs), b: Math.min(...xs, 0), c: Math.max(5, ...xs) }',
+    'return { a: Math.max(...[4, 9].map((x) => x * 2)) }',
+  ],
+  'some and every': [
+    'const xs = [1, 2]; return { a: xs.some((x) => x > 1), b: xs.every((x) => x > 1), c: [].some((x) => x), d: [].every((x) => x) }',
+    'const xs = [undefined, null, 0]; return { a: xs.some((x) => x === undefined), b: xs.every((x) => !x) }',
+    'if ([1, 2].every((x) => { return x > 0 })) { return { a: 1 } } return { a: 0 }',
+    'const xs = [1, 2]; const ys = [2, 3]; return { a: xs.some((x) => ys.some((y) => y === x)), b: xs.filter((x) => !ys.some((y) => y === x)), c: xs.every((x) => ys.every((y) => y > x)) }',
+    'const xs = [1, 2, 3, 4]; const ys = xs.filter((x) => { if (x === 1) return false; const y = x * 2; if (y > 6) { return false } return true }); return { ys }',
+    'const xs = [1, 2, 3]; const a = xs.find((x) => { const y = x * 2; return y > 3 }); const b = xs.find((x) => { const y = x; return y > 9 }); return { a, b: b === undefined }',
+    'const log = []; const ys = [1, 2].filter((x) => { log.push(x); return x > 1 }); return { ys, log }',
+    'const ys = [1, 2].filter((x) => { if (x > 1) { return } else return x }); return { ys }',
+    'const kept = 4; const ys = [{ id: 1 }, { id: 5 }].filter(({ id }) => { const k = kept; return id > k }); return { ys }',
+  ],
+  forEach: [
+    'const log = []; [1, 2].forEach((x) => { log.push(x) }); return { log }',
+    'const log = []; [1, 2, 3].forEach((x) => { if (x === 2) return; log.push(x) }); return { log }',
+    'let n = 0; const xs = [1, 2]; xs.forEach((x) => { const y = x * 2; n += y }); return { n }',
+    'const log = []; [{ a: 1 }].forEach(({ a }) => log.push(a)); return { log }',
+    'const log = []; Object.entries({ a: 1, b: 2 }).forEach(([k, v]) => { log.push(`${k}${v}`) }); return { log }',
+  ],
+  'the index of map': [
+    'return { a: ["a", "b"].map((x, i) => `${i}${x}`) }',
+    'const xs = ["a", "b"]; const ys = xs.map((x, i) => { i = i + 1; return i }); return { ys }',
+    'const ys = [[5, 6], [7]].map((r, i) => r.map((x, j) => [i, j, x])); return { ys }',
+    'const index = 9; const ys = [1].map((x, i) => index + i); return { ys }',
+    'const ys = [{ a: 1 }].map(({ a }, i) => a + i); return { ys }',
+  ],
+  'taking apart': [
+    'const o = { a: 1, b: { c: 2 }, "d-e": 3 }; const { a, b: { c }, "d-e": d } = o; return { a, c, d }',
+    'const o = { a: null, c: 0 }; const { a = 1, b = 2, c = 3 } = o; return { a, b, c }',
+    'let n = 0; const f = () => 1; return { n }'.replace(
+      'const f = () => 1; ',
+      ''
+    ),
+    'const [a, , b = 7, ...rest] = [1, 2, undefined, 4, 5]; return { a, b, rest }',
+    'let { a } = { a: 1 }; a = a + 1; return { a }',
+    'for (const [k, v] of Object.entries({ x: 1 })) { return { k, v } } return { k: 0 }',
+    'const log = []; for (const { id, tags: [first] } of [{ id: 1, tags: ["t"] }]) { log.push(id); log.push(first) } return { log }',
+    'const value = 4; const { a: { b = value } } = { a: {} }; return { b, value }',
+    'const ys = [{ a: 1, b: 2 }].map(({ a, b }) => ({ a, sum: a + b })); return { ys }',
+    'const ys = [{ a: 1 }, { a: 2 }].filter(({ a }) => a > 1); return { ys }',
+    'const n = [{ a: 1 }, { a: 2 }].reduce((sum, { a }) => sum + a, 0); return { n }',
+    'const a = 9; const ys = [{ a: 1 }].map(({ a }) => { const b = a; return { b } }); return { ys, a }',
+    'const { a } = null; return { a }'.replace('null', '{ a: 5 }'),
+  ],
+  'for (;;)': [
+    'const log = []; for (let i = 0; i < 3; i++) { log.push(i) } return { log }',
+    'const log = []; for (let i = 0; i < 5; i++) { if (i % 2) continue; log.push(i) } return { log }',
+    'const log = []; for (let i = 0; i < 5; i++) { if (i === 3) break; log.push(i) } return { log }',
+    'let i = 0; for (; ; i++) { if (i > 3) { break } } return { i }',
+    'let i = 0; for (;;) { i++; if (i > 3) break } return { i }',
+    'const log = []; for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) log.push([i, j]); return { log }',
+    'const log = []; for (let i = 0; i < 2; i++) { const i = 7; log.push(i) } return { log }',
+    'const i = 5; const log = []; for (let i = 0; i < 2; i++) log.push(i); return { i, log }',
+    'const xs = [4, 5]; let s = 0; for (let i = 0, n = xs.length; i < n; i += 1) { s += xs[i] } return { s }',
+  ],
+  'break and continue': [
+    'let i = 0; while (true) { i++; if (i > 3) { break } } return { i }',
+    'let i = 0; const log = []; while (i < 5) { i++; if (i === 2) continue; if (i === 4) break; log.push(i) } return { i, log }',
+    'const log = []; for (const x of [1, 2, 3, 4]) { if (x === 3) break; log.push(x) } return { log }',
+    'const log = []; for (const x of [1, 2, 3]) { if (x < 3) { log.push("a"); continue } else { log.push("b") } const y = x; log.push(y) } return { log }',
+    'const log = []; for (const x of [1, 2]) { for (const y of [1, 2]) { if (y === 2) break; log.push([x, y]) } log.push(x) } return { log }',
+    'const log = []; for (const x of [1, 2, 3]) { const y = x; if (y === 1) { const y = 5; log.push(y) } else { continue } log.push(y) } return { log }',
+    'const log = []; for (const x of [1, 2, 3]) { if (x === 1) { continue } else if (x === 2) { continue } log.push(x) } return { log }',
+    'for (const x of [1, 2, 3]) { if (x === 1) continue; if (x === 2) return { x } } return { x: 0 }',
+  ],
+  switch: [
+    'const log = []; for (const x of [1, 2, 3, 4]) { switch (x) { case 1: log.push("one"); break; case 2: case 3: log.push("few"); break; default: log.push("many") } } return { log }',
+    'const x = "b"; switch (x) { case "a": return { r: 1 }; case "b": { const y = 2; return { r: y } } default: return { r: 3 } }',
+    'const log = []; for (const x of [1, 2, 3]) { switch (x) { case 2: continue; default: break } log.push(x) } return { log }',
+    'switch ([1, 2].length) { default: return { r: 0 }; case 2: return { r: 2 } }',
+    'let r = 0; switch ("1") { case 1: r = 1; break; case "1": r = 2; break } return { r }',
+    'let r = 0; switch (5) { case 1: default: r = 9 } return { r }',
+  ],
+  'throw and catch': [
+    'throw new Error("no")',
+    'try { throw new Error("no") } catch (e) { return { m: e.message } }',
+    'try { throw new TypeError(`no ${1}`) } catch (e: unknown) { return { m: (e as Error).message.toUpperCase() } }',
+    'try { throw new Error("no") } catch (e) { return { m: e instanceof Error ? e.message : String(e) } }',
+    'try { try { throw new Error("no") } catch (e) { throw e } } catch (f) { return { m: f.message } }',
+    'try { throw new Error("no") } catch (error) { const { message } = error; return { message } }',
+    'try { throw new Error("a") } catch (e) { const f = { message: "b" }; return { a: e.message, b: f.message } }',
+    'const e = { message: "mine" }; try { return { m: e.message } } catch (x) { return { x: 1 } }',
+  ],
+  'new Set': [
+    'const s = new Set([1, 1, 2]); return { n: s.size, has: s.has(2) }',
+    'const s = new Set<string>(); s.add("a"); return { n: s.size }',
+    'const seen = new Set(); const log = []; for (const x of [1, 1, 2]) { if (seen.has(x)) continue; seen.add(x); log.push(x) } return { log }',
+    'return { xs: [...new Set([1, 1, 2])], ys: Array.from(new Set(["a", "a"])) }',
+  ],
+}
+const PROGRAMS: Record<string, string[]> = {
+  'a helper called in an expression': [
+    'function h(n: number) { return n * 2 }\nfunction f() { return { a: h(1), b: h(h(2)) + 1, c: [h(3)], d: `${h(4)}` } }',
+    'function h(xs: number[]) { xs.push(1); return xs.length }\nfunction f() { const xs = [5]; return { a: xs.length, b: h(xs), c: xs.length } }',
+    'function h(n: number) { return n > 1 }\nfunction f() { if (h(2) && !h(1)) { return { a: 1 } } return { a: 2 } }',
+    'function h(xs: number[], v: number) { xs.push(v); return v }\nfunction f() { const log = []; const a = h(log, 0) && h(log, 1); const b = h(log, 2) ? h(log, 3) : h(log, 4); return { a, b, log } }',
+    'function h(n: number) { return n * 2 }\nfunction f() { return { a: [1, 2].map((x) => h(x) + 1), b: [1, 2].map((x) => ({ x, y: h(x) })) } }',
+    'function h(n: number) { return n - 1 }\nfunction f() { let n = 3; const log = []; for (let i = h(1); i < 2; i++) { log.push(h(i)) } return { n, log } }',
+  ],
+  'a constant before the functions': [
+    'const RATE = 2\nconst TWICE = RATE * 2\nfunction h(n: number) { return n * RATE }\nfunction f() { return { a: h(3), b: TWICE } }',
+    'const KINDS = ["a", "b"]\nfunction f() { return { a: KINDS.includes("b"), n: KINDS.length } }',
+    'const RATES = { a: 1, b: 2 }\nfunction f() { const k = "b"; return { a: RATES.a, b: RATES[k], c: Object.keys(RATES) } }',
+    'const N = 1\nfunction f() { const N = 2; return { N } }',
+    'const N = 1\nfunction f() { const xs = [5].map((N) => N); return { xs, N } }',
+  ],
+}
+
+describe('the forms agree with this engine', () => {
+  const rows = [
+    ...Object.entries(BODIES).flatMap(([k, all]) =>
+      all.map((b) => [k, `\nfunction f() { ${b} }`])
+    ),
+    ...Object.entries(PROGRAMS).flatMap(([k, all]) => all.map((p) => [k, p])),
+  ]
+  for (const [form, source] of rows)
+    it(`${form}: ${source.trim().replaceAll('\n', '; ')}`, async () => {
+      expect(await inVM(source)).toEqual(inEngine(source))
+    })
+})
+
+describe('what would not do the same is refused', () => {
+  for (const body of [
+    // a test that is asked again each turn
+    'const xs = [1]; while (xs.some((x) => x > 0)) { xs.push(1) } return { xs }',
+    // it stops at the first, and the callback would show it
+    'const log = []; const ok = [1, 2].some((x) => log.push(x) > 0); return { ok, log }',
+    // a case that falls through to the next
+    'let r = 0; switch (1) { case 1: r = 1; case 2: r = 2 } return { r }',
+    'for (const x of [1]) { try { Error("x") } finally { continue } } return { a: 1 }',
+    'for (var i = 0; i < 2; i++) { } return { i }',
+  ])
+    it(body, () => {
+      expect(() => transpile(`function f() { ${body} }`)).toThrow()
+    })
+  it('a constant that a function could change, or could not have a copy of', () => {
+    for (const source of [
+      'const SEEN = []\nfunction f() { SEEN.push(1)\nreturn { n: SEEN.length } }',
+      'const O = { xs: [] }\nfunction f() { return { n: O.xs } }',
+      'const O = { a: 1 }\nfunction f() { return { O } }',
+      'let n = 1\nfunction f() { return { n } }',
+      'const T = Date.now()\nfunction f() { return { T } }',
+    ])
+      expect(() => transpile(source)).toThrow(/top-level variable is never run/)
+  })
+  it("a caught error's other members", () => {
+    expect(() =>
+      transpile(
+        'function f() { try { Error("a") } catch (e) { return { s: e.stack } } }'
+      )
+    ).toThrow(/has no 'stack'/)
+  })
+})
+
+describe('what is compiled stays in proportion to the source', () => {
+  const upTo = (n: number, p: string | ((i: number) => string)) => {
+    let s = ''
+    for (let i = 0; ; i++) {
+      const q = typeof p === 'string' ? p : p(i)
+      if (s.length + q.length > n) return s
+      s += q
+    }
+  }
+  const f = (b: string) => `function f(o: any, xs: any) { ${b}\nreturn { o } }`
+  const SIZE = 8000
+  const deep = (d: number, open: string, mid: string, close: string) =>
+    open.repeat(d) + mid + close.repeat(d)
+  const WORST: Record<string, string> = {
+    'plain statements': f(upTo(SIZE, 'xs = o + 1;')),
+    'if continue, in a row': f(
+      `for (const x of xs) { ${upTo(SIZE, 'if (x) continue; ')} }`
+    ),
+    'if break, in a row': f(
+      `for (const x of xs) { ${upTo(SIZE, 'if (x) break; ')} }`
+    ),
+    'sometimes break, in a row': f(
+      `for (const x of xs) { ${upTo(SIZE, 'if (x) { if (o) break } ')} }`
+    ),
+    'sometimes continue, in a row': f(
+      `for (const x of xs) { ${upTo(
+        SIZE,
+        'if (x) { if (o) continue } o = 1; '
+      )} }`
+    ),
+    'else if continue': f(
+      `for (const x of xs) { ${upTo(
+        SIZE,
+        'if (x) { continue } else '
+      )} { o = 1 } o = 2 }`
+    ),
+    'else if sometimes': f(
+      `for (const x of xs) { ${upTo(
+        SIZE,
+        'if (x) { o = 1 } else '
+      )} { continue } o = 2 }`
+    ),
+    'default used often in a callback': f(
+      `const y = xs.map(({ a = '${'x'.repeat(SIZE / 2)}' }) => [${upTo(
+        SIZE / 2,
+        'a,'
+      )}])`
+    ),
+    'deep pattern used often': f(
+      `const y = xs.map((${deep(90, '{ a: ', '{ b }', ' }')}) => [${upTo(
+        SIZE * 0.8,
+        'b,'
+      )}])`
+    ),
+    'deep and wide pattern': f(
+      `const ${deep(
+        90,
+        '{ a: ',
+        `{ ${upTo(SIZE * 0.8, (i) => `b${i},`)} }`,
+        ' }'
+      )} = o`
+    ),
+    'nested defaults': f(`const ${deep(60, '{ a: ', '{ b }', ' = {} }')} = o`),
+    'constants in every function': `const X = [${upTo(SIZE / 2, '1,')}]\n${upTo(
+      SIZE / 2,
+      (i) => `function f${i}() { return X[0] }\n`
+    )}function f(o: any) { return { o: [${upTo(
+      SIZE / 4,
+      (i) => `f${i}(),`
+    )}] } }`,
+    'member writes': f(upTo(SIZE, 'o.a += 1;')),
+    'deep member write': f(`o${upTo(SIZE, '.a')} += 1`),
+    'some, nested': f(`const y = ${deep(40, 'xs.some((x) => ', 'o', ')')}`),
+    'map with index, nested': f(
+      `const y = ${deep(30, 'xs.map((x, i) => ', 'o', ')')}`
+    ),
+    'map chain': f(`const y = xs${upTo(SIZE * 0.8, '.map((x) => x)')}`),
+    spills: f(`const y = [${upTo(SIZE, 'xs.a, g(1),')}]`),
+    'or, nested': f(`const y = ${deep(90, 'o || (', 'g(1)', ')')}`),
+    'or, chained': f(`const y = ${upTo(SIZE, 'g(1) || ')} 1`),
+    'conditional chain': f(`const y = ${upTo(SIZE, 'o ? g(1) : ')} 1`),
+    'computed keys': f(`const y = { ${upTo(SIZE, '[o]: 1,')} }`),
+    'switch cases': f(
+      `switch (o) { ${upTo(SIZE, (i) => `case ${i}: o = 1; break; `)} }`
+    ),
+    'switch labels': f(
+      `switch (o) { ${upTo(SIZE, (i) => `case ${i}: `)} o = 1 }`
+    ),
+    'loops, nested, breaking': f(
+      deep(45, 'for (const x of xs) { if (x) break; ', '', ' }')
+    ),
+    'nested ifs that sometimes break': f(
+      `for (const x of xs) { ${deep(90, 'if (x) { ', 'break', ' o = 1 }')} }`
+    ),
+    'spread max': f(`const y = ${deep(60, 'Math.max(...', 'xs', ')')}`),
+    'many names': f(upTo(SIZE, (i) => `const { a: v${i} } = o;`)),
+    'fresh names taken': f(
+      upTo(SIZE * 0.6, (i) => `let value${i + 2} = 1;`) +
+        upTo(SIZE * 0.4, 'o = [g(1)];')
+    ),
+  }
+  // Three of these were 700 to 1,800 times their source: a pattern's path or default, written out wherever
+  // its name was used. The most now is under 60.
+  for (const [what, source] of Object.entries(WORST))
+    it(what, () => {
+      const program = `function g(a: any) { return a }\n${source}`
+      let size = 0
+      try {
+        size = JSON.stringify(transpile(program).ast).length
+      } catch (e: any) {
+        // refused is fine; run out of stack is not
+        expect(e.message).toMatch(/<source>/)
+      }
+      expect(size / program.length).toBeLessThan(100)
+    })
+})
+
+describe('generated programs', () => {
+  const SEED = Number(process.env.FORMS_SEED ?? 1)
+  const N = Number(process.env.FORMS_N ?? 1500)
+  let state = 0
+  const next = (n: number): number => {
+    state = (Math.imul(state ^ (state >>> 15), 0x2c1b3c6d) + 0x9e3779b9) | 0
+    return ((state ^ (state >>> 13)) >>> 0) % n
+  }
+  const pick = <T>(xs: T[]): T => xs[next(xs.length)]
+
+  const program = (seed: number): string => {
+    state = seed * 7919 + 13
+    let names = 0
+    let size = 0
+    const say = () =>
+      `log.push(${size++ && next(3) ? pick(['n', 'i0']) : next(50)})`
+    const test = (vars: string[]) =>
+      `${pick(vars)} % ${2 + next(3)} ${pick(['===', '!==', '>'])} ${next(3)}`
+    const list = (vars: string[]) =>
+      pick(['[1, 2, 3]', '[4, 5]', '[]', `[${pick(vars)}, 7]`])
+    const expression = (vars: string[]): string => {
+      const v = `v${names++}`
+      const inner = `${v} + ${pick(vars)}`
+      return pick([
+        `${list(vars)}.map((${v}) => ${inner}).length`,
+        `${list(vars)}.filter((${v}) => ${test([
+          v,
+          ...vars,
+        ])}).map((${v}) => ${inner})`,
+        `${list(vars)}.some((${v}) => ${test([v, ...vars])})`,
+        `${list(vars)}.every((${v}) => ${test([v, ...vars])})`,
+        `${list(vars)}.${pick([
+          'some',
+          'every',
+          'filter',
+          'find',
+        ])}((${v}) => { if (${test([
+          v,
+          ...vars,
+        ])}) return ${v}; const q = ${inner}; if (q > 4) { return false } else if (q > 2) { return q } return ${test(
+          [v, 'q']
+        )} }) ?? 'none'`,
+        `${list(vars)}.some((${v}) => ${list(vars)}.some((u) => u === ${v}))`,
+        `${list(vars)}.map((${v}, k) => ${v} * k)`,
+        `${list(vars)}.map((${v}) => { log.push(${v}); return ${inner} })`,
+        `${list(vars)}.flatMap((${v}) => [${v}, ${pick(vars)}])`,
+        `h(log, ${pick(vars)}) + log.length`,
+        `({ ['k' + ${pick(vars)}]: h(log, 1), a: ${pick(vars)} })`,
+        `[log.length, h(log, ${pick(vars)}), log.length]`,
+        `${test(vars)} ? h(log, 8) : [h(log, 9)]`,
+        `${test(vars)} ${pick(['&&', '||', '??'])} h(log, 7)`,
+        `[{ a: 1, b: [2] }].map(({ a, b: [c] }) => a + c + ${pick(vars)})`,
+      ])
+    }
+    const statement = (
+      depth: number,
+      vars: string[],
+      loop: boolean,
+      sw: boolean
+    ): string => {
+      const deeper = (l: boolean, s: boolean, v = vars) =>
+        body(depth + 1, v, l, s)
+      const kind = depth > 3 ? next(4) : next(13)
+      if (kind === 0 || kind === 1) return say()
+      if (kind === 2)
+        return loop
+          ? pick([
+              `if (${test(vars)}) continue`,
+              `if (${test(vars)}) { ${say()}\n break }`,
+              `if (${test(vars)}) { continue } else { ${say()} }`,
+              `if (${test(vars)}) { continue } else if (${test(
+                vars
+              )}) { ${say()}\n break } else if (${test(vars)}) continue`,
+              `if (${test(vars)}) { ${say()} } else { ${say()}\n continue }`,
+            ])
+          : pick([
+              'n = n + 1',
+              `o.a = ${expression(vars)}`,
+              `o[${pick(vars)}] = h(log, ${pick(vars)})`,
+              'o.n += h(log, 5)',
+              'o.n++',
+              'log.push(...log.slice(0, 2), n)',
+            ])
+      if (kind === 3) return `log.push(${expression(vars)})`
+      if (kind === 4) return `if (${test(vars)}) { ${deeper(loop, sw)} }`
+      if (kind === 5)
+        return `if (${test(vars)}) { ${deeper(loop, sw)} } else { ${deeper(
+          loop,
+          sw
+        )} }`
+      if (kind === 6) {
+        const v = `x${names++}`
+        return `for (const ${v} of ${list(vars)}) { ${deeper(true, false, [
+          ...vars,
+          v,
+        ])} }`
+      }
+      if (kind === 7) {
+        const v = `i${names++}`
+        return `for (let ${v} = 0; ${v} < ${1 + next(4)}; ${v}++) { ${deeper(
+          true,
+          false,
+          [...vars, v]
+        )} }`
+      }
+      if (kind === 8) {
+        const v = `w${names++}`
+        return `let ${v} = 0\nwhile (${pick([
+          'true',
+          `${v} < 3`,
+        ])}) { ${v}++;\nif (${v} > 4) break;\n${deeper(true, false, [
+          ...vars,
+          v,
+        ])} }`
+      }
+      if (kind === 9)
+        return `switch (${pick(vars)} % 3) { case 0: ${deeper(
+          false,
+          true
+        ).replace(
+          /\bcontinue\b/g,
+          'n = 0'
+        )}\nbreak\ncase 1: { ${say()}\nbreak }\ndefault: ${say()} }`
+      if (kind === 10) {
+        const v = `y${names++}`
+        return `${list(vars)}.forEach((${v}) => { if (${test([
+          v,
+        ])}) return;\n${body(depth + 1, [...vars, v], false, false)} })`
+      }
+      if (kind === 11) {
+        const v = `z${names++}`
+        return `const ${v} = ${next(9)}\nlog.push(${v})`
+      }
+      return `try { ${body(depth + 1, vars, false, false)}\nif (${test(
+        vars
+      )}) throw new Error('t')\n${say()} } catch (e) { log.push(e.message) }`
+    }
+    const body = (
+      depth: number,
+      vars: string[],
+      loop: boolean,
+      sw: boolean
+    ): string =>
+      Array.from({ length: 1 + next(3) }, () =>
+        statement(depth, vars, loop, sw)
+      ).join(';\n')
+    return `\nfunction h(xs: number[], v: number) { xs.push(v); return v % 2 }\nfunction f() { const log = []\nconst o = { n: 0 }\nlet n = 0\nconst i0 = ${next(
+      5
+    )};\n${body(0, ['n', 'i0'], false, false)};\n${body(
+      0,
+      ['n', 'i0'],
+      false,
+      false
+    )};\nreturn { log, n, o } }`
+  }
+
+  it(`${N} of them agree, from seed ${SEED}`, async () => {
+    let ran = 0
+    const refused = new Map<string, number>()
+    const shortest = new Map<string, string>()
+    for (let i = 0; i < N; i++) {
+      const source = program(SEED * 100_000 + i)
+      let mine: unknown
+      try {
+        mine = await inVM(source)
+      } catch (e: any) {
+        const why = String(e.bareMessage ?? e.message)
+          .split('\n')[0]
+          .slice(0, 70)
+        refused.set(why, (refused.get(why) ?? 0) + 1)
+        if (!(shortest.get(why)?.length! <= source.length))
+          shortest.set(why, source)
+        continue
+      }
+      if (typeof mine === 'string' && /fuel/i.test(mine)) continue
+      ran++
+      if (!Bun.deepEquals(mine, inEngine(source)))
+        expect({ source, mine }).toEqual({
+          source,
+          mine: inEngine(source),
+        } as any)
+    }
+    if (process.env.FORMS_SEED)
+      for (const [why, n] of refused)
+        console.log(`${n} × ${why}`, shortest.get(why))
+    expect(ran).toBeGreaterThan(N * 0.7)
+  }, 120_000)
+})

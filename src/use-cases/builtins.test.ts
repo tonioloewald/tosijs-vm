@@ -202,23 +202,10 @@ describe('Builtins', () => {
     }).toThrow("Use Date() or Date('2024-01-15')")
   })
 
-  test("'new' keyword is caught at transpile time with helpful error for Set", () => {
-    expect(() => {
-      ajs(`
-        function test() {
-          let s = new Set([1, 2, 3])
-          return { s }
-        }
-      `)
-    }).toThrow("The 'new' keyword is not supported")
-    expect(() => {
-      ajs(`
-        function test() {
-          let s = new Set([1, 2, 3])
-          return { s }
-        }
-      `)
-    }).toThrow('Use Set([items])')
+  test('new Set is Set', () => {
+    const made = (how: string) =>
+      ajs(`function test() { let s = ${how}([1, 2, 3]); return { n: s.size } }`)
+    expect(made('new Set')).toEqual(made('Set'))
   })
 
   test("'new' keyword is caught for unknown constructors", () => {

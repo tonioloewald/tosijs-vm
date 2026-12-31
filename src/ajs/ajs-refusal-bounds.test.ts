@@ -55,6 +55,7 @@ const PATTERNS: Record<string, (n: number) => string> = {
     `[${Array.from({ length: n / 6 }, (_, i) => 'p' + i).join(', ')}]`,
   'of long names': (n) => `{ ${'k'.repeat(n / 2)}: ${'j'.repeat(n / 2)} }`,
   deep: () => `{ ${'a: { '.repeat(60)}b${' }'.repeat(60)} }`,
+  'with a rest': (n) => `{ ${'k'.repeat(n)}, ...rest }`,
   'with a default': (n) => `{ a = '${'x'.repeat(n)}' }`,
 }
 
@@ -64,6 +65,8 @@ E = 1
 E.a = E
 E[E] = E
 E.a += E
+E.a ??= E
+[o] = [E]
 E.a++
 delete E
 delete E.a
@@ -157,6 +160,14 @@ debugger
 try { E } finally { E }
 try { E } catch (P) { E }
 try { E } catch { E }
+try { E } catch (e) { const x = e.stack }
+while ({ [E]: E }) {}
+while (o.map((x) => E)) {}
+while (helper(E)) {}
+while (storeGet({ key: E })) {}
+while (regexMatch(E)) {}
+const x = o.filter((x) => { while (E) { return E } return E })
+const x = o.find((x) => { while (E) { return E } return E })
 var N = E
 let N
 const x = null; x.N(E)
@@ -269,6 +280,8 @@ function f(N = 1n) { return { a: 1 } }`
 
 /** Refusals nothing here can reach, by the text at the site, and why. */
 const UNREACHED: Record<string, string> = {
+  'A computed key ([…]) is not supported':
+    '`lower.ts` writes one as Object.fromEntries before the emitter sees it',
   "'const declarations must be initialized'": 'the parser refuses it first',
   'Internal: cannot compile this assignment':
     'a check on the compiler itself: a step that binds nothing',

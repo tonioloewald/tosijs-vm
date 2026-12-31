@@ -1,5 +1,5 @@
 /**
- * A write AJS refuses names the rewrite, and the rewrite runs (#4918).
+ * A write runs as JavaScript's does, or its refusal names the rewrite, and the rewrite runs (#4918).
  *
  * Field report (tosijs-native, 2026-12-06, writing a stored procedure for service-compris): the
  * author did not know whether AJS allows `r.b = 1`, and the error ("Only simple variable
@@ -59,7 +59,8 @@ type Row = {
   after?: string[]
   ret: string
   which?: 'fix' | 'alt'
-  says: RegExp
+  /** what the refusal says. Without it the program runs as it is written (`lower.ts`) */
+  says?: RegExp
 }
 
 const ROWS: Row[] = [
@@ -68,64 +69,54 @@ const ROWS: Row[] = [
     before: ['let r = { a: input.a }'],
     refused: 'r.b = 1',
     ret: 'r',
-    says: /does not change a member in place[\s\S]*r = \{ \.\.\.r, b: 1 \}/,
   },
   {
     name: 'a nested member',
     before: ['let r = { a: { b: 1, c: 3 } }'],
     refused: 'r.a.b = 2',
     ret: 'r',
-    says: /r = \{ \.\.\.r, a: \{ \.\.\.r\.a, b: 2 \} \}/,
   },
   {
     name: 'a string key',
     before: ['let r = { a: 1 }'],
     refused: "r['b'] = input.a",
     ret: 'r',
-    says: /r = \{ \.\.\.r, b: input\.a \}/,
   },
   {
     name: 'a key that is not a name',
     before: ['let r = { a: 1 }'],
     refused: "r['aria-label'] = 2",
     ret: 'r',
-    says: /"aria-label": 2/,
   },
   {
     name: 'a computed key on an object',
     before: ['let r = { a: 1 }', "const k = 'b'"],
     refused: 'r[k] = input.a',
     ret: 'r',
-    says: /Object\.fromEntries\(\[\[k, input\.a\]\]\)[\s\S]*for an array/,
   },
   {
     name: 'a computed key on an array (the alternative)',
     before: ['let xs = [1, 2, 3]', 'const k = 1'],
     refused: 'xs[k] = 5',
     ret: '{ xs }',
-    which: 'alt',
-    says: /or, for an array:\n {2}xs = xs\.with\(k, 5\)/,
   },
   {
     name: 'an index stays an array',
     before: ['let xs = [1, 2, 3]'],
     refused: 'xs[0] = 5',
     ret: '{ xs }',
-    says: /xs = xs\.with\(0, 5\)/,
   },
   {
     name: 'an index inside a member',
     before: ['let r = { xs: [1, 2] }'],
     refused: 'r.xs[1] = 9',
     ret: 'r',
-    says: /r = \{ \.\.\.r, xs: r\.xs\.with\(1, 9\) \}/,
   },
   {
     name: 'a compound operator',
     before: ['let r = { n: 1 }'],
     refused: 'r.n += 2',
     ret: 'r',
-    says: /r = \{ \.\.\.r, n: r\.n \+ 2 \}/,
   },
   {
     name: 'a logical assignment',
@@ -139,7 +130,6 @@ const ROWS: Row[] = [
     before: ['let r = { n: 1 }'],
     refused: 'r.n++',
     ret: 'r',
-    says: /'\+\+' is supported only on a simple variable[\s\S]*n: r\.n \+ 1/,
   },
   {
     name: 'a destructuring swap reads through a temporary',
@@ -153,14 +143,12 @@ const ROWS: Row[] = [
     before: [],
     refused: 'const { a, pair } = input',
     ret: '{ a, pair }',
-    says: /const a = input\.a\n {2}const pair = input\.pair/,
   },
   {
     name: 'an array destructuring declaration',
     before: [],
     refused: 'let [x, , y] = [input.a, 5, 7]',
     ret: '{ x, y }',
-    says: /const value = \[input\.a, 5, 7\]\n {2}let x = value\[0\]\n {2}let y = value\[2\]/,
   },
   {
     name: 'destructuring in for...of',
@@ -168,7 +156,6 @@ const ROWS: Row[] = [
     refused: 'for (const { a } of input.rows) {',
     after: ['total = total + a', '}'],
     ret: '{ total }',
-    says: /for \(const item of input\.rows\) \{\n {4}const a = item\.a/,
   },
   // The suggestion's own temporary must be a name nothing else has (#4946): these did not compile.
   {
@@ -176,14 +163,12 @@ const ROWS: Row[] = [
     before: [],
     refused: 'const [value, b] = [input.a, 5]',
     ret: '{ value, b }',
-    says: /const value2 = \[input\.a, 5\]\n {2}const value = value2\[0\]/,
   },
   {
     name: 'the scope has a `value`, and the pattern a `value2`',
     before: ['const value = 9'],
     refused: 'const [value2, b] = [input.a, 5]',
     ret: '{ value, value2, b }',
-    says: /const value3 = \[input\.a, 5\]\n {2}const value2 = value3\[0\]/,
   },
   {
     name: 'for...of over a pattern that binds `item`',
@@ -191,7 +176,6 @@ const ROWS: Row[] = [
     refused: 'for (const { a: item } of input.rows) {',
     after: ['total = total + item', '}'],
     ret: '{ total }',
-    says: /for \(const item2 of input\.rows\) \{\n {4}const item = item2\.a/,
   },
 ]
 
@@ -199,6 +183,11 @@ describe('a write AJS refuses names a rewrite that runs (#4918)', () => {
   for (const row of ROWS)
     it(row.name, async () => {
       const after = row.after ?? []
+      if (!row.says) {
+        const lines = [...row.before, row.refused, ...after]
+        expect(await runAjs(lines, row.ret)).toEqual(runJs(lines, row.ret))
+        return
+      }
       const message = refusal([...row.before, row.refused, ...after])
       expect(message).toMatch(row.says)
       const expected = runJs([...row.before, row.refused, ...after], row.ret)
@@ -211,19 +200,19 @@ describe('a write AJS refuses names a rewrite that runs (#4918)', () => {
     })
 
   it('a value it cannot render is a placeholder, never a wrong quote', () => {
-    expect(refusal(['let r = { n: 1 }', 'r.n = Math.max(1, input.a)'])).toMatch(
-      /r = \{ \.\.\.r, n: Math\.max\(…\) \}/
-    )
-    expect(refusal(["const { a } = storeGet({ key: 'k' })"])).toMatch(
-      /const value = storeGet\(…\)\n {2}const a = value\.a/
-    )
+    expect(
+      refusal(['let r = { n: 1 }', 'r.n ??= Math.max(1, input.a)'])
+    ).toMatch(/n: r\.n \?\? Math\.max\(…\)/)
+    expect(
+      refusal(['let a = 1', 'let b = 1', ";[a, b] = storeGet({ key: 'k' })"])
+    ).toMatch(/const value = storeGet\(…\)\n {2}a = value\[0\]/)
   })
 
   it('a target with no rewrite still says what AJS lacks', () => {
-    expect(refusal(['let xs = [1]', 'xs.slice(0)[0] = 1'])).toMatch(
+    expect(refusal(['let xs = [1]', 'xs.slice(0)[0] ??= 1'])).toMatch(
       /does not change a member in place\. Build a new object or array/
     )
-    expect(refusal(['const { a = 1 } = input'])).toMatch(
+    expect(refusal(['const { a, ...rest } = input'])).toMatch(
       /no destructuring\. Read each value on its own line: const a = obj\.a/
     )
   })
@@ -242,17 +231,17 @@ describe('a suggested rewrite is bounded, whatever the source (review B2)', () =
   const WORST: Record<string, string> = {
     'member write': `function f() { let a = {}\n${chain(
       4000
-    )} = 1\n return {} }`,
-    '++ on a member': `function f() { let a = {}\n${chain(
+    )} ??= 1\n return {} }`,
+    '||= on a member': `function f() { let a = {}\n${chain(
       4000
-    )}++\n return {} }`,
-    '+= on a member': `function f() { let a = {}\n${chain(
+    )} ||= 1\n return {} }`,
+    '&&= on a member': `function f() { let a = {}\n${chain(
       4000
-    )} += 1\n return {} }`,
+    )} &&= 1\n return {} }`,
     'object pattern': `function f() { const a = {}\n const { ${names(
       600
-    )} } = ${chain(1000)}\n return {} }`,
-    'array pattern': `function f() { const a = {}\n const [${names(
+    )}, ...r } = ${chain(1000)}\n return {} }`,
+    'array pattern': `function f() { const a = {}\n let x0 = 0\n ;[${names(
       600
     )}] = ${chain(1000)}\n return {} }`,
     'pattern assignment': `function f() { let x0 = 0\n const a = {}\n ;({ ${names(
@@ -260,10 +249,10 @@ describe('a suggested rewrite is bounded, whatever the source (review B2)', () =
     )} } = ${chain(1000)})\n return {} }`,
     'for...of pattern': `function f() { const a = {}\n for (const { ${names(
       600
-    )} } of ${chain(1000)}) {}\n return {} }`,
+    )}, ...r } of ${chain(1000)}) {}\n return {} }`,
     'a long name': `function f() { const x = {}\n const { ${'q'.repeat(
       8000
-    )} } = x\n return {} }`,
+    )}, ...r } = x\n return {} }`,
   }
   for (const [label, src] of Object.entries(WORST))
     it(`${label}: ${src.length} bytes of source, a message under 1,000 characters`, () => {
@@ -287,11 +276,11 @@ describe('a suggested rewrite is bounded, whatever the source (review B2)', () =
     let message = ''
     try {
       transpile(
-        `function f() { let r = { a: { b: 1 } }\n r.a.b = 2\n return { r } }`
+        `function f() { let r = { a: { b: 1 } }\n r.a.b ??= 2\n return { r } }`
       )
     } catch (e: any) {
       message = String(e.message)
     }
-    expect(message).toContain('r = { ...r, a: { ...r.a, b: 2 } }')
+    expect(message).toContain('r = { ...r, a: { ...r.a, b: r.a.b ?? 2 } }')
   })
 })

@@ -20,6 +20,12 @@ refused, saying what to write:
 - **BREAKING: a default is a `number`**, as TypeScript has it. `limit = 5` accepted only whole numbers. For those,
   write `limit: int = 5`.
 - **A type on a variable or a callback is accepted**, and is for your editor. A type nobody declared is refused.
+- **More of TypeScript compiles**, to the steps you would have written by hand: `for (;;)`, `break`, `continue`, `switch`,
+  destructuring, `o.a = v`, `{ [k]: v }`, `some`, `every`, `flatMap`, `forEach`, `map`'s index, `new Set`,
+  `throw new Error`, `push(...xs)`, `Math.max(...xs)`, a fixed `const` before the functions, and a callback or a
+  call to a helper or the host inside an expression. Each was refused.
+- **`e.message` in a `catch` is the message.** It was `undefined`, because what a `catch` gives is the message itself.
+  `e.stack` and `instanceof` are refused, but for `e instanceof Error`.
 - **`schemas: { Order }`** gives a program types by name, from the host. They are written into what is compiled.
 - **`Eval` runs a whole program**, with `args`, as well as an expression or statements. `context` still works.
 - **`SafeFunction`** takes types too: `params: ['rate: number']`, `returns: 'Quote'`. A parameter that isn't given is

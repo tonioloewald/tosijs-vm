@@ -56,31 +56,32 @@ function search({ text, limit = 10 }: { text: string; limit?: int }) {
 
 ## What a program can say
 
-- `const`, `let`, functions, `if`, `while`, `for (const x of xs)`, `try`/`catch`/`finally`, `return`
-- Arithmetic, comparison, `&&`, `||`, `??`, `?.`, `? :`, template strings, and spread in a list or an object
-- The usual methods of strings, lists and objects, `Math`, `JSON`, `Object`, `Number`, `Date()` and `Set()`
-- `map`, `filter`, `find` and `reduce` with an arrow function, as a statement of their own:
-  `const names = users.map((u) => u.name)`
+- `const`, `let`, functions, `if`, `switch`, `for (const x of xs)`, `for (;;)`, `while`, `break`, `continue`,
+  `try`/`catch`/`finally`, `throw new Error('…')`, `return`
+- Arithmetic, comparison, `&&`, `||`, `??`, `?.`, `? :`, template strings, spread, destructuring, and writes such as
+  `o.a = 1` and `xs[i] += 1`
+- The usual methods of strings, lists and objects, `Math`, `JSON`, `Object`, `Number`, `Date()` and `new Set()`
+- `map` (with its index), `filter`, `find`, `some`, `every`, `flatMap`, `forEach` and `reduce`, with an arrow function
+- A `const` before the functions, whose value is fixed: `const RATE = 0.255`
 
 **A call to something the host provides waits for its answer.** There is no `await`:
 
 ```ts
-function price(sku: string) {
-  const res = httpFetch({ url: `https://example.com/${sku}` })
-  if (!res.price) {
-    Error('no price')
+function prices(skus: string[]) {
+  const found = skus.map((sku) => httpFetch({ url: `https://example.com/${sku}` }))
+  if (found.some((each) => !each.price)) {
+    throw new Error('no price')
   }
-  return { price: res.price }
+  return { most: Math.max(...found.map((each) => each.price)) }
 }
 ```
 
 ## What differs from TypeScript
 
-- **`Error('…')` stops the program**, unless a `try` catches it. So does `console.error`. There is no `throw`.
+- **What a `catch` gives is the error's message**, a string. `e.message` is that too; it has no `stack`.
 - **`==` converts nothing**: it is `===`.
-- **Nothing is changed in place** but by `push` and the other methods that do. For `o.a = 1` write
-  `o = { ...o, a: 1 }`, and for `xs[i] = v`, `xs = xs.with(i, v)`.
 - **`sort()` takes no comparator.** It sorts as text, as JavaScript's does without one: 10 comes before 9.
 - **No regular expressions.** Use string methods, or the atoms of `tosijs-vm/pattern`.
-- **No `new`, classes, `switch`, `for (;;)`, `break`, `continue`, or destructuring outside the parameters.**
-  Several of these will come. Until then the compiler says what to write.
+- **A function is not a value.** Write a callback where it is used, and name logic with a function of its own.
+- **No `Map`, classes, `for…in`, `do…while`, or `delete`**, and a `case` can't fall through to the next. The compiler says what to write.
+- **A callback, or a call to a helper or the host, can't stand in a `while` test or after `?.`** Give its result a name first.

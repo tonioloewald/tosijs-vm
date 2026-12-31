@@ -329,13 +329,31 @@ export function transformStatement(
     case 'ReturnStatement':
       return transformReturnStatement(stmt as ReturnStatement, ctx)
 
-    case 'ThrowStatement':
+    case 'ThrowStatement': {
+      // `throw e`, of what was caught, stops the program with the same message
+      const { argument } = stmt as any
+      if (isCaught(argument, ctx))
+        return transformExpressionStatement(
+          {
+            ...stmt,
+            type: 'ExpressionStatement',
+            expression: {
+              ...argument,
+              type: 'CallExpression',
+              callee: { ...argument, name: 'Error' },
+              arguments: [argument],
+              optional: false,
+            },
+          } as any,
+          ctx
+        )
       throw new TranspileError(
         `'throw' is not supported in AsyncJS. Use Error('message') to trigger error flow`,
         getLocation(stmt),
         ctx.source,
         ctx.filename
       )
+    }
 
     case 'BlockStatement':
       // Nested block creates a scope
@@ -1447,6 +1465,30 @@ function transformForOfStatement(
   }
 }
 
+/** Is this the name of what a `catch` caught? It holds the error's message. */
+const isCaught = (node: any, ctx: TransformContext): boolean =>
+  node?.type === 'Identifier' && lookupVariable(node.name, ctx)?.caught === true
+
+/**
+ * `e.message`, of a caught `e`, is `e`: the message is what is caught. It read a member of a string, which is
+ * undefined, in the handler every TypeScript author writes. Another member of it is refused.
+ */
+function ofCaught(node: any, ctx: TransformContext): Expression | undefined {
+  if (node.type !== 'MemberExpression' || node.computed) return undefined
+  if (!isCaught(node.object, ctx)) return undefined
+  const name = node.property.name
+  if (name === 'message') return node.object
+  if (['name', 'stack', 'cause', 'code'].includes(name))
+    throw new TranspileError(
+      `What a catch gives is the error's message, a string, so it has no '${name}'. Its message is ` +
+        `${renderForFix(node.object)}, and the step that failed is errorOp.`,
+      getLocation(node),
+      ctx.source,
+      ctx.filename
+    )
+  return undefined
+}
+
 /**
  * Transform try/catch statement
  */
@@ -1463,9 +1505,7 @@ function transformTryStatement(
     // Add error variable to scope if named
     if (stmt.handler.param?.type === 'Identifier') {
       catchParam = (stmt.handler.param as Identifier).name
-      catchCtx.locals.set(catchParam, {
-        kind: 'any',
-      })
+      catchCtx.locals.set(catchParam, { kind: 'any', caught: true })
     }
     // The VM binds `errorOp` in every catch block, beside the parameter (the `try` atom).
     catchCtx.locals.set('errorOp', { kind: 'any' })
@@ -2671,7 +2711,10 @@ function refuseCallbackByName(
  */
 const HOLE = (): any => ({ $expr: 'literal', value: undefined })
 
-function desugarSpread(expr: ObjectExpression | ArrayExpression): Expression {
+function desugarSpread(
+  expr: ObjectExpression | ArrayExpression,
+  ctx: TransformContext
+): Expression {
   const loc = { start: (expr as any).start, end: (expr as any).end }
   const id = (name: string): any => ({ type: 'Identifier', name, ...loc })
   const args: any[] = []
@@ -2700,9 +2743,30 @@ function desugarSpread(expr: ObjectExpression | ArrayExpression): Expression {
       // review, M2). Refusing a non-array is the subset's side of JavaScript: a string, which
       // JavaScript would split into characters, is refused rather than kept whole. An object
       // spread is `Object.assign`, which matches JavaScript for every source.
+      // (a Set, where it can be seen to be one, is `Array.from(set)`)
+      const { argument } = item
+      const isSet =
+        argument.type === 'Identifier'
+          ? lookupVariable(argument.name, ctx)?.madeBy === 'Set'
+          : argument.type === 'CallExpression' && argument.callee.name === 'Set'
       args.push(
         isObject
-          ? item.argument
+          ? argument
+          : isSet
+          ? {
+              type: 'CallExpression',
+              callee: {
+                type: 'MemberExpression',
+                object: id('Array'),
+                property: id('from'),
+                computed: false,
+                optional: false,
+                ...loc,
+              },
+              arguments: [argument],
+              optional: false,
+              ...loc,
+            }
           : {
               type: 'CallExpression',
               callee: {
@@ -2783,6 +2847,8 @@ function expressionToExprNode(
 ): ExprNode {
   const built = foldBuilt(expr, ctx)
   if (built) return expressionToExprNode(built.literal, ctx)
+  const caught = ofCaught(expr, ctx)
+  if (caught) return expressionToExprNode(caught, ctx)
   switch (expr.type) {
     case 'Literal': {
       const lit = expr as Literal
@@ -2843,6 +2909,17 @@ function expressionToExprNode(
 
     case 'BinaryExpression': {
       const bin = expr as BinaryExpression
+      if (bin.operator === 'instanceof') {
+        // `e instanceof Error ? e.message : String(e)`, of a caught `e`
+        if (isCaught(bin.left, ctx) && (bin.right as any).name === 'Error')
+          return { $expr: 'literal', value: true }
+        throw new TranspileError(
+          `AJS has no 'instanceof': a value is data. Ask typeof x === 'string', or Array.isArray(x).`,
+          getLocation(expr),
+          ctx.source,
+          ctx.filename
+        )
+      }
       return {
         $expr: 'binary',
         op: bin.operator,
@@ -2887,7 +2964,8 @@ function expressionToExprNode(
       // (`{ ...r, xs: [...a, 9] }`, `cond ? [...a] : []`, `f([...a])`) and DROPPED a hole, so
       // `[1, , 3]` had length 2. A hole reads `undefined`, as in JavaScript (HOLE).
       const arr = expr as ArrayExpression
-      if (hasSpread(arr)) return expressionToExprNode(desugarSpread(arr), ctx)
+      if (hasSpread(arr))
+        return expressionToExprNode(desugarSpread(arr, ctx), ctx)
       return {
         $expr: 'array',
         elements: arr.elements.map((el) =>
@@ -2898,7 +2976,8 @@ function expressionToExprNode(
 
     case 'ObjectExpression': {
       const obj = expr as ObjectExpression
-      if (hasSpread(obj)) return expressionToExprNode(desugarSpread(obj), ctx)
+      if (hasSpread(obj))
+        return expressionToExprNode(desugarSpread(obj, ctx), ctx)
       const properties: { key: string; value: ExprNode }[] = []
 
       for (const prop of obj.properties) {
@@ -2941,7 +3020,7 @@ function expressionToExprNode(
         if (!namespace) refuseCallbackByName(method, call.arguments, ctx)
         if (!namespace && CALLBACK_METHODS.has(method))
           throw new TranspileError(
-            `'${method}' with a callback is a statement in AJS, not part of an expression. ` +
+            `'${method}' with a callback can't stand in a while test, or after ?. in AJS. ` +
               `Assign it first:\n  const out = xs.${method}((x) => x * 2)\n  return { out }`,
             getLocation(call),
             ctx.source,
@@ -3009,7 +3088,7 @@ function expressionToExprNode(
         // expression sandbox stays call-free. Lift to a temp first.
         if (ctx.helpers?.has(funcName)) {
           throw new TranspileError(
-            `Helper '${funcName}' cannot be called inside an expression. ` +
+            `Helper '${funcName}' can't be called in a while test, or after ?. in AJS. ` +
               `Assign its result to a variable first: ` +
               `const result = ${funcName}(...); then use result.`,
             getLocation(expr),
@@ -3026,7 +3105,7 @@ function expressionToExprNode(
           atomInputs(funcName, ctx) !== undefined
         ) {
           throw new TranspileError(
-            `Atom '${funcName}' cannot be called inside an expression. ` +
+            `Atom '${funcName}' can't be called in a while test, or after ?. in AJS. ` +
               `Assign its result to a variable first: ` +
               `const result = ${funcName}({ … }); then use result.`,
             getLocation(expr),
@@ -3133,6 +3212,8 @@ function expressionToExprNode(
 function expressionToValue(expr: Expression, ctx: TransformContext): any {
   const built = foldBuilt(expr, ctx)
   if (built) return expressionToValue(built.literal, ctx)
+  const caught = ofCaught(expr, ctx)
+  if (caught) return expressionToValue(caught, ctx)
   switch (expr.type) {
     case 'Literal':
       return regexNode(expr as Literal, ctx) ?? (expr as Literal).value
@@ -3221,7 +3302,10 @@ function expressionToValue(expr: Expression, ctx: TransformContext): any {
 
     case 'ArrayExpression':
       if (hasSpread(expr as ArrayExpression))
-        return expressionToExprNode(desugarSpread(expr as ArrayExpression), ctx)
+        return expressionToExprNode(
+          desugarSpread(expr as ArrayExpression, ctx),
+          ctx
+        )
       return (expr as ArrayExpression).elements.map((el) => {
         // A SpreadElement is truthy, so it used to reach `expressionToValue` and come back
         // `null` — `[...a]` was `[null]`, length 1, the hole presenting as a value (#52).
@@ -3245,7 +3329,7 @@ function expressionToValue(expr: Expression, ctx: TransformContext): any {
         return expressionToExprNode(expr, ctx)
       if (hasSpread(expr as ObjectExpression))
         return expressionToExprNode(
-          desugarSpread(expr as ObjectExpression),
+          desugarSpread(expr as ObjectExpression, ctx),
           ctx
         )
       const result: Record<string, any> = {}

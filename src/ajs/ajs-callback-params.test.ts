@@ -1,7 +1,9 @@
 /**
  * A callback of `map`, `filter`, `find` or `reduce` gets the item (and `reduce`'s total), and
  * nothing else (#3993). A second parameter was ignored: `xs.map((x, i) => i)` read an outer `i` when
- * there was one, and gave `[9, 9]` for `[0, 1]`. A destructured one did the same with its names.
+ * there was one, and gave `[9, 9]` for `[0, 1]`. A destructured one did the same with its names. `map`'s
+ * index and a destructured item are compiled now (`lower.test.ts` holds them to JavaScript); the rest are
+ * refused.
  *
  * What it cannot see: a parameter the callback never uses is refused too, though it would do no harm.
  */
@@ -18,9 +20,6 @@ const compile = (body: string) =>
 
 describe('a callback parameter AJS does not pass', () => {
   for (const call of [
-    'xs.map((x, i) => i)',
-    'xs.map((x, i) => { return i })',
-    'xs.map(function (x, i) { return i })',
     'xs.filter((x, i) => i > 0)',
     'xs.find((x, i) => i > 0)',
     'xs.map((x, ...i) => i)',
@@ -33,17 +32,25 @@ describe('a callback parameter AJS does not pass', () => {
     })
 
   for (const call of [
-    'xs.map(({ a }) => a)',
-    'xs.map(([a]) => a)',
     'xs.map((a = 1) => a)',
     'xs.map((...a) => a)',
-    'xs.reduce((sum, { a }) => sum + a, 0)',
+    'xs.map(({ a, ...rest }) => a)',
   ])
     it(`${call} is refused`, () => {
       expect(() => compile(`const r = ${call}\n return { r }`)).toThrow(
         /plain name/
       )
     })
+
+  it('an index and a destructured item are its own, not an outer name', async () => {
+    const { ast } = compile(`
+      const at = xs.map((x, i) => i)
+      const made = xs.map(function (x, i) { return i })
+      const own = xs.map((x) => ({ a: x })).map(({ a }) => a)
+      return { at, made, own }`)
+    const { result } = await new AgentVM().run(ast, { xs: [5, 6] })
+    expect(result).toEqual({ at: [0, 1], made: [0, 1], own: [5, 6] })
+  })
 
   it('the ones it does pass work, and so does the count it suggests', async () => {
     const { ast } = compile(`
@@ -63,7 +70,7 @@ describe('a callback parameter AJS does not pass', () => {
 
   it('the message is bounded, whatever the source', () => {
     const long = 'k'.repeat(3000)
-    for (const p of [`x, ${long}`, `{ ${long} }`])
+    for (const p of [`x, i, ${long}`, `{ ...${long} }`])
       try {
         compile(`const r = xs.map((${p}) => 1)\n return { r }`)
         throw new Error('compiled')

@@ -147,12 +147,19 @@ describe('Local helper functions', () => {
   const expectTranspileError = (src: string, match: RegExp) =>
     expect(() => transpile(src)).toThrow(match)
 
-  it('rejects helper calls nested inside expressions', () => {
-    expectTranspileError(
+  it('takes a helper call inside an expression, but not in a test asked again each turn', async () => {
+    const nested = await run(
       `
       function double(x) { return x * 2 }
       function main(n) { return { v: double(n) + 1 } }`,
-      /cannot be called inside an expression/
+      { n: 5 }
+    )
+    expect(nested).toEqual({ v: 11 })
+    expectTranspileError(
+      `
+      function double(x) { return x * 2 }
+      function main(n) { while (double(n) < 9) { n = n + 1 } return { n } }`,
+      /can't be called in a while test/
     )
   })
 

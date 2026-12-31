@@ -25,13 +25,15 @@ describe('AJS diagnostics (#4107)', () => {
         )
       ).toMatch(/AJS has no `await`[\s\S]*httpFetch\(\{ url \}\)/)
   })
-  it('(2) break and continue name a remedy', () => {
+  it('(2) break and continue, where they are not taken, name a remedy', () => {
     expect(
-      refused('function f() { while (true) { break } return {} }')
+      refused(
+        'function f() { while (true) { try {} finally { break } } return {} }'
+      )
     ).toMatch(/AJS has no `break`[\s\S]*while \(!done/)
     expect(
       refused(
-        'function f() { let i = 0; while (i < 3) { i++; continue } return {} }'
+        'function f() { let i = 0; while (i < 3) { i++; try {} finally { continue } } return {} }'
       )
     ).toMatch(/AJS has no `continue`[\s\S]*if \(!skip\)/)
   })

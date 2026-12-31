@@ -10,6 +10,8 @@ import type { SeqNode } from '../builder'
 
 /** What a type written in a program means (`types-of.ts`). */
 export interface TypeDescriptor {
+  /** of a `catch`'s name: it holds the error's message */
+  caught?: true
   kind:
     | 'string'
     | 'number'

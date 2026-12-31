@@ -72,7 +72,7 @@ has every limit, its default and what it means.
 
 ## The language
 
-Programs are written in **AJS**: functions, `if`, loops, `try`/`catch`, template strings, spread, and the usual
+Programs are written in **AJS**: functions, `if`, loops, `try`/`catch`, template strings, destructuring, and the usual
 methods of strings, lists and objects, meaning what they do in TypeScript. The compiler refuses the rest and
 says what to write instead. A call to something you provided waits for its answer by itself.
 [The language](https://vm.tosijs.net/ajs/) has all of it.

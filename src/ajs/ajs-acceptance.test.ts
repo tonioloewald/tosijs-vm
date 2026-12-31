@@ -135,12 +135,6 @@ const ACCEPTED: Array<[string, string]> = [
     `function f(xs) { const ys = xs.map(x => x * 2)\n return { ys } }`,
   ],
   ['hashbang', `#!/usr/bin/env node\nfunction f(n) { return { n } }`],
-]
-
-/** Constructs AJS does NOT have, recorded so the boundary is visible from this side too. */
-const REJECTED: Array<[string, string]> = [
-  // Documented as allowed until 0.13.10; the emitter has always refused it and its error even
-  // suggests the `while` rewrite, so the implementation always knew and only the doc drifted.
   [
     'C-style for',
     `function f() { let t = 0\n for (let i = 0; i < 10; i++) { t = t + i }\n return { t } }`,
@@ -152,6 +146,19 @@ const REJECTED: Array<[string, string]> = [
   [
     'destructuring declaration (array)',
     `function f(items) { let [first] = items\n return { first } }`,
+  ],
+]
+
+/** Constructs AJS does NOT have, recorded so the boundary is visible from this side too. */
+const REJECTED: Array<[string, string]> = [
+  [
+    'for...in',
+    `function f(o) { let n = 0\n for (const k in o) { n = n + 1 }\n return { n } }`,
+  ],
+  ['a class', `class A {}\nfunction f() { return {} }`],
+  [
+    'a comparator',
+    `function f(xs) { const ys = xs.toSorted((a, b) => a - b)\n return { ys } }`,
   ],
 ]
 

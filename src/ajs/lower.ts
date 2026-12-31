@@ -1,0 +1,1649 @@
+/**
+ * Common forms, written as the simpler ones the emitter takes. A form is rewritten only where the result does
+ * exactly what JavaScript does; anywhere else the tree is left as it was, and the emitter refuses it, saying
+ * what to write. What is compiled is what an author who wrote the simpler form would have got.
+ *
+ *   { n: xs.map(f), p: price({ id }) }      each on a `const` before the statement, in the order they ran
+ *   xs.some(f), every, flatMap, forEach     filter, map and for...of
+ *   xs.map((x, i) => …)                     a counter
+ *   const { a, b = 1 } = o, ({ a }) => …    a read for each name
+ *   for (;;), break, continue, switch       while and if
+ *   o.a = v, xs[i] += 1, { [k]: v }         Object.assign, which changes its first argument
+ *   xs.push(...ys), Math.max(...xs)         a loop, and reduce
+ *   throw new Error(m), new Set(xs)         Error(m), Set(xs)
+ *   const RATE = 2 before the functions     in each function that reads it
+ */
+
+type Node = any
+
+/** Calls that change what they are called on, or may (a helper, an atom, a method we don't know). */
+const READS_ONLY = new Set([
+  ...['at', 'charAt', 'charCodeAt', 'codePointAt', 'concat', 'endsWith'],
+  ...['entries', 'filter', 'find', 'flat', 'flatMap', 'every', 'some', 'has'],
+  ...['includes', 'indexOf', 'join', 'keys', 'lastIndexOf', 'map', 'padEnd'],
+  ...['padStart', 'reduce', 'repeat', 'replaceAll', 'slice', 'split'],
+  ...['startsWith', 'substring', 'toFixed', 'toLowerCase', 'toReversed'],
+  ...['toSorted', 'toString', 'toUpperCase', 'trim', 'trimEnd', 'trimStart'],
+  ...['values', 'with'],
+])
+const PURE_NAMESPACES = new Set(['Math', 'JSON', 'Number', 'String'])
+const PURE_CALLS = new Set([
+  ...['Number', 'String', 'Boolean', 'parseInt', 'parseFloat', 'Set', 'isNaN'],
+])
+const WITH_CALLBACK = new Set([
+  ...['map', 'filter', 'find', 'reduce', 'some', 'every', 'flatMap'],
+])
+/** Functions of the language's own: every other name called is a helper, or an atom of the host's. */
+const OWN_CALLS = new Set([
+  ...['parseInt', 'parseFloat', 'isNaN', 'isFinite', 'Number', 'String'],
+  ...['Boolean', 'encodeURI', 'decodeURI', 'encodeURIComponent'],
+  ...['decodeURIComponent', 'Set', 'Date', 'Error', 'filter'],
+])
+const ERRORS = new Set(['Error', 'TypeError', 'RangeError', 'SyntaxError'])
+const FUNCTIONS = new Set([
+  'ArrowFunctionExpression',
+  'FunctionExpression',
+  'FunctionDeclaration',
+])
+const LOOPS = new Set([
+  ...['ForStatement', 'ForOfStatement', 'ForInStatement'],
+  ...['WhileStatement', 'DoWhileStatement'],
+])
+
+/** Nodes that copies of the top-level constants may add to a program. */
+const MAX_COPIED = 10_000
+const LOGICAL_ASSIGNMENT = new Set(['??=', '||=', '&&='])
+
+const childrenOf = (node: Node): Node[] => {
+  const out: Node[] = []
+  for (const key in node) {
+    if (key === 'loc' || key === 'typeAnnotation' || key === 'returnType')
+      continue
+    const child = node[key]
+    if (Array.isArray(child)) {
+      for (const each of child) if (each?.type) out.push(each)
+    } else if (child && typeof child === 'object' && child.type) out.push(child)
+  }
+  return out
+}
+
+/** Does `found` hold of any node here, not looking inside those `skip` says? */
+const holds = (
+  node: Node,
+  found: (n: Node) => boolean,
+  skip: (n: Node) => boolean = () => false
+): boolean =>
+  !!node &&
+  (found(node) ||
+    (!skip(node) && childrenOf(node).some((each) => holds(each, found, skip))))
+
+const at = (from: Node, node: Node): Node => ({
+  start: from.start,
+  end: from.end,
+  loc: from.loc,
+  ...node,
+})
+const id = (from: Node, name: string) => at(from, { type: 'Identifier', name })
+const literal = (from: Node, value: unknown) =>
+  at(from, { type: 'Literal', value, raw: String(value) })
+const member = (from: Node, object: Node, name: string) =>
+  at(from, {
+    type: 'MemberExpression',
+    object,
+    property: id(from, name),
+    computed: false,
+    optional: false,
+  })
+const itemAt = (from: Node, object: Node, index: number) =>
+  at(from, {
+    type: 'MemberExpression',
+    object,
+    property: literal(from, index),
+    computed: true,
+    optional: false,
+  })
+const call = (from: Node, callee: Node, args: Node[]) =>
+  at(from, {
+    type: 'CallExpression',
+    callee,
+    arguments: args,
+    optional: false,
+  })
+const binary = (from: Node, operator: string, left: Node, right: Node) =>
+  at(from, { type: 'BinaryExpression', operator, left, right })
+const not = (from: Node, argument: Node) =>
+  at(from, { type: 'UnaryExpression', operator: '!', prefix: true, argument })
+const block = (from: Node, body: Node[]) =>
+  at(from, { type: 'BlockStatement', body })
+const declare = (from: Node, kind: string, name: string, init: Node) =>
+  at(from, {
+    type: 'VariableDeclaration',
+    kind,
+    declarations: [
+      at(from, { type: 'VariableDeclarator', id: id(from, name), init }),
+    ],
+  })
+const assign = (from: Node, name: string, right: Node) =>
+  at(from, {
+    type: 'ExpressionStatement',
+    expression: at(from, {
+      type: 'AssignmentExpression',
+      operator: '=',
+      left: id(from, name),
+      right,
+    }),
+  })
+/** `namespace.method(…)`, of the language's own */
+const own = (from: Node, namespace: string, method: string, args: Node[]) =>
+  call(from, member(from, id(from, namespace), method), args)
+/** `{ [key]: value }` */
+const keyed = (from: Node, key: Node, value: Node) =>
+  own(from, 'Object', 'fromEntries', [
+    at(from, {
+      type: 'ArrayExpression',
+      elements: [at(from, { type: 'ArrayExpression', elements: [key, value] })],
+    }),
+  ])
+const when = (from: Node, test: Node, then: Node[], otherwise?: Node[]) =>
+  at(from, {
+    type: 'IfStatement',
+    test,
+    consequent: block(from, then),
+    alternate: otherwise?.length ? block(from, otherwise) : null,
+  })
+
+const isFunction = (node: Node) =>
+  node?.type === 'ArrowFunctionExpression' ||
+  node?.type === 'FunctionExpression'
+const methodOf = (node: Node): string | undefined =>
+  node?.type === 'CallExpression' &&
+  !node.optional &&
+  node.callee.type === 'MemberExpression' &&
+  !node.callee.computed &&
+  !node.callee.optional
+    ? node.callee.property.name
+    : undefined
+
+/** Every name a pattern binds. */
+const boundBy = (pattern: Node, out: string[] = []): string[] => {
+  if (pattern?.type === 'Identifier') out.push(pattern.name)
+  else if (pattern?.type === 'AssignmentPattern') boundBy(pattern.left, out)
+  else if (pattern?.type === 'RestElement') boundBy(pattern.argument, out)
+  else if (pattern?.type === 'ArrayPattern')
+    pattern.elements.forEach((each: Node) => boundBy(each, out))
+  else if (pattern?.type === 'ObjectPattern')
+    pattern.properties.forEach((each: Node) => boundBy(each.value ?? each, out))
+  return out
+}
+/** The names `statements` declare for their own block. */
+const declaredIn = (statements: Node[]): Set<string> =>
+  new Set(
+    statements
+      .filter((s) => s.type === 'VariableDeclaration')
+      .flatMap((s) => s.declarations.flatMap((d: Node) => boundBy(d.id)))
+  )
+
+/** Does evaluating this do anything a later or an earlier part could notice? */
+const mayChange = (node: Node, ours?: Set<string>): boolean =>
+  holds(node, (n) => {
+    if (n.type === 'AssignmentExpression' || n.type === 'UpdateExpression')
+      return !ours?.has((n.left ?? n.argument).name)
+    if (n.type === 'NewExpression' || n.type === 'ThrowStatement') return true
+    if (n.type !== 'CallExpression') return false
+    const callee = n.callee
+    if (callee.type === 'Identifier') return !PURE_CALLS.has(callee.name)
+    if (callee.type !== 'MemberExpression' || callee.computed) return true
+    if (
+      callee.object.type === 'Identifier' &&
+      PURE_NAMESPACES.has(callee.object.name)
+    )
+      return false
+    if (ours?.has(callee.object.name)) return false
+    return !READS_ONLY.has(callee.property.name)
+  })
+
+const assigns = (node: Node, names: Set<string>): boolean =>
+  holds(
+    node,
+    (n) =>
+      (n.type === 'AssignmentExpression' &&
+        boundBy(n.left).some((name) => names.has(name))) ||
+      (n.type === 'UpdateExpression' && names.has(n.argument.name))
+  )
+
+/** `node` with each free read of a name in `reads` replaced by what it gives. Undefined if it is assigned. */
+function substitute(
+  node: Node,
+  reads: Map<string, (from: Node) => Node>
+): Node | undefined {
+  let failed = false
+  const go = (n: Node): Node => {
+    if (n.type === 'Identifier') return reads.get(n.name)?.(n) ?? n
+    // a scope inside may bind the name again: left to the author
+    if (FUNCTIONS.has(n.type) || n.type === 'BlockStatement') {
+      if (holds(n, (x) => x.type === 'Identifier' && reads.has(x.name)))
+        failed = true
+      return n
+    }
+    if (n.type === 'AssignmentExpression' || n.type === 'UpdateExpression')
+      failed = true
+    if (n.type === 'MemberExpression' && !n.computed)
+      return { ...n, object: go(n.object) }
+    if (n.type === 'Property')
+      return {
+        ...n,
+        key: n.computed ? go(n.key) : n.key,
+        value: go(n.value),
+        shorthand: false,
+      }
+    const out = { ...n }
+    for (const key in n) {
+      if (key === 'loc' || key === 'typeAnnotation') continue
+      const child = n[key]
+      if (Array.isArray(child))
+        out[key] = child.map((each) => (each?.type ? go(each) : each))
+      else if (child && typeof child === 'object' && child.type)
+        out[key] = go(child)
+    }
+    return out
+  }
+  const result = go(node)
+  return failed ? undefined : result
+}
+
+export function lower(functions: Node[], constants: Node[] = []): void {
+  const names = new Set<string>()
+  const collect = (node: Node): void => {
+    if (node.type === 'Identifier') names.add(node.name)
+    childrenOf(node).forEach(collect)
+  }
+  functions.forEach(collect)
+  constants.forEach(collect)
+  /** The names made here: what happens to one is no one else's business. */
+  const ours = new Set<string>()
+  /** A name nothing in the program uses. */
+  const fresh = (base: string): string => {
+    let name = base
+    for (let n = 2; names.has(name); n++) name = `${base}${n}`
+    names.add(name)
+    ours.add(name)
+    return name
+  }
+
+  // ---- patterns ----
+
+  /** A read of a member, no more than a few deep: cheap to write out wherever its name was used. */
+  const isShort = (node: Node, depth = 0): boolean =>
+    node.type === 'Identifier' ||
+    (node.type === 'MemberExpression' &&
+      depth < 3 &&
+      isShort(node.object, depth + 1))
+
+  /**
+   * The declarations that read what `pattern` names out of `from`. False for one we don't take.
+   * What is compiled stays in proportion to the source: a path that grows long is given a name.
+   */
+  const unpack = (
+    pattern: Node,
+    from: Node,
+    kind: string,
+    out: Node[]
+  ): boolean => {
+    if (pattern.type === 'Identifier') {
+      out.push(declare(pattern, kind, pattern.name, from))
+      return true
+    }
+    if (pattern.type === 'AssignmentPattern') {
+      let source = from
+      const name =
+        pattern.left.type === 'Identifier' ? pattern.left.name : undefined
+      // `const a = o.a === undefined ? 1 : o.a`
+      const value = at(pattern, {
+        type: 'ConditionalExpression',
+        test: binary(pattern, '===', source, id(pattern, 'undefined')),
+        consequent: pattern.right,
+        alternate: source,
+      })
+      if (holds(pattern.right, isFunction)) return false
+      if (name) {
+        out.push(declare(pattern, kind, name, value))
+        return true
+      }
+      source = id(pattern, fresh('value'))
+      out.push(declare(pattern, 'const', source.name, value))
+      return unpack(pattern.left, source, kind, out)
+    }
+    if (!isShort(from)) {
+      const name = fresh('value')
+      out.push(declare(pattern, 'const', name, from))
+      from = id(pattern, name)
+    }
+    if (pattern.type === 'ArrayPattern')
+      return pattern.elements.every((each: Node, i: number) =>
+        !each
+          ? true
+          : each.type === 'RestElement'
+          ? unpack(
+              each.argument,
+              call(each, member(each, from, 'slice'), [literal(each, i)]),
+              kind,
+              out
+            )
+          : unpack(each, itemAt(each, from, i), kind, out)
+      )
+    if (pattern.type !== 'ObjectPattern') return false
+    return pattern.properties.every((each: Node) => {
+      if (each.type === 'RestElement') return false
+      if (each.computed) return false
+      return unpack(
+        each.value,
+        each.key.type === 'Identifier'
+          ? member(each, from, each.key.name)
+          : at(each, {
+              type: 'MemberExpression',
+              object: from,
+              property: each.key,
+              computed: true,
+              optional: false,
+            }),
+        kind,
+        out
+      )
+    })
+  }
+
+  // ---- expressions ----
+
+  /** `init` on a `const` of its own, and a read of it. */
+  const keep = (base: string, init: Node, before: Node[]): Node => {
+    const name = fresh(base)
+    before.push(declare(init, 'const', name, init))
+    return id(init, name)
+  }
+
+  /** Could it matter that `own` runs before `earlier`, and not after it as written? */
+  const matters = (earlier: Node, own: Node[]): boolean => {
+    if (!earlier || earlier.type === 'Literal' || isFunction(earlier))
+      return false
+    // a variable holds what it held until it is assigned, whatever happens to its value
+    if (earlier.type === 'Identifier')
+      return own.some((each) => assigns(each, new Set([earlier.name])))
+    return mayChange(earlier) || own.some((each) => mayChange(each, ours))
+  }
+
+  /**
+   * Parts evaluated one after another. Where one needs statements before it, those before it that could tell
+   * are put on a `const` first, so that everything happens in the order it was written.
+   */
+  const inOrder = (nodes: Node[], before: Node[], held: boolean): Node[] => {
+    const out: Node[] = []
+    for (const node of nodes) {
+      const own: Node[] = []
+      const isSpread = node?.type === 'SpreadElement'
+      const made = value(isSpread ? node.argument : node, own, false, held)
+      if (own.length) {
+        out.forEach((earlier, i) => {
+          const inner =
+            earlier?.type === 'SpreadElement' ? earlier.argument : earlier
+          if (!matters(inner, own)) return
+          const kept = keep('value', inner, before)
+          out[i] = inner === earlier ? kept : { ...earlier, argument: kept }
+        })
+        before.push(...own)
+      }
+      out.push(isSpread ? { ...node, argument: made } : made)
+    }
+    return out
+  }
+
+  /**
+   * `node` with its callbacks and its calls of helpers and atoms taken out to `before`. `root` is one that
+   * stands where the emitter takes one. Nothing is taken out of a part that is `held`: one that may be
+   * evaluated again, or that we can't say when it is.
+   */
+  const value = (
+    node: Node,
+    before: Node[],
+    root = false,
+    held = false
+  ): Node => {
+    if (!node) return node
+    switch (node.type) {
+      case 'Literal':
+      case 'Identifier':
+        return node
+      case 'ArrowFunctionExpression':
+      case 'FunctionExpression':
+        return callback(node)
+      case 'LogicalExpression': {
+        const left = value(node.left, before, false, held)
+        const own: Node[] = []
+        const right = value(node.right, own, true, held)
+        if (!own.length && right === node.right) return { ...node, left }
+        if (!own.length && !needsRoot(right)) return { ...node, left, right }
+        const name = fresh('value')
+        const so = id(node, name)
+        const test =
+          node.operator === '&&'
+            ? so
+            : node.operator === '||'
+            ? not(node, so)
+            : at(node, {
+                type: 'LogicalExpression',
+                operator: '||',
+                left: binary(node, '===', so, literal(node, null)),
+                right: binary(node, '===', so, id(node, 'undefined')),
+              })
+        before.push(
+          declare(node, 'let', name, left),
+          when(node, test, [...own, assign(node, name, right)])
+        )
+        return so
+      }
+      case 'ConditionalExpression': {
+        const test = value(node.test, before, false, held)
+        const [ifSo, ifNot]: Node[][] = [[], []]
+        const consequent = value(node.consequent, ifSo, true, held)
+        const alternate = value(node.alternate, ifNot, true, held)
+        if (
+          held ||
+          (!ifSo.length &&
+            !ifNot.length &&
+            !needsRoot(consequent) &&
+            !needsRoot(alternate))
+        )
+          return { ...node, test, consequent, alternate }
+        const name = fresh('value')
+        before.push(
+          declare(node, 'let', name, null),
+          when(
+            node,
+            test,
+            [...ifSo, assign(node, name, consequent)],
+            [...ifNot, assign(node, name, alternate)]
+          )
+        )
+        return id(node, name)
+      }
+      case 'ChainExpression':
+        return {
+          ...node,
+          expression: value(node.expression, before, false, true),
+        }
+      case 'MemberExpression': {
+        const [object, property] = inOrder(
+          node.computed ? [node.object, node.property] : [node.object],
+          before,
+          held
+        )
+        return { ...node, object, property: property ?? node.property }
+      }
+      case 'NewExpression':
+        if (node.callee.type === 'Identifier' && node.callee.name === 'Set')
+          return value(
+            call(node, node.callee, node.arguments),
+            before,
+            root,
+            held
+          )
+        return node
+      case 'CallExpression':
+        return calling(node, before, root, held)
+      case 'BinaryExpression': {
+        const [left, right] = inOrder([node.left, node.right], before, held)
+        return { ...node, left, right }
+      }
+      case 'UnaryExpression':
+        return { ...node, argument: value(node.argument, before, false, held) }
+      case 'TemplateLiteral':
+        return { ...node, expressions: inOrder(node.expressions, before, held) }
+      case 'ArrayExpression':
+        return { ...node, elements: inOrder(node.elements, before, held) }
+      case 'ObjectExpression': {
+        const isKeyed = (p: Node) => p.computed && p.key.type !== 'Literal'
+        if (node.properties.some(isKeyed)) {
+          // one object after another, into a new one
+          const parts: Node[] = []
+          let group: Node[] = []
+          const close = () => {
+            if (group.length)
+              parts.push(
+                at(node, { type: 'ObjectExpression', properties: group })
+              )
+            group = []
+          }
+          for (const each of node.properties)
+            if (isKeyed(each)) {
+              close()
+              parts.push(keyed(each, each.key, each.value))
+            } else group.push(each)
+          close()
+          return value(
+            own(node, 'Object', 'assign', [
+              at(node, { type: 'ObjectExpression', properties: [] }),
+              ...parts,
+            ]),
+            before,
+            false,
+            held
+          )
+        }
+        const parts = node.properties.flatMap((p: Node) =>
+          p.type === 'SpreadElement'
+            ? [p]
+            : p.computed
+            ? [p.key, p.value]
+            : [p.value]
+        )
+        const made = inOrder(parts, before, held)
+        let i = 0
+        return {
+          ...node,
+          properties: node.properties.map((p: Node) => {
+            if (p.type === 'SpreadElement') return made[i++]
+            const key = p.computed ? made[i++] : p.key
+            const own = made[i++]
+            return {
+              ...p,
+              key,
+              value: own,
+              shorthand: p.shorthand && own === p.value,
+            }
+          }),
+        }
+      }
+    }
+    return node
+  }
+  /** One the emitter takes only as a statement, or as all of what is assigned. */
+  const needsRoot = (node: Node): boolean =>
+    node?.type === 'CallExpression' &&
+    ((node.callee.type === 'Identifier' && !OWN_CALLS.has(node.callee.name)) ||
+      (WITH_CALLBACK.has(methodOf(node) ?? '') &&
+        isFunction(node.arguments[0])))
+
+  const calling = (
+    node: Node,
+    before: Node[],
+    root: boolean,
+    held: boolean
+  ): Node => {
+    const { callee } = node
+    const method = methodOf(node)
+    if (
+      (method === 'max' || method === 'min') &&
+      callee.object.name === 'Math' &&
+      node.arguments.some((a: Node) => a.type === 'SpreadElement')
+    ) {
+      const [a, b] = [id(node, fresh('a')), id(node, fresh('b'))]
+      const all =
+        node.arguments.length === 1
+          ? node.arguments[0].argument
+          : at(node, { type: 'ArrayExpression', elements: node.arguments })
+      return value(
+        call(node, member(node, all, 'reduce'), [
+          at(node, {
+            type: 'ArrowFunctionExpression',
+            params: [a, b],
+            body: own(node, 'Math', method, [a, b]),
+            expression: true,
+          }),
+          member(
+            node,
+            id(node, 'Number'),
+            method === 'max' ? 'NEGATIVE_INFINITY' : 'POSITIVE_INFINITY'
+          ),
+        ]),
+        before,
+        root,
+        held
+      )
+    }
+    if (
+      !method ||
+      !WITH_CALLBACK.has(method) ||
+      !isFunction(node.arguments[0])
+    ) {
+      if (callee.type !== 'MemberExpression') {
+        const made = {
+          ...node,
+          arguments: inOrder(node.arguments, before, held),
+        }
+        return root || held || !needsRoot(made)
+          ? made
+          : keep('result', made, before)
+      }
+      const [object, ...rest] = inOrder(
+        [
+          callee.object,
+          ...(callee.computed ? [callee.property] : []),
+          ...node.arguments,
+        ],
+        before,
+        held
+      )
+      const property = callee.computed ? rest.shift() : callee.property
+      return {
+        ...node,
+        callee: { ...callee, object, property },
+        arguments: rest,
+      }
+    }
+    const changes = mayChange(node.arguments[0])
+    // (a call may be all of what `map`'s callback is)
+    const f = callback(
+      node.arguments[0],
+      method === 'map' || method === 'flatMap'
+    )
+    if (held) return { ...node, arguments: [f, ...node.arguments.slice(1)] }
+    const [object, ...rest] = inOrder(
+      [callee.object, ...node.arguments.slice(1)],
+      before,
+      false
+    )
+    const made = (name: string, fn: Node) =>
+      call(node, member(callee, object, name), [fn, ...rest])
+    const give = (base: string, init: Node) =>
+      root ? init : keep(base, init, before)
+
+    if (method === 'some' || method === 'every') {
+      // it stops at the first that decides, which shows only if the callback does something
+      if (changes) return node
+      const some = method === 'some'
+      const init =
+        f.body.type === 'BlockStatement'
+          ? kept(node, object, f, !some)
+          : made('filter', some ? f : { ...f, body: not(f.body, f.body) })
+      if (!init) return node
+      const found = keep('found', init, before)
+      return binary(
+        node,
+        some ? '>' : '===',
+        member(node, found, 'length'),
+        literal(node, 0)
+      )
+    }
+    if (
+      f.body.type === 'BlockStatement' &&
+      (method === 'filter' || (method === 'find' && !changes))
+    ) {
+      const init = kept(node, object, f, false)
+      if (init) {
+        if (method === 'filter') return give('filtered', init)
+        return itemAt(node, keep('filtered', init, before), 0)
+      }
+    }
+    if (method === 'flatMap')
+      return call(
+        node,
+        member(node, keep('mapped', made('map', f), before), 'flat'),
+        []
+      )
+    if (
+      method === 'map' &&
+      f.params.length === 2 &&
+      f.params.every((p: Node) => p.type === 'Identifier')
+    ) {
+      const [item, index] = f.params
+      const counter = fresh('index')
+      before.push(declare(node, 'let', counter, literal(node, -1)))
+      const body =
+        f.body.type === 'BlockStatement'
+          ? f.body.body
+          : [at(f.body, { type: 'ReturnStatement', argument: f.body })]
+      return give(
+        'mapped',
+        made('map', {
+          ...f,
+          params: [item],
+          body: block(f.body, [
+            assign(
+              node,
+              counter,
+              binary(node, '+', id(node, counter), literal(node, 1))
+            ),
+            // the callback's own copy, which it may assign
+            declare(index, 'let', index.name, id(index, counter)),
+            ...body,
+          ]),
+        })
+      )
+    }
+    return give(NAMES[method], made(method, f))
+  }
+  /** A new array of what `f` keeps of `object`, for a callback that is a block, which `filter` can't take. */
+  const kept = (
+    node: Node,
+    object: Node,
+    f: Node,
+    isNot: boolean
+  ): Node | undefined => {
+    const [item] = f.params
+    if (f.params.length !== 1 || item.type !== 'Identifier') return undefined
+    const answer = fresh('keep')
+    const list = fresh('kept')
+    const body = answered(f.body.body, answer)
+    if (!body) return undefined
+    const so = id(node, answer)
+    return call(node, member(node, object, 'reduce'), [
+      {
+        ...f,
+        params: [id(node, list), item],
+        body: block(f.body, [
+          declare(node, 'let', answer, null),
+          ...body,
+          when(node, isNot ? not(node, so) : so, [
+            at(node, {
+              type: 'ExpressionStatement',
+              expression: call(node, member(node, id(node, list), 'push'), [
+                item,
+              ]),
+            }),
+          ]),
+          at(node, { type: 'ReturnStatement', argument: id(node, list) }),
+        ]),
+      },
+      at(node, { type: 'ArrayExpression', elements: [] }),
+    ])
+  }
+  /** A callback's statements with each `return x` as `answer = x`, and nothing after it. */
+  const answered = (body: Node[], answer: string): Node[] | undefined => {
+    let odd = false
+    const go = (n: Node): Node => {
+      if (FUNCTIONS.has(n.type)) return n
+      if (
+        LOOPS.has(n.type) ||
+        n.type === 'SwitchStatement' ||
+        n.type === 'TryStatement'
+      ) {
+        if (
+          holds(
+            n,
+            (x) => x.type === 'ReturnStatement',
+            (x) => FUNCTIONS.has(x.type)
+          )
+        )
+          odd = true
+        return n
+      }
+      if (n.type === 'ReturnStatement')
+        return block(n, [
+          assign(n, answer, n.argument ?? id(n, 'undefined')),
+          at(n, { type: 'ContinueStatement', label: null }),
+        ])
+      if (n.type === 'BlockStatement') return { ...n, body: n.body.map(go) }
+      if (n.type === 'IfStatement')
+        return {
+          ...n,
+          consequent: go(n.consequent),
+          alternate: n.alternate && go(n.alternate),
+        }
+      return n
+    }
+    const all = body.map(go)
+    return odd
+      ? undefined
+      : structured(
+          all.flatMap((n) =>
+            n.type === 'BlockStatement' && !declaredIn(n.body).size
+              ? n.body
+              : [n]
+          ),
+          ''
+        )
+  }
+  const NAMES: Record<string, string> = {
+    map: 'mapped',
+    filter: 'filtered',
+    find: 'found',
+    reduce: 'total',
+  }
+
+  /** A callback whose parameters are names, and whose body is lowered. */
+  const callback = (fn: Node, root = false): Node => {
+    let { params, body } = fn
+    const opening: Node[] = []
+    params = params.map((param: Node) => {
+      if (param.type !== 'ObjectPattern' && param.type !== 'ArrayPattern')
+        return param
+      const name = fresh('item')
+      const reads: Node[] = []
+      if (!unpack(param, id(param, name), 'let', reads)) return param
+      if (
+        body.type !== 'BlockStatement' &&
+        reads.every((d) => isShort(d.declarations[0].init))
+      ) {
+        const swapped = substitute(
+          body,
+          new Map(
+            reads.map((d) => [
+              d.declarations[0].id.name,
+              () => d.declarations[0].init,
+            ])
+          )
+        )
+        if (swapped) {
+          body = swapped
+          return id(param, name)
+        }
+      }
+      opening.push(...reads)
+      return id(param, name)
+    })
+    if (body.type === 'BlockStatement') {
+      const own = statements([...opening, ...body.body])
+      // `{ return x }` is an expression, which every callback may be
+      if (
+        own.length === 1 &&
+        own[0].type === 'ReturnStatement' &&
+        own[0].argument
+      )
+        return { ...fn, params, body: own[0].argument, expression: true }
+      return { ...fn, params, body: block(body, own), expression: false }
+    }
+    const before: Node[] = [...opening]
+    const result = value(body, before, root)
+    if (!before.length) return { ...fn, params, body: result }
+    return {
+      ...fn,
+      params,
+      body: block(body, [
+        ...before,
+        at(body, { type: 'ReturnStatement', argument: result }),
+      ]),
+      expression: false,
+    }
+  }
+
+  // ---- statements ----
+
+  const statements = (body: Node[]): Node[] => body.flatMap(statement)
+  const blockOf = (node: Node): Node =>
+    node.type === 'BlockStatement'
+      ? { ...node, body: statements(node.body) }
+      : single(node)
+  /** One statement where several may have come of it. */
+  const single = (node: Node): Node => {
+    const all = statement(node)
+    return all.length === 1 && all[0].type !== 'VariableDeclaration'
+      ? all[0]
+      : block(node, all)
+  }
+
+  const statement = (node: Node): Node[] => {
+    const before: Node[] = []
+    switch (node.type) {
+      case 'VariableDeclaration': {
+        const out: Node[] = []
+        for (const each of node.declarations) {
+          const own: Node[] = []
+          const init = value(each.init, own, each.id.type === 'Identifier')
+          const reads: Node[] = []
+          let source = init
+          if (each.id.type !== 'Identifier' && init && node.kind !== 'var') {
+            if (init.type !== 'Identifier') {
+              source = id(each.id, fresh('value'))
+              reads.push(declare(each, 'const', source.name, init))
+            }
+            if (unpack(each.id, source, node.kind, reads)) {
+              out.push(...own, ...reads.flatMap(statement))
+              continue
+            }
+          }
+          out.push(...own, {
+            ...node,
+            declarations: [{ ...each, init }],
+          })
+        }
+        return out
+      }
+      case 'ExpressionStatement': {
+        const { expression } = node
+        if (
+          methodOf(expression) === 'forEach' &&
+          isFunction(expression.arguments[0])
+        ) {
+          const loop = forEach(expression)
+          if (loop) return statement(loop)
+        }
+        const write = memberWrite(expression)
+        if (write) return statement({ ...node, expression: write })
+        if (
+          methodOf(expression) === 'push' &&
+          expression.arguments.some((a: Node) => a.type === 'SpreadElement')
+        ) {
+          // read before any is added, which may be to the same list
+          const item = fresh('item')
+          const { object } = expression.callee
+          const onto =
+            object.type === 'Identifier'
+              ? []
+              : [declare(node, 'const', fresh('list'), object)]
+          const list = onto.length ? onto[0].declarations[0].id : object
+          return [
+            ...onto,
+            at(node, {
+              type: 'ForOfStatement',
+              await: false,
+              left: declare(node, 'const', item, null),
+              right: at(node, {
+                type: 'ArrayExpression',
+                elements: expression.arguments,
+              }),
+              body: block(node, [
+                at(node, {
+                  type: 'ExpressionStatement',
+                  expression: call(node, member(node, list, 'push'), [
+                    id(node, item),
+                  ]),
+                }),
+              ]),
+            }),
+          ].flatMap(statement)
+        }
+        if (expression.type === 'AssignmentExpression') {
+          const { operator, left } = expression
+          const right = value(
+            expression.right,
+            before,
+            operator === '=',
+            LOGICAL_ASSIGNMENT.has(operator)
+          )
+          if (operator !== '=' && matters(left, before)) {
+            // `x += f()` reads x, and then calls
+            const name = fresh('value')
+            return [
+              declare(left, 'const', name, left),
+              ...before,
+              assign(
+                node,
+                left.name,
+                binary(node, operator.slice(0, -1), id(left, name), right)
+              ),
+            ]
+          }
+          return [...before, { ...node, expression: { ...expression, right } }]
+        }
+        if (holds(expression, (n) => n.type === 'CallExpression', isFunction)) {
+          const does = (n: Node) =>
+            n.type === 'Literal'
+              ? []
+              : [at(n, { type: 'ExpressionStatement', expression: n })]
+          if (expression.type === 'ConditionalExpression')
+            return statement(
+              when(
+                node,
+                expression.test,
+                does(expression.consequent),
+                does(expression.alternate)
+              )
+            )
+          if (
+            expression.type === 'LogicalExpression' &&
+            expression.operator !== '??'
+          )
+            return statement(
+              when(
+                node,
+                expression.operator === '&&'
+                  ? expression.left
+                  : not(expression.left, expression.left),
+                does(expression.right)
+              )
+            )
+        }
+        const changed = value(expression, before, true)
+        return [...before, { ...node, expression: changed }]
+      }
+      case 'ReturnStatement': {
+        const argument = value(node.argument, before, true)
+        return [...before, { ...node, argument }]
+      }
+      case 'ThrowStatement':
+        return thrown(node)
+      case 'IfStatement': {
+        const test = value(node.test, before)
+        return [
+          ...before,
+          {
+            ...node,
+            test,
+            consequent: blockOf(node.consequent),
+            alternate: node.alternate && blockOf(node.alternate),
+          },
+        ]
+      }
+      case 'BlockStatement':
+        return [blockOf(node)]
+      case 'TryStatement':
+        return [
+          {
+            ...node,
+            block: blockOf(node.block),
+            handler: node.handler && {
+              ...node.handler,
+              body: blockOf(node.handler.body),
+            },
+            finalizer: node.finalizer && blockOf(node.finalizer),
+          },
+        ]
+      case 'WhileStatement':
+      case 'ForStatement':
+      case 'ForOfStatement':
+        return loop(node)
+      case 'SwitchStatement':
+        return switched(node)
+    }
+    return [node]
+  }
+
+  /** `o.a = v` is `Object.assign(o, { a: v })`. Undefined for what isn't a write, or isn't one we take. */
+  const memberWrite = (node: Node): Node | undefined => {
+    const isStep = node.type === 'UpdateExpression'
+    if (!isStep && node.type !== 'AssignmentExpression') return undefined
+    const target = isStep ? node.argument : node.left
+    if (target.type !== 'MemberExpression') return undefined
+    const { object, property, computed } = target
+    const fixed = !computed
+      ? property.name
+      : property.type === 'Literal'
+      ? property.value
+      : undefined
+    // a list's length is not a member it can be given
+    if (fixed === 'length' || LOGICAL_ASSIGNMENT.has(node.operator))
+      return undefined
+    const isPlain = (n: Node): boolean =>
+      n.type === 'Identifier' ||
+      n.type === 'Literal' ||
+      (n.type === 'MemberExpression' &&
+        isPlain(n.object) &&
+        (!n.computed || isPlain(n.property))) ||
+      (n.type === 'BinaryExpression' && isPlain(n.left) && isPlain(n.right)) ||
+      (n.type === 'TemplateLiteral' && n.expressions.every(isPlain))
+    // read, and then written: naming them twice must be naming the same thing
+    if (
+      node.operator !== '=' &&
+      !(isPlain(object) && (!computed || isPlain(property)))
+    )
+      return undefined
+    const given = isStep
+      ? binary(node, node.operator[0], target, literal(node, 1))
+      : node.operator === '='
+      ? node.right
+      : binary(node, node.operator.slice(0, -1), target, node.right)
+    return own(node, 'Object', 'assign', [
+      object,
+      fixed === undefined
+        ? keyed(target, property, given)
+        : at(target, {
+            type: 'ObjectExpression',
+            properties: [
+              at(target, {
+                type: 'Property',
+                kind: 'init',
+                method: false,
+                shorthand: false,
+                computed: false,
+                key: computed ? literal(property, fixed) : property,
+                value: given,
+              }),
+            ],
+          }),
+    ])
+  }
+
+  /** `throw new Error(m)` is `Error(m)`: what stops the program is a message. */
+  const thrown = (node: Node): Node[] => {
+    const { argument } = node
+    const isError =
+      (argument.type === 'NewExpression' ||
+        argument.type === 'CallExpression') &&
+      argument.callee.type === 'Identifier' &&
+      ERRORS.has(argument.callee.name) &&
+      argument.arguments.length === 1
+    const text = isError
+      ? argument.arguments[0]
+      : argument.type === 'TemplateLiteral' ||
+        (argument.type === 'Literal' && typeof argument.value === 'string')
+      ? argument
+      : undefined
+    if (!text) return [node]
+    return statement(
+      at(node, {
+        type: 'ExpressionStatement',
+        expression: call(argument, id(argument, 'Error'), [text]),
+      })
+    )
+  }
+
+  const forEach = (node: Node): Node | undefined => {
+    const [fn, ...rest] = node.arguments
+    if (rest.length || fn.params.length !== 1) return undefined
+    const inFunction = (n: Node) => FUNCTIONS.has(n.type)
+    // `return` goes on to the next item: `continue`, where no loop of its own is between
+    let odd = false
+    const go = (n: Node, looped: boolean): Node => {
+      if (inFunction(n)) return n
+      if (n.type === 'ReturnStatement') {
+        if (
+          looped ||
+          (n.argument &&
+            n.argument.type !== 'Identifier' &&
+            n.argument.type !== 'Literal')
+        )
+          odd = true
+        return at(n, { type: 'ContinueStatement', label: null })
+      }
+      const inner = looped || LOOPS.has(n.type)
+      const out = { ...n }
+      for (const key in n) {
+        if (key === 'loc' || key === 'typeAnnotation') continue
+        const child = n[key]
+        if (Array.isArray(child))
+          out[key] = child.map((c) => (c?.type ? go(c, inner) : c))
+        else if (child && typeof child === 'object' && child.type)
+          out[key] = go(child, inner)
+      }
+      return out
+    }
+    if (
+      fn.body.type === 'BlockStatement' &&
+      holds(
+        fn.body,
+        (n) => n.type === 'VariableDeclaration' && n.kind === 'var',
+        inFunction
+      )
+    )
+      return undefined
+    const body =
+      fn.body.type === 'BlockStatement'
+        ? go(fn.body, false)
+        : block(fn.body, [
+            at(fn.body, { type: 'ExpressionStatement', expression: fn.body }),
+          ])
+    if (odd) return undefined
+    return at(node, {
+      type: 'ForOfStatement',
+      await: false,
+      left: at(fn.params[0], {
+        type: 'VariableDeclaration',
+        kind: 'let',
+        declarations: [
+          at(fn.params[0], {
+            type: 'VariableDeclarator',
+            id: fn.params[0],
+            init: null,
+          }),
+        ],
+      }),
+      right: node.callee.object,
+      body,
+    })
+  }
+
+  /** `break` and `continue` that leave THIS loop. */
+  const leaves = (node: Node, type: string): boolean =>
+    holds(
+      node,
+      (n) => n.type === type,
+      (n) =>
+        FUNCTIONS.has(n.type) ||
+        LOOPS.has(n.type) ||
+        (type === 'BreakStatement' && n.type === 'SwitchStatement')
+    )
+
+  const listed = (n: Node): Node[] =>
+    !n ? [] : n.type === 'BlockStatement' ? n.body : [n]
+  /** Do these always leave the loop, or go on to its next turn? */
+  const ends = (body: Node[]): boolean =>
+    body.some(
+      (n) =>
+        n.type === 'ContinueStatement' ||
+        n.type === 'BreakStatement' ||
+        (n.type === 'BlockStatement' && ends(n.body)) ||
+        (n.type === 'IfStatement' &&
+          !!n.alternate &&
+          ends(listed(n.consequent)) &&
+          ends(listed(n.alternate)))
+    )
+
+  /**
+   * A loop's body with `continue` and `break` written as `if`: what follows one goes in the other branch.
+   *
+   * Where a branch only sometimes leaves, what follows asks: `stopped` says that a `break` was met, and
+   * `skipped` that a `continue` was in this turn. Without a `skipped`, one that needs it gives undefined.
+   */
+  const structured = (
+    body: Node[],
+    stopped: string,
+    skipped?: string
+  ): Node[] | undefined => {
+    const out: Node[] = []
+    for (let i = 0; i < body.length; i++) {
+      const each = body[i]
+      if (each.type === 'ContinueStatement')
+        return skipped
+          ? [...out, assign(each, skipped, literal(each, true))]
+          : out
+      if (each.type === 'BreakStatement')
+        return [...out, assign(each, stopped, literal(each, true))]
+      const breaks = leaves(each, 'BreakStatement')
+      const continues = leaves(each, 'ContinueStatement')
+      if (!breaks && !continues) {
+        out.push(each)
+        continue
+      }
+      const rest = body.slice(i + 1)
+      /** what follows, unless this one left */
+      const guarded = (): Node[] | undefined => {
+        if (!rest.length) return []
+        if (continues && !skipped) return undefined
+        const left = [
+          ...(breaks ? [stopped] : []),
+          ...(continues ? [skipped!] : []),
+        ]
+          .map((name) => not(each, id(each, name)))
+          .reduce((a, b) =>
+            at(each, {
+              type: 'LogicalExpression',
+              operator: '&&',
+              left: a,
+              right: b,
+            })
+          )
+        const after = structured(rest, stopped, skipped)
+        return after && [when(each, left, after)]
+      }
+      if (each.type === 'BlockStatement') {
+        const inner = structured(each.body, stopped, skipped)
+        const after = ends(each.body) ? [] : guarded()
+        return inner && after && [...out, block(each, inner), ...after]
+      }
+      if (each.type === 'TryStatement') {
+        // `finally` runs after either, as it should. One that leaves is not taken
+        if (
+          each.finalizer &&
+          (leaves(each.finalizer, 'BreakStatement') ||
+            leaves(each.finalizer, 'ContinueStatement'))
+        )
+          return undefined
+        const tried = structured(each.block.body, stopped, skipped)
+        const caught =
+          each.handler && structured(each.handler.body.body, stopped, skipped)
+        const after = guarded()
+        if (!tried || (each.handler && !caught) || !after) return undefined
+        return [
+          ...out,
+          {
+            ...each,
+            block: block(each.block, tried),
+            handler: each.handler && {
+              ...each.handler,
+              body: block(each.handler.body, caught!),
+            },
+          },
+          ...after,
+        ]
+      }
+      if (each.type !== 'IfStatement') return undefined
+      let then = listed(each.consequent)
+      let other = listed(each.alternate)
+      const [thenEnds, otherEnds] = [ends(then), ends(other)]
+      /** what follows, at the end of a branch, whose own names it must not be given */
+      const followed = (branch: Node[]): Node[] | undefined => {
+        const own = declaredIn(branch)
+        const isClear =
+          !own.size ||
+          !holds(
+            block(each, rest),
+            (n) => n.type === 'Identifier' && own.has(n.name)
+          )
+        if (isClear) return [...branch, ...rest]
+        const inner = block(each, branch)
+        return leaves(inner, 'BreakStatement') ||
+          leaves(inner, 'ContinueStatement')
+          ? undefined
+          : [inner, ...rest]
+      }
+      let after: Node[] | undefined = []
+      if (rest.length && !(thenEnds && otherEnds)) {
+        const joined = thenEnds
+          ? followed(other)
+          : otherEnds
+          ? followed(then)
+          : undefined
+        if (!joined) after = guarded()
+        else if (thenEnds) other = joined
+        else then = joined
+      }
+      const first = structured(then, stopped, skipped)
+      const second = structured(other, stopped, skipped)
+      if (!first || !second || !after) return undefined
+      return [
+        ...out,
+        first.length || !second.length
+          ? when(each, each.test, first, second)
+          : when(each, not(each.test, each.test), second),
+        ...after,
+      ]
+    }
+    return out
+  }
+
+  const loop = (node: Node): Node[] => {
+    // whatever is refused in it is refused as it was written
+    const refused = [node]
+    const before: Node[] = []
+    let body: Node[] =
+      node.body.type === 'BlockStatement' ? node.body.body : [node.body]
+    const breaks = leaves(node.body, 'BreakStatement')
+    const stopped = breaks ? fresh('stopped') : ''
+    // a switch's own `break`s are gone before the loop's are looked for
+    body = body.flatMap((s) =>
+      s.type === 'SwitchStatement' ? switched(s, true) : [s]
+    )
+    if (breaks || leaves(block(node, body), 'ContinueStatement')) {
+      let result = structured(body, stopped)
+      if (!result) {
+        const skipped = fresh('skipped')
+        const again = structured(body, stopped, skipped)
+        result = again && [
+          declare(node, 'let', skipped, literal(node, false)),
+          ...again,
+        ]
+      }
+      if (!result) return refused
+      body = result
+    }
+    if (breaks) before.push(declare(node, 'let', stopped, literal(node, false)))
+    const going = (test: Node | null): Node => {
+      const isAlways = !test || (test.type === 'Literal' && test.value === true)
+      if (!breaks) return test ?? literal(node, true)
+      const on = not(node, id(node, stopped))
+      return isAlways
+        ? on
+        : at(node, {
+            type: 'LogicalExpression',
+            operator: '&&',
+            left: on,
+            right: test,
+          })
+    }
+    /** what comes before the body, which may name the same thing again */
+    const opened = (first: Node[]): Node[] => {
+      const taken = declaredIn(body)
+      return first.some((d) => taken.has(d.declarations[0].id.name))
+        ? [...first, block(node, body)]
+        : [...first, ...body]
+    }
+
+    if (node.type === 'WhileStatement')
+      return [
+        ...before,
+        {
+          ...node,
+          test: going(value(node.test, [], false, true)),
+          body: block(node.body, statements(body)),
+        },
+      ]
+
+    if (node.type === 'ForOfStatement') {
+      if (node.left.type !== 'VariableDeclaration') return refused
+      const right = value(node.right, before)
+      let { left } = node
+      const [{ id: item }] = left.declarations
+      if (item.type !== 'Identifier') {
+        const name = fresh('item')
+        const reads: Node[] = []
+        if (
+          left.kind === 'var' ||
+          !unpack(item, id(item, name), left.kind, reads)
+        )
+          return refused
+        body = opened(reads)
+        left = {
+          ...left,
+          declarations: [{ ...left.declarations[0], id: id(item, name) }],
+        }
+      }
+      if (breaks) body = [when(node, not(node, id(node, stopped)), body)]
+      return [
+        ...before,
+        { ...node, left, right, body: block(node.body, statements(body)) },
+      ]
+    }
+
+    // for (init; test; update)
+    if (node.init?.type === 'VariableDeclaration' && node.init.kind === 'var')
+      return refused
+    // each turn of a `let` loop has its own copy, which no callback here can keep
+    const update =
+      node.update &&
+      at(node.update, { type: 'ExpressionStatement', expression: node.update })
+    if (
+      update &&
+      (node.update.type === 'SequenceExpression' || !mayChange(node.update))
+    )
+      return refused
+    const init = !node.init
+      ? []
+      : [
+          node.init.type === 'VariableDeclaration'
+            ? node.init
+            : at(node.init, {
+                type: 'ExpressionStatement',
+                expression: node.init,
+              }),
+        ]
+    const counted = declaredIn(init)
+    const own =
+      update &&
+      [...declaredIn(body)].some(
+        (name) =>
+          counted.has(name) ||
+          holds(update, (n) => n.type === 'Identifier' && n.name === name)
+      )
+    const turn = own ? [block(node.body, body)] : body
+    const last = !update
+      ? []
+      : breaks
+      ? [when(update, not(update, id(update, stopped)), [update])]
+      : [update]
+    return [
+      ...before,
+      block(node, [
+        ...statements(init),
+        at(node, {
+          type: 'WhileStatement',
+          test: going(node.test && value(node.test, [], false, true)),
+          body: block(node.body, statements([...turn, ...last])),
+        }),
+      ]),
+    ]
+  }
+
+  /** An `if` for each group of cases, where every group leaves the switch at its end and nowhere else. */
+  const switched = (node: Node, raw = false): Node[] => {
+    const refused = [node]
+    const groups: Array<{ tests: Node[]; isDefault: boolean; body: Node[] }> =
+      []
+    let tests: Node[] = []
+    let isDefault = false
+    for (const [i, each] of node.cases.entries()) {
+      if (each.test) tests.push(each.test)
+      else isDefault = true
+      const isLast = i === node.cases.length - 1
+      if (!each.consequent.length && !isLast) continue
+      let body: Node[] =
+        each.consequent.length === 1 &&
+        each.consequent[0].type === 'BlockStatement'
+          ? each.consequent[0].body
+          : each.consequent
+      const end = body[body.length - 1]
+      if (end?.type === 'BreakStatement') body = body.slice(0, -1)
+      else if (
+        !isLast &&
+        !['ReturnStatement', 'ThrowStatement', 'ContinueStatement'].includes(
+          end?.type
+        )
+      )
+        return refused
+      if (leaves(block(each, body), 'BreakStatement')) return refused
+      groups.push({ tests, isDefault, body })
+      tests = []
+      isDefault = false
+    }
+    // the tests are values, so which is looked at first shows only in which matches first
+    if (node.cases.some((c: Node) => c.test && c.test.type !== 'Literal'))
+      return refused
+    const before: Node[] = []
+    let on = value(node.discriminant, before)
+    if (on.type !== 'Identifier' && on.type !== 'Literal') {
+      const name = fresh('on')
+      before.push(declare(node.discriminant, 'const', name, on))
+      on = id(node.discriminant, name)
+    }
+    const otherwise = groups.find((g) => g.isDefault)
+    let chain: Node[] = otherwise?.body ?? []
+    for (const group of groups.filter((g) => !g.isDefault).reverse()) {
+      const test = group.tests
+        .map((t) => binary(t, '===', on, t))
+        .reduce((left, right) =>
+          at(left, { type: 'LogicalExpression', operator: '||', left, right })
+        )
+      chain = [when(node, test, group.body, chain)]
+    }
+    if (otherwise && groups.length === 1) chain = [block(node, chain)]
+    const all = [...before, ...chain]
+    return raw
+      ? all
+      : all.flatMap((s, i) => (i < before.length ? [s] : statement(s)))
+  }
+
+  // ---- the program ----
+
+  for (const fn of functions) {
+    const own = declaredIn(fn.body.body)
+    for (const name of fn.params.flatMap((p: Node) => boundBy(p))) own.add(name)
+    const needed = new Set<Node>()
+    const need = (node: Node): void => {
+      for (const each of constants) {
+        const [name] = boundBy(each.declarations[0].id)
+        if (own.has(name) || needed.has(each)) continue
+        if (!holds(node, (n) => n.type === 'Identifier' && n.name === name))
+          continue
+        needed.add(each)
+        need(each.declarations[0].init)
+      }
+    }
+    need(fn.body)
+    fn.body = {
+      ...fn.body,
+      body: statements([
+        ...constants.filter((each) => needed.has(each)),
+        ...fn.body.body,
+      ]),
+    }
+  }
+}
+
+/**
+ * The top-level `const`s each function may have a copy of, because no one could tell: a value that can't be
+ * changed, or a list or an object of such, that is only read where it is named. The rest are left.
+ */
+export function constantsOf(program: Node): {
+  constants: Node[]
+  statements: Set<unknown>
+} {
+  const out: Node[] = []
+  const taken = new Set<unknown>()
+  const known = new Set<string>()
+  const isFixed = (node: Node): boolean =>
+    node.type === 'Literal' ||
+    node.type === 'TemplateLiteral' ||
+    node.type === 'UnaryExpression' ||
+    node.type === 'BinaryExpression' ||
+    node.type === 'TemplateElement'
+      ? childrenOf(node).every(isFixed)
+      : node.type === 'Identifier' && known.has(node.name)
+  /** Is every mention of `name` a read of one of its members, a turn of a loop, or a method that only reads? */
+  const isOnlyRead = (name: string): boolean => {
+    let ok = true
+    const go = (node: Node, by?: Node, above?: Node): void => {
+      if (node.type === 'Identifier' && node.name === name) {
+        const isDeclared = by?.type === 'VariableDeclarator' && by.id === node
+        const isKey =
+          by?.type === 'Property' &&
+          !by.computed &&
+          !by.shorthand &&
+          by.key === node
+        const isName =
+          by?.type === 'MemberExpression' &&
+          !by.computed &&
+          by.property === node
+        const isRead =
+          by?.type === 'MemberExpression' &&
+          by.object === node &&
+          (above?.type !== 'CallExpression' ||
+            above.callee !== by ||
+            (!by.computed && READS_ONLY.has(by.property.name))) &&
+          above?.type !== 'AssignmentExpression' &&
+          above?.type !== 'UpdateExpression'
+        const isLooped = by?.type === 'ForOfStatement' && by.right === node
+        const isListed =
+          by?.type === 'CallExpression' &&
+          by.callee.type === 'MemberExpression' &&
+          by.callee.object.name === 'Object' &&
+          ['keys', 'values', 'entries'].includes(by.callee.property.name)
+        if (
+          !isDeclared &&
+          !isKey &&
+          !isName &&
+          !isRead &&
+          !isLooped &&
+          !isListed
+        )
+          ok = false
+      }
+      for (const child of childrenOf(node)) go(child, node, by)
+    }
+    go(program)
+    return ok
+  }
+  for (const node of program.body) {
+    if (node.type !== 'VariableDeclaration' || node.kind !== 'const') continue
+    const fits = node.declarations.every(({ id: name, init }: Node) => {
+      if (name.type !== 'Identifier' || !init) return false
+      if (isFixed(init)) {
+        known.add(name.name)
+        return true
+      }
+      const parts =
+        init.type === 'ArrayExpression'
+          ? init.elements
+          : init.type === 'ObjectExpression'
+          ? init.properties.map((p: Node) =>
+              p.type === 'Property' && !p.computed ? p.value : undefined
+            )
+          : [undefined]
+      return (
+        parts.every((each: Node) => each && isFixed(each)) &&
+        isOnlyRead(name.name)
+      )
+    })
+    if (!fits) continue
+    taken.add(node)
+    for (const each of node.declarations)
+      out.push({ ...node, declarations: [each] })
+  }
+  // each function that reads one gets its own copy
+  const sizeOf = (node: Node): number =>
+    childrenOf(node).reduce((n, each) => n + sizeOf(each), 1)
+  const functions = program.body.filter(
+    (n: Node) => n.type === 'FunctionDeclaration'
+  ).length
+  const copied = functions * out.reduce((n, each) => n + sizeOf(each), 0)
+  if (functions > 1 && copied > MAX_COPIED)
+    return { constants: [], statements: new Set() }
+  return { constants: out, statements: taken }
+}

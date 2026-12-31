@@ -10045,7 +10045,7 @@ const doubled = items.map(x => x * 2)
 // Or with for...of:
 const results = []
 for (const item of items) {
-  results.push(process(item))
+  results.push(item * 2)
 }
 ```
 */

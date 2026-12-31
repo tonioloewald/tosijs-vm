@@ -1,10 +1,8 @@
 /**
- * An atom called inside an expression is refused when the agent is transpiled (#3984).
+ * An atom called inside an expression is compiled as a step before it (#3984).
  *
- * `return { id: uuid() }` transpiled, then failed at run time with "Atom calls in expressions not
- * yet supported", while a local helper in the same position was refused at transpile time with
- * the remedy. The VM runs an AST as written and owes nobody a helpful message; preventing the
- * mistake and explaining the fix is the transpiler's job (CLAUDE.md, Security Model). `Error` and
+ * The VM has no atom calls in expressions. `return { id: uuid() }` transpiled, then failed at run time; then
+ * it was refused, with the remedy. Now the compiler does what the remedy said (`lower.ts`). `Error` and
  * `filter` share an atom's name and are legitimate in an expression, so they stay.
  */
 import { describe, it, expect } from 'bun:test'
@@ -15,28 +13,38 @@ import { defineAtom } from '../vm/runtime'
 import { systemClock, systemRandom } from '../vm/system-sources'
 
 describe('an atom inside an expression', () => {
-  it('a core atom is refused, with the remedy', () => {
-    expect(() =>
-      transpile(`function f({}) { return { id: uuid({}) } }`)
-    ).toThrow(/uuid.*inside an expression.*const/s)
-  })
+  const lookup = defineAtom(
+    'lookup',
+    s.object({ key: s.string }),
+    s.any,
+    async ({ key }) => key.length,
+    { effects: 'pure' }
+  )
+  const atoms = { lookup } as any
 
-  it('a host atom is refused too', () => {
-    const lookup = defineAtom(
-      'lookup',
-      s.object({ key: s.string }),
-      s.any,
-      async () => 1,
-      { effects: 'pure' }
+  it('runs first, on a variable of its own', async () => {
+    const { ast } = transpile(
+      `function f({ k = '' }) {
+        const n = 1 + lookup({ key: k })
+        if (lookup({ key: k }) > 5) { return { n: 0 } }
+        return { n, both: [k, lookup({ key: 'abc' })] }
+      }`,
+      { atoms }
     )
-    expect(() =>
-      transpile(`function f({ k = '' }) { const n = 1 + lookup({ key: k }) }`, {
-        atoms: { lookup },
-      } as any)
-    ).toThrow(/lookup.*inside an expression/s)
+    const { result } = await new AgentVM(atoms).run(ast, { k: 'ab' })
+    expect(result).toEqual({ n: 3, both: ['ab', 3] })
   })
 
-  it('the remedy works: bind the result first', async () => {
+  it('is refused where it would run again and again, with the remedy', () => {
+    expect(() =>
+      transpile(
+        `function f({ k = '' }) { while (lookup({ key: k }) > 1) { k = '' } return {} }`,
+        { atoms }
+      )
+    ).toThrow(/lookup.*while test.*const/s)
+  })
+
+  it('a core atom, on a variable the author wrote', async () => {
     const { ast } = transpile(`function f({}) {
   const id = uuid({})
   return { ok: typeof id == 'string' }
