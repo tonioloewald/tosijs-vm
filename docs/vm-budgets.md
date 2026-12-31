@@ -321,7 +321,8 @@ programs made at random, and `peak-memory.test.ts` measures what a call uses bef
 three ran on Node 22 and Bun 1.4.
 
 **A program that holds more than two and a half times its ceiling is a security bug, whatever it was
-written to do.** Report it and we fix it. When you choose a ceiling:
+written to do.** [Report it privately](https://github.com/tonioloewald/tosijs-vm/blob/main/SECURITY.md) and we
+fix it. When you choose a ceiling:
 
 - Allow two and a half times `maxHeapBytes` for each run, and count every run that goes on at once in the
   same process: each has its own ceiling.

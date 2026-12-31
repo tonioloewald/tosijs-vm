@@ -100,7 +100,7 @@ tjs-lang's, not a file someone deleted.
 
 ```sh
 bun run build               # dist/ast.js, dist/pattern.js, types; dist/test/ for the Node rows. FIRST
-bun test                    # the suite, 3.5 minutes. Run nothing heavy beside it: some rows are timed
+bun test                    # the suite, about 10 minutes. Run nothing heavy beside it: some rows are timed
 bun run typecheck
 bun run format              # prettier; format:check looks
 bun run site                # the doc site into .site/; --serve also serves it. docs/ is its SOURCE
