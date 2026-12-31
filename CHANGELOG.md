@@ -38,6 +38,8 @@ answer, or an error, where the old one was wrong. Look for BREAKING below. What 
   128 MB out of memory. A program that needs more is refused: pass `maxHeapBytes` to `vm.run`.
   A `tosijs-vm/pattern` search for a quoted string, or for a list, is refused once it has taken about 250,000
   steps: some 90,000 characters of plain text.
+- **BREAKING: `createProcedureStore` keeps 8 MB by default.** It was 64 MB. A program that doesn't fit is
+  refused: pass a larger `maxBytes`.
 - **BREAKING: more counts against `maxHeapBytes`**, as in tjs-lang from 0.14.14; earlier versions let a
   program hold several times its ceiling. What counts now: each name a program binds, about 400 bytes;
   each key of an object with more than 16, 88 bytes and its text, when the object is built as well as

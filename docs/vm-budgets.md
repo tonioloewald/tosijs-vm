@@ -332,8 +332,8 @@ written to do.** Report it and we fix it. When you choose a ceiling:
   a program starts, and a run that filled the default with small objects brought the whole process to about
   122 MB (Node 22 on a Mac, with its own heap limited to 96 MB). That is a close fit: run one program at a time
   there, and set a lower ceiling if your own code needs much memory. On a larger host, raise it.
-- **A procedure store is separate.** `createProcedureStore` keeps up to 64 MB between runs unless you
-  pass a lower `maxBytes`, as you should on a small host.
+- **A procedure store is separate.** `createProcedureStore` keeps up to 8 MB between runs, on top of what a run
+  holds. Its `maxBytes` option changes that.
 - **The limit is not proven against a hostile program yet.** Our reviews kept finding ways past it, and there
   may be more. If the people who write your programs may be hostile, run each in a worker or a process with a
   memory limit of its own, which contains what we haven't found.

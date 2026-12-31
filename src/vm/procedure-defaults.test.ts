@@ -1,7 +1,7 @@
 /**
  * The procedure store's defaults, and the ratio the docs give for them (0.14.5 pre-release
  * review, nit). 0.14.5 moved the ceilings from JSON characters to estimated memory (1 MB per
- * procedure, 64 MB a store) on the claim that a transpiled program estimates at a fixed multiple
+ * procedure, 64 MB a store; 8 MB since tosijs-vm 0.1.0) on the claim that a transpiled program estimates at a fixed multiple
  * of its JSON, so the same programs still fit. The docs said "7 to 10 times"; measured, it was 5
  * to 9. This pins the defaults and the band over every documented program, so a change to either the
  * estimate or the defaults restates the docs.
@@ -20,10 +20,10 @@ import {
 } from './procedure-store'
 
 describe('procedure store defaults', () => {
-  it('are 1000 procedures, 1 MB a procedure, 64 MB a store, an hour', () => {
+  it('are 1000 procedures, 1 MB a procedure, 8 MB a store, an hour', () => {
     expect(DEFAULT_MAX_PROCEDURES).toBe(1000)
     expect(DEFAULT_MAX_AST_SIZE).toBe(1024 * 1024)
-    expect(DEFAULT_MAX_STORE_BYTES).toBe(64 * 1024 * 1024)
+    expect(DEFAULT_MAX_STORE_BYTES).toBe(8 * 1024 * 1024)
     expect(DEFAULT_PROCEDURE_TTL).toBe(60 * 60 * 1000)
   })
 
@@ -36,8 +36,8 @@ describe('procedure store defaults', () => {
     expect(() => make().put({}, { bytes: MB + 1 })).toThrow('limit of 1048576')
 
     const full = make()
-    for (let i = 0; i < 64; i++) full.put({}, { bytes: MB })
-    expect(() => full.put({}, { bytes: 1 })).toThrow('67108864 bytes held')
+    for (let i = 0; i < 8; i++) full.put({}, { bytes: MB })
+    expect(() => full.put({}, { bytes: 1 })).toThrow('8388608 bytes held')
 
     const many = make()
     for (let i = 0; i < 1000; i++) many.put({}, { bytes: 1 })

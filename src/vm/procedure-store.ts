@@ -35,8 +35,11 @@ export const DEFAULT_MAX_AST_SIZE = 1024 * 1024
 /** Default most procedures a store holds at once. */
 export const DEFAULT_MAX_PROCEDURES = 1000
 
-/** Default most bytes a store holds at once, as estimated memory: 64 MB. */
-export const DEFAULT_MAX_STORE_BYTES = 64 * 1024 * 1024
+/**
+ * Default most bytes a store holds at once, as estimated memory: 8 MB. A store is held between runs,
+ * beside whatever a run holds, so the two have to fit in a small host together (owner, 2026-12-31).
+ */
+export const DEFAULT_MAX_STORE_BYTES = 8 * 1024 * 1024
 
 /**
  * Longest token the VM hands a store or accepts from one. createProcedureStore's are 41
@@ -114,7 +117,7 @@ export interface ProcedureStore {
 export interface ProcedureStoreOptions {
   /** Most procedures held at once (default 1000). A `put` past it is refused. */
   maxEntries?: number
-  /** Most bytes held at once, as the VM estimates their memory (default 64 MB). A `put` past it is refused. */
+  /** Most bytes held at once, as the VM estimates their memory (default 8 MB). A `put` past it is refused. */
   maxBytes?: number
   /** Largest AST one procedure may hold, as the VM estimates its memory (default 1 MB). */
   maxAstBytes?: number
