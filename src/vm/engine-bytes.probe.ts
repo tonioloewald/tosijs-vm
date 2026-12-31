@@ -74,7 +74,7 @@ const run = (n: number) =>
       fuel,
       maxHeapBytes: limit,
       trace,
-      timeoutMs: 60_000,
+      timeoutMs: 200_000, // its bytes are judged, not its pace
       capabilities: { random: { next: Math.random } },
     }
   )

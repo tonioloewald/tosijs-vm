@@ -14,7 +14,7 @@
  * started on Linux, and were found that way). Its title says the pace is not judged, and the
  * one comparison of a clock with a ceiling is not made. Everywhere else it is made, the
  * attested lanes included: `release:ready` runs on the release machine, where GITHUB_ACTIONS
- * is not set, and a runner cannot attest a release (`test:full` needs the model server).
+ * is not set, and that run is what a release records.
  *
  * Every comparison of a time per unit of work with a ceiling goes through `withinPace`.
  * `pace-verdict.test.ts` parses the test files for one that does not.

@@ -11,6 +11,17 @@ permissions:
 
 jobs:
   test:
+    # The memory rows start hundreds of processes, so they have a runner of their own. The other part runs
+    # every file but these, so that a new file is always in one of the two.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: memory
+            tests: ./src/vm/engine-bytes.test.ts ./src/vm/memory-search.test.ts
+          - part: the rest
+            tests: --path-ignore-patterns=src/vm/engine-bytes.test.ts --path-ignore-patterns=src/vm/memory-search.test.ts
+    name: test (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -26,4 +37,4 @@ jobs:
       - run: bun run format:check
       # Before the tests: the rows that run in a real `node` read dist/.
       - run: bun run build
-      - run: bun test
+      - run: bun test ${{ matrix.tests }}

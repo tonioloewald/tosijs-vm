@@ -305,6 +305,6 @@ for (const [engine, command] of ENGINES)
           // and it read something
           expect(r.empty).toBe(false)
         },
-        600_000
+        1_800_000 // most of it is waiting for a turn
       )
   })
