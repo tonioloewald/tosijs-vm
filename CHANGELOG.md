@@ -33,6 +33,8 @@ refused, saying what to write:
 - **BREAKING: an option nobody knows is refused**, by `Eval`, `SafeFunction` and `transpile`. A misspelt limit was
   ignored. `Eval` and `SafeFunction` take `maxHeapBytes`.
 - **`const x = 'x'` holds its text.** A variable whose value was its own name read as `undefined`.
+- **`if (n > 0) return f(n)` works without braces.** It compiled to a program that stopped there. If you stored a
+  program that has either of these two, compile it again.
 - **`Eval` runs a whole program**, with `args`, as well as an expression or statements. `context` still works.
 - **`SafeFunction`** takes types too: `params: ['rate: number']`, `returns: 'Quote'`. A parameter that isn't given is
   absent, so its default holds.

@@ -112,6 +112,51 @@ const BODIES: Record<string, string[]> = {
     'const o = { xs: [1, 2] }; const log = []; o.xs.forEach((x, i) => { if (i > 0) return; o.xs.push(x); log.push(i) }); return { o, log }',
     'const s = new Set([1, 2]); let n = 0; s.forEach((x) => { n += x }); return { n }',
   ],
+  'a callback that changes the list it goes through': [
+    'let xs = [1, 2, 3]; const log = []; xs.forEach((x, i) => { log.push(x); drop(xs) }); return { xs, log }',
+    'let xs = [1, 2, 3]; const log = []; log.push(xs.some((x, i) => { log.push(x); drop(xs); return x > 6 })); return { xs, log }',
+    'let xs = [1, 2, 3]; const log = []; log.push(xs.every((x, i) => { log.push(x); drop(xs); return x < 6 })); return { xs, log }',
+    'let xs = [1, 2, 3]; const log = []; log.push(xs.find((x, i) => { log.push(x === undefined); drop(xs); return x === 3 }) === undefined); return { xs, log }',
+    'let xs = [1, 2, 3]; const log = []; log.push(xs.flatMap((x, i) => { drop(xs); return [x] })); return { xs, log }',
+    'let xs = [1, 2, 3]; const log = []; xs.forEach((x, i) => { log.push(x); const zs = xs; zs.pop() }); return { xs, log }',
+    'let xs = [1, 2, 3]; const log = []; log.push(xs.some((x, i) => { log.push(x); const zs = xs; zs.pop(); return x > 6 })); return { xs, log }',
+    'let xs = [1, 2, 3]; const log = []; log.push(xs.every((x, i) => { log.push(x); const zs = xs; zs.pop(); return x < 6 })); return { xs, log }',
+    'let xs = [1, 2, 3]; const log = []; log.push(xs.find((x, i) => { log.push(x === undefined); const zs = xs; zs.pop(); return x === 3 }) === undefined); return { xs, log }',
+    'let xs = [1, 2, 3]; const log = []; log.push(xs.flatMap((x, i) => { const zs = xs; zs.pop(); return [x] })); return { xs, log }',
+    'let xs = [1, 2, 3]; const log = []; xs.forEach((x, i) => { log.push(x); const zs = xs; zs[2] = 100 }); return { xs, log }',
+    'let xs = [1, 2, 3]; const log = []; log.push(xs.some((x, i) => { log.push(x); const zs = xs; zs[2] = 100; return x > 6 })); return { xs, log }',
+    'let xs = [1, 2, 3]; const log = []; log.push(xs.every((x, i) => { log.push(x); const zs = xs; zs[2] = 100; return x < 6 })); return { xs, log }',
+    'let xs = [1, 2, 3]; const log = []; log.push(xs.find((x, i) => { log.push(x === undefined); const zs = xs; zs[2] = 100; return x === 3 }) === undefined); return { xs, log }',
+    'let xs = [1, 2, 3]; const log = []; log.push(xs.flatMap((x, i) => { const zs = xs; zs[2] = 100; return [x] })); return { xs, log }',
+    'let xs = [1, 2, 3]; const log = []; xs.forEach((x, i) => { log.push(x); Object.assign(xs, { [1]: 7 }) }); return { xs, log }',
+    'let xs = [1, 2, 3]; const log = []; log.push(xs.some((x, i) => { log.push(x); Object.assign(xs, { [1]: 7 }); return x > 6 })); return { xs, log }',
+    'let xs = [1, 2, 3]; const log = []; log.push(xs.every((x, i) => { log.push(x); Object.assign(xs, { [1]: 7 }); return x < 6 })); return { xs, log }',
+    'let xs = [1, 2, 3]; const log = []; log.push(xs.find((x, i) => { log.push(x === undefined); Object.assign(xs, { [1]: 7 }); return x === 3 }) === undefined); return { xs, log }',
+    'let xs = [1, 2, 3]; const log = []; log.push(xs.flatMap((x, i) => { Object.assign(xs, { [1]: 7 }); return [x] })); return { xs, log }',
+    'let xs = [1, 2, 3]; const log = []; xs.forEach((x, i) => { log.push(x); xs.push(9) }); return { xs, log }',
+    'let xs = [1, 2, 3]; const log = []; log.push(xs.some((x, i) => { log.push(x); xs.push(9); return x > 6 })); return { xs, log }',
+    'let xs = [1, 2, 3]; const log = []; log.push(xs.every((x, i) => { log.push(x); xs.push(9); return x < 6 })); return { xs, log }',
+    'let xs = [1, 2, 3]; const log = []; log.push(xs.find((x, i) => { log.push(x === undefined); xs.push(9); return x === 3 }) === undefined); return { xs, log }',
+    'let xs = [1, 2, 3]; const log = []; log.push(xs.flatMap((x, i) => { xs.push(9); return [x] })); return { xs, log }',
+    'let xs = [1, 2, 3]; const log = []; xs.forEach((x, i) => { log.push(x); xs[i] = x * 2 }); return { xs, log }',
+    'let xs = [1, 2, 3]; const log = []; log.push(xs.some((x, i) => { log.push(x); xs[i] = x * 2; return x > 6 })); return { xs, log }',
+    'let xs = [1, 2, 3]; const log = []; log.push(xs.every((x, i) => { log.push(x); xs[i] = x * 2; return x < 6 })); return { xs, log }',
+    'let xs = [1, 2, 3]; const log = []; log.push(xs.find((x, i) => { log.push(x === undefined); xs[i] = x * 2; return x === 3 }) === undefined); return { xs, log }',
+    'let xs = [1, 2, 3]; const log = []; log.push(xs.flatMap((x, i) => { xs[i] = x * 2; return [x] })); return { xs, log }',
+    'let xs = [1, 2, 3]; const log = []; xs.forEach((x, i) => { log.push(x); xs = [] }); return { xs, log }',
+    'let xs = [1, 2, 3]; const log = []; log.push(xs.some((x, i) => { log.push(x); xs = []; return x > 6 })); return { xs, log }',
+    'let xs = [1, 2, 3]; const log = []; log.push(xs.every((x, i) => { log.push(x); xs = []; return x < 6 })); return { xs, log }',
+    'let xs = [1, 2, 3]; const log = []; log.push(xs.find((x, i) => { log.push(x === undefined); xs = []; return x === 3 }) === undefined); return { xs, log }',
+    'let xs = [1, 2, 3]; const log = []; log.push(xs.flatMap((x, i) => { xs = []; return [x] })); return { xs, log }',
+    'const o = { xs: [1, 2, 3] }; let n = 0; o.xs.forEach((x) => { n += x; o["xs"].pop() }); return { n, o }',
+  ],
+  'a parameter taken apart is read as the callback starts': [
+    'const l = [{ t: 1 }, { t: 2 }]; return { r: l.map(({ t }) => Object.assign(l[0], { t: 5 }).t - t) }',
+    'const l = [{ t: 1 }, { t: 2 }]; return { r: l.filter(({ t }) => Object.assign(l[1], { t: 0 }).t < t), l }',
+    'try { return { r: [{ a: 1 }, null].map(({ a }) => 1) } } catch (e) { return { stopped: true } }',
+    'return { r: [{ a: 1 }, {}].map(({ a = [1].map((x) => x + 1) }) => a) }',
+    'let n = 0; [1, 2].forEach(() => { n += 1 }); return { n }',
+  ],
   conversions: [
     'const n = 5; return { a: String(n), b: Number("7") + 1, c: Boolean(""), d: String(null) + String(true), e: Number(null) }',
     'return { a: [1, 0, 2].filter(Boolean), b: [1, 2].map(String), c: ["1", "2"].map(Number) }',
@@ -277,7 +322,10 @@ const PROGRAMS: Record<string, string[]> = {
 describe('the forms agree with this engine', () => {
   const rows = [
     ...Object.entries(BODIES).flatMap(([k, all]) =>
-      all.map((b) => [k, `\nfunction f() { ${b} }`])
+      all.map((b) => [
+        k,
+        `\nfunction drop(xs: any) { xs.pop() }\nfunction f() { ${b} }`,
+      ])
     ),
     ...Object.entries(PROGRAMS).flatMap(([k, all]) => all.map((p) => [k, p])),
   ]
@@ -291,9 +339,8 @@ describe('what would not do the same is refused', () => {
   for (const body of [
     // a test that is asked again each turn
     'const xs = [1]; while (xs.some((x) => x > 0)) { xs.push(1) } return { xs }',
-    // a list whose items the callback takes out, or puts others in place of
-    'const xs = [1, 2]; xs.forEach((x) => { xs.pop() }); return { xs }',
-    'const xs = [1, 2]; xs.forEach((x, i) => { xs[1] = 5 }); return { xs }',
+    // a Set goes on to what is added
+    'const s = new Set([1]); s.forEach((x) => { if (x < 3) s.add(x + 1) }); return { n: s.size }',
     // a case that falls through to the next
     'let r = 0; switch (1) { case 1: r = 1; case 2: r = 2 } return { r }',
     'for (const x of [1]) { try { Error("x") } finally { continue } } return { a: 1 }',
@@ -521,6 +568,10 @@ describe('generated expressions', () => {
           'log.push(' + v + ')',
           'n += 1',
           'bump(o)',
+          'drop(xs)',
+          'zs.pop()',
+          'zs[1] = 7',
+          'Object.assign(xs, { [0]: 5 })',
         ])}; return ${result} }`,
         `${by} => { ${v} = ${v} - 1; return ${result} }`,
         `${by} => { if (${test(v, d)}) return ${
@@ -535,8 +586,8 @@ describe('generated expressions', () => {
           'n',
           'o.a',
           'xs.length',
-          'ys[0]',
-          'xs[xs.length - 1]',
+          '(ys[0] ?? 4)',
+          '(xs[xs.length - 1] ?? 3)',
           'D',
           `${next(5)}`,
         ])
@@ -584,6 +635,18 @@ describe('generated expressions', () => {
         `[{ t: 5 }, { t: null }].find((${v}) => { const m = ${v}.t.toFixed(0); return m !== '${
           4 + next(2)
         }' })`,
+        `us.${pick([
+          'map',
+          'filter',
+          'some',
+          'find',
+          'flatMap',
+        ])}(({ a }) => ${pick([
+          'bump(us[0]) - a',
+          'a > 1',
+          'bump(us[1]) > a',
+          number(d - 1),
+        ])})`,
         `[1, 0, 2].filter(Boolean)`,
         `String(${number(d - 1)})`,
         `Boolean(${number(d - 1)})`,
@@ -621,6 +684,9 @@ describe('generated expressions', () => {
           ', i',
         ])}) => { log.push(${v}); ${pick([
           'xs.push(1)',
+          'zs.pop()',
+          'drop(o.b)',
+          'zs[1] = 8',
           `if (${v} > 1) return`,
           'n += 1',
         ])}; ${v} += 1; log.push(${v}) })`,
@@ -633,13 +699,14 @@ describe('generated expressions', () => {
 function add(to: any, v: any) { to.push(v); return v }
 function bump(p: any) { p.a += 1; return p.a }
 function both(a: any, b: any) { return [a, b] }
+function drop(p: any) { p.pop() }
 function price(${pick(['K', 'x'])}: any) { return D + ${pick(['K', 'D'])} }
-function f() { const log = []; const xs = [1, 2]; const ys = [3, 1, 2]; const o = { a: 1, b: [2] }; let n = 1
+function f() { const log = []; const xs = [1, 2]; const ys = [3, 1, 2]; const o = { a: 1, b: [2] }; let n = 1; const zs = xs; const us = [{ a: 1 }, { a: 2 }]
 ${pick(['', 'const K = 9; log.push(K)\n'])}${Array.from(
       { length: 1 + next(3) },
       statement
     ).join('\n')}
-return { log, xs, ys, o, n } }`
+return { log, xs, ys, o, n, us } }`
   }
   it(`${N} of them agree, from seed ${SEED}`, async () => {
     let ran = 0

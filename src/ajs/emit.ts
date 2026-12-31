@@ -2606,8 +2606,10 @@ function methodNotAvailable(
   if (['some', 'every', 'flatMap', 'forEach'].includes(method))
     return new TranspileError(
       `'${method}' takes its callback written in place, such as (x) => x > 1, and can't stand in a while test, ` +
-        `or after ?. in AJS. The callback can't take items out of the list` +
-        (method === 'forEach' ? ', and it stands as a statement.' : '.'),
+        `or after ?. in AJS.` +
+        (method === 'forEach'
+          ? ' It stands as a statement, and its callback gives nothing back.'
+          : ''),
       location,
       ctx.source,
       ctx.filename
