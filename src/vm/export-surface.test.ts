@@ -28,6 +28,8 @@ const PUBLIC = {
     'DEFAULT_MAX_AST_SIZE',
     'DEFAULT_MAX_DEPTH',
     'DEFAULT_MAX_PROCEDURES',
+    'DEFAULT_MAX_SCHEMA_DEPTH',
+    'DEFAULT_MAX_SCHEMA_SIZE',
     'DEFAULT_MAX_STORE_BYTES',
     'DEFAULT_PROCEDURE_TTL',
     'EFFECTFUL_CORE_OPS',
@@ -153,7 +155,7 @@ describe("the VM's public surface", () => {
 
   it('the list is the size it was reviewed at', () => {
     // 161 before there was a list (tjs-lang). A number, so that growth is seen as growth.
-    expect(PUBLIC.values.length + PUBLIC.types.length).toBe(56)
+    expect(PUBLIC.values.length + PUBLIC.types.length).toBe(58)
     expect([...PUBLIC.values].sort()).toEqual(PUBLIC.values)
     expect([...PUBLIC.types].sort()).toEqual(PUBLIC.types)
   })

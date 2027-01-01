@@ -9,6 +9,9 @@
   deep. Past a limit `vm.run` throws, and the compiler says where. A stored program past one no longer runs. See
   [How big a program may be](https://github.com/tonioloewald/tosijs-vm/blob/main/docs/vm-budgets.md#how-big-a-program-may-be).
 - **BREAKING: a program passed as an object, and not as JSON, is refused if one of its lists has an empty place.**
+- **BREAKING: a schema may nest 32 deep, not 64, and every key in it counts towards the 10,000 it may have**, one set to
+  `undefined` too. The run options `maxSchemaDepth` and `maxSchemaSize` set other limits, and the error names them.
+  `Eval` and `SafeFunction` take both.
 - A program started by `agentRun` or `runCode`, or stored, costs 0.0004 fuel for each of its parts: about 0.04 for an
   ordinary one.
 

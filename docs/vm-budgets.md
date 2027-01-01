@@ -49,6 +49,8 @@ Every option is set per run, in the third argument to `vm.run`.
 | `membraneMaxBytes` | 4MB | **One value crossing the capability boundary**, in either direction: what an IO atom returns into the VM (the bytes copied), and what it hands out to a capability. Outbound (since 0.14.5) a value with a CYCLE is refused (JSON cannot express it), and what its shared references ADD when serialized (each shared object once per place it appears, measured as `JSON.stringify` writes it, in UTF-16 bytes) must fit this budget together with the copy, and what the fuel can pay; that excess is billed as fuel. That holds at every outbound door: a host store, `storeSet` and `cache` on the run's default store, every custom atom, a remote `agentRun`. With this and fuel both Infinity, the longest string a host can build still bounds it. (The run's result and trace do not read this budget: see the row below.) |
 | (the run's result and trace) | none to set | **What goes back to the host.** Not `membraneMaxBytes`: a cycle, or nesting past `maxDepth`, is refused; what shared references add when serialized must be paid for by the remaining fuel past the first 64 KB (3 x `maxHeapBytes` when fuel is Infinity); content past 8 x `maxHeapBytes` as JSON writes it is refused; and the result and trace together stay under the longest string a host can build. The trace is measured as one value and cut, with a warning, at the first event that would break these. On failure `result` is the error. |
 | `maxDepth` | 2,000 (a whole number of at least 1, or Infinity) | **How deep one value may nest**, in nested containers, at every door: a capability's input and return, the run's arguments, result and trace (0.14.5). At the exits (a capability's input, the result, the trace) a shared subtree counts at every depth it appears. The default stays under what Node 22's serializers can follow (`JSON.stringify` ~6,844 levels, `structuredClone` ~2,889). |
+| `maxSchemaSize` | 10,000 | **How large one schema may be**, in keys and list items, counted again wherever a part of it is used again: a program's `inputSchema` and `outputSchema`, and what it gives `filter`, `Schema` and a model. A form of 2,000 fields fits. Raise it if yours is larger. |
+| `maxSchemaDepth` | 32 (a whole number, at most 1,000) | **How deep schemas may nest** in each other. |
 | `argsMaxBytes` | 4MB | **The run's arguments**, copied in before the run starts. Fuel also bounds them: one unit of fuel pays for 8,000 bytes. |
 | `quotas` | none | **Calls per atom** (`{ llmPredict: 3 }`), for work outside the VM that fuel cannot see. An atom not listed is unlimited. |
 | `quotaUsed` | a fresh counter per run | **The counter `quotas` counts against.** A quota counts calls within one run, so an agent that can start a nested run gets a fresh allowance there. To hold a cap across nested runs, pass the same `quotaUsed` object to each. It is trusted host state: never build it from anything a guest can write. |
@@ -77,6 +79,10 @@ comes in: `vm.run`, `agentRun`, `runCode`, `storeProcedure` and a stored procedu
 - The compiler says all of this where you wrote it. It allows a name 500 characters, and keeps 12 for the number it may
   put after one.
 - A program started inside a run pays for the check: 0.0004 fuel a part.
+
+**A very large or strange schema belongs in a capability.** You can raise both limits, and every check then costs the
+program fuel for each key. If one case is that complex, give the program a function of yours that checks it: it is
+faster, and it can say what is wrong in your own words.
 
 `maxSourceBytes` belongs to the parser, not the run. `Eval` and `SafeFunction` apply it at 8KB
 by default (as do the `runCode` and `transpileCode` atoms, through the run option); `transpile` applies it only when you pass it

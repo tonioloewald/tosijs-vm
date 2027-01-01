@@ -30,6 +30,8 @@ export {
   EFFECTFUL_CORE_OPS,
   QUOTA_GROUPS,
   DEFAULT_MAX_DEPTH,
+  DEFAULT_MAX_SCHEMA_DEPTH,
+  DEFAULT_MAX_SCHEMA_SIZE,
   ABANDON_GRACE_MS,
   // what a host's own fetch capability or fetch atom asks before it connects
   isBlockedUrl,

@@ -971,7 +971,12 @@ const MODEL: any = {
 export async function admissions(fuel: number): Promise<Reading[]> {
   const out: Reading[] = []
   const vm = new AgentVM(HOST_ATOMS, { coreAtoms: 'all' })
-  for (const { name, before = '', body, sc } of admissionCases()) {
+  const cases = admissionCases().flatMap((c) => [
+    { ...c, limits: {} },
+    // as a host may allow: what it costs is then all that stops it
+    { ...c, name: `${c.name}, allowed`, limits: { maxSchemaSize: 1e9 } },
+  ])
+  for (const { name, before = '', body, sc, limits } of cases) {
     const ast = {
       ...program(`function f(sc: any) {
   let n = 0
@@ -989,7 +994,13 @@ export async function admissions(fuel: number): Promise<Reading[]> {
       r = await vm.run(
         ast,
         { sc },
-        { fuel, timeoutMs: 60_000, argsMaxBytes: 1 << 30, capabilities: MODEL }
+        {
+          fuel,
+          timeoutMs: 60_000,
+          argsMaxBytes: 1 << 30,
+          capabilities: MODEL,
+          ...limits,
+        }
       )
       ms = Math.min(ms, performance.now() - t)
       if (ms * 1000 < fuel * 100) break

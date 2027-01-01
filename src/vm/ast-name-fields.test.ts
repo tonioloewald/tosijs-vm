@@ -123,7 +123,7 @@ describe('the same rule at the other key sinks', () => {
       {},
       { fuel: 1000 }
     )
-    expect(String(r.error?.message)).toMatch(/too large for a schema/)
+    expect(String(r.error?.message)).toMatch(/more than 10000 keys and items/)
     expect(performance.now() - t).toBeLessThan(1000)
   })
 

@@ -574,7 +574,7 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
     // what reading the schema takes is paid as it is read, and covered by the estimate below
     const toRead = Math.max(0, startFuel - admissionFuel)
     const readingPurse = { current: toRead }
-    const reading = schemaReader(readingPurse, 'vm.run')
+    const reading = schemaReader(readingPurse, 'vm.run', admitted)
     if (inputSchema)
       try {
         const admitted = admitGuestSchemaShape(inputSchema, 'vm.run', reading)
@@ -773,6 +773,8 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
       membraneMaxBytes: admitted.membraneMaxBytes,
       maxHeapBytes: admitted.maxHeapBytes,
       maxDepth: admitted.maxDepth ?? DEFAULT_MAX_DEPTH,
+      maxSchemaSize: admitted.maxSchemaSize,
+      maxSchemaDepth: admitted.maxSchemaDepth,
       warnings, // Shared warnings array
       helpers: (ast as any).helpers, // Local helper bodies, called by name via callLocal
     }
@@ -871,7 +873,7 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
       let readCost = 0
       try {
         const left = ctx.fuel.current
-        const reading = schemaReader(ctx.fuel, 'vm.run')
+        const reading = schemaReader(ctx.fuel, 'vm.run', ctx)
         const { nodes, schema } = admitGuestSchemaShape(
           outputSchema,
           'vm.run',

@@ -462,8 +462,8 @@ const NOT_PRICES: Record<string, string> = {
   'runtime.ts › DATE_TEXT_MAX': 'a limit',
   'runtime.ts › COMPARE_FREE_CHARS':
     'an allowance: a comparison this short is free',
-  'runtime.ts › GUEST_SCHEMA_MAX_NODES': 'a limit',
-  'runtime.ts › GUEST_SCHEMA_MAX_DEPTH': 'a limit',
+  'runtime.ts › DEFAULT_MAX_SCHEMA_SIZE': 'a limit',
+  'runtime.ts › DEFAULT_MAX_SCHEMA_DEPTH': 'a limit',
   'runtime.ts › MAX_UNPAID_STEPS': 'a limit',
   'runtime.ts › MAX_HEAP_BYTES': 'a limit',
   'runtime.ts › MAX_THROWN_MESSAGE': 'a limit',

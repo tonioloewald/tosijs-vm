@@ -444,7 +444,7 @@ describe('round 13: inputSchema validation is bounded on schema × arguments (se
         },
       } as any,
       args,
-      { fuel: Infinity }
+      { fuel: Infinity, maxSchemaSize: 1e5 }
     )
     expect(r.error?.message ?? 'admitted').toMatch(/too large to validate/)
     expect(performance.now() - t).toBeLessThan(2000)

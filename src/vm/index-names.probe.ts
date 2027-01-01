@@ -186,7 +186,7 @@ export const NAME_DOORS: Record<string, Door> = {
   'Schema.object': (xs) => ({
     ast: program(`function f({ o }) { const sc = Schema.object(o)
   return { n: sc.required.length } }`),
-    args: { o: keyed(xs.slice(0, 9_000), { type: 'number' }) },
+    args: { o: keyed(xs.slice(0, 3_000), { type: 'number' }) },
   }),
   // refused by the atom, once it has walked it
   "a pattern atom's input": (xs) => ({

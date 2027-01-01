@@ -493,6 +493,8 @@ export interface RuntimeContext {
   context?: Record<string, any> // Immutable request-scoped metadata (auth, permissions, etc.)
   membraneMaxBytes?: number // Cap on the estimated size of a value crossing the capability boundary in either direction (default MEMBRANE_MAX_BYTES; outbound, remaining fuel bounds it too — see `egressValue`)
   maxDepth?: number // Nested containers allowed at every door (default DEFAULT_MAX_DEPTH)
+  maxSchemaSize?: number // Keys and items in one schema (default DEFAULT_MAX_SCHEMA_SIZE)
+  maxSchemaDepth?: number // Schemas inside each other (default DEFAULT_MAX_SCHEMA_DEPTH)
   maxHeapBytes?: number // Ceiling on bytes held live in guest scope (default MAX_HEAP_BYTES). Fuel bounds work; this bounds peak memory.
   /**
    * Running estimate of live guest-state bytes, held in a SHARED OBJECT rather than as a
@@ -3077,16 +3079,21 @@ function createBuiltinProxy(
 interface ExampleBudget {
   left: number
 }
-const takeNodes = (budget: ExampleBudget, n: number): void => {
-  if ((budget.left -= n) < 0)
-    throw new AgentError(
-      `This example is too large for a schema: more than ${GUEST_SCHEMA_MAX_NODES} nodes`,
-      'expr'
-    )
+const takeNodes = (
+  budget: ExampleBudget,
+  n: number,
+  pay: SchemaReader
+): void => {
+  if ((budget.left -= n) < 0) refuseLarge(pay, 'Schema')
 }
 
 /** Is this a schema's list of types? Each entry read is paid for, every time the list is met. */
-const isTypeList = (list: unknown[], pay: SchemaReader): boolean => {
+const isTypeList = (
+  list: unknown[],
+  pay: SchemaReader,
+  budget: ExampleBudget
+): boolean => {
+  takeNodes(budget, list.length, pay)
   for (const t of list) {
     pay.read(1)
     if (!SCHEMA_TYPES.has(t as string)) return false
@@ -3108,18 +3115,14 @@ function convertExampleToSchema(
   pay: SchemaReader,
   // Nodes this conversion may still build. It recursed once per PATH, so a shared-reference
   // example (`d = { a: d, b: d }`, k levels) built 2^k nodes before any charge (0.14.4 security
-  // review: +2 GB for 12 fuel); the guest schema it feeds is capped at GUEST_SCHEMA_MAX_NODES
-  // anyway, so the conversion stops there. The caller has counted this one.
-  budget: ExampleBudget = { left: GUEST_SCHEMA_MAX_NODES - 1 },
+  // review: +2 GB for 12 fuel); the schema it makes is held to `maxSchemaSize` anyway, so the
+  // conversion stops there. The caller has counted this one.
+  budget: ExampleBudget = { left: pay.maxSize - 1 },
   depth = 0
 ): any {
   pay.read(1)
   // each level of an example is one of the schema it makes, which is refused past this depth
-  if (depth > GUEST_SCHEMA_MAX_DEPTH)
-    throw new AgentError(
-      `This example is not available as a schema: nested more than ${GUEST_SCHEMA_MAX_DEPTH} deep`,
-      'expr'
-    )
+  if (depth > pay.maxDepth) refuseDeep(pay, 'Schema')
   if (example === null) {
     return { type: 'null' }
   }
@@ -3135,7 +3138,7 @@ function convertExampleToSchema(
     example !== null &&
     'type' in example &&
     ((typeof example.type === 'string' && SCHEMA_TYPES.has(example.type)) ||
-      (Array.isArray(example.type) && isTypeList(example.type, pay)))
+      (Array.isArray(example.type) && isTypeList(example.type, pay, budget)))
   ) {
     return example
   }
@@ -3165,7 +3168,7 @@ function convertExampleToSchema(
       return { type: 'array' }
     }
     // Use first element as item schema
-    takeNodes(budget, 1)
+    takeNodes(budget, 1, pay)
     return {
       type: 'array',
       items: convertExampleToSchema(example[0], pay, budget, depth + 1),
@@ -3178,6 +3181,7 @@ function convertExampleToSchema(
 
     const keys = Object.keys(example)
     pay.read(keys.length)
+    takeNodes(budget, keys.length, pay)
     // What `Schema.union` and `Schema.const` give has no `type` to know it by: it holds one of these,
     // and nothing but keywords
     if (
@@ -3187,7 +3191,6 @@ function convertExampleToSchema(
       keys.every((key) => Object.hasOwn(GUEST_SCHEMA_KEYWORDS, key))
     )
       return example
-    takeNodes(budget, keys.length)
     for (const key of keys) {
       setGuestKey(
         properties,
@@ -3727,7 +3730,7 @@ export const builtins: Record<string, any> = Object.assign(
     filter: (data: any, schema: any): any => {
       const stripped = stripToSchema(
         data,
-        admittedSchema(schema, 'filter', schemaReader(undefined, 'filter')),
+        admittedSchema(schema, 'filter', schemaReader(undefined, 'filter', {})),
         setGuestKey,
         stepsPaidFrom(undefined, 0, 'filter')
       )
@@ -5112,7 +5115,7 @@ const LIBRARY_PATTERNS = new Set<string>([EMOJI_PATTERN])
 export function admitGuestSchema(
   schema: unknown,
   op = 'Schema',
-  pay: SchemaReader = schemaReader(undefined, op)
+  pay: SchemaReader = schemaReader(undefined, op, {})
 ): number {
   return admitGuestSchemaShape(schema, op, pay).nodes
 }
@@ -5126,9 +5129,9 @@ export function admitGuestSchema(
 export function admitGuestSchemaShape(
   given: unknown,
   op = 'Schema',
-  pay: SchemaReader = schemaReader(undefined, op)
+  pay: SchemaReader = schemaReader(undefined, op, {})
 ): SchemaShape {
-  const walk: SchemaWalk = { nodes: 0, depth: 0, trail: [], op, pay }
+  const walk: SchemaWalk = { nodes: 0, size: 0, depth: 0, trail: [], op, pay }
   const schema = isSchemaBuilder(given) ? (given as any).schema : given
   admitSchemaNode(walk, schema, 0)
   return { nodes: walk.nodes, depth: walk.depth, schema }
@@ -5140,6 +5143,15 @@ export interface SchemaReader {
   read: (n: number) => void
   /** Steps paid for so far (`SCHEMA_READ_STEPS` each). */
   steps: number
+  /** How large and how deep each schema it reads may be. */
+  maxSize: number
+  maxDepth: number
+}
+
+/** How large a schema may be: the run options of these names, which a run's context has. */
+export interface SchemaLimits {
+  maxSchemaSize?: number
+  maxSchemaDepth?: number
 }
 
 /**
@@ -5152,11 +5164,14 @@ export interface SchemaReader {
  */
 export function schemaReader(
   purse: Purse | undefined,
-  op: string
+  op: string,
+  limits: SchemaLimits
 ): SchemaReader {
   const work = stepsPaidFrom(purse, 0, op)
   const reader: SchemaReader = {
     steps: 0,
+    maxSize: limits.maxSchemaSize ?? DEFAULT_MAX_SCHEMA_SIZE,
+    maxDepth: limits.maxSchemaDepth ?? DEFAULT_MAX_SCHEMA_DEPTH,
     read: (n) => {
       reader.steps += n * SCHEMA_READ_STEPS
       work(n * SCHEMA_READ_STEPS)
@@ -5175,14 +5190,41 @@ const SCHEMA_TYPES = new Set([
   'array',
   'null',
 ])
-/** A guest schema's walk runs before fuel exists (an AST's inputSchema), so it is capped. */
-const GUEST_SCHEMA_MAX_NODES = 10_000
-const GUEST_SCHEMA_MAX_DEPTH = 64
+/**
+ * Every key and list item in a schema, and again wherever a part of it is used again. A key that is `undefined` is
+ * one: it is read, and not counting it let one schema have 18 million. A host may set another limit, and a program may
+ * not (`maxSchemaSize`, `maxSchemaDepth`).
+ */
+export const DEFAULT_MAX_SCHEMA_SIZE = 10_000
+/** Schemas inside each other. */
+export const DEFAULT_MAX_SCHEMA_DEPTH = 32
+
+const refuseLarge = (pay: SchemaReader, op: string): never =>
+  refuseSize(
+    `more than ${pay.maxSize} keys and items`,
+    `maxSchemaSize: ${2 * pay.maxSize}`,
+    op
+  )
+const refuseDeep = (pay: SchemaReader, op: string): never =>
+  refuseSize(
+    `schemas nested more than ${pay.maxDepth} deep`,
+    `maxSchemaDepth: ${2 * pay.maxDepth}`,
+    op
+  )
+function refuseSize(what: string, option: string, op: string): never {
+  throw new AgentError(
+    `This schema has ${what}. To allow more, the host sets a run option, such as vm.run(program, args, { ${option} }). ` +
+      'Something very large or complex is better checked by a capability of your own.',
+    op
+  )
+}
 
 /** One admission walk: its node count, and the path to where it is (built into a string only
  * when something is refused — rc.2 fourteenth re-review M4). */
 interface SchemaWalk {
   nodes: number
+  /** keys and items met, those that are no node too */
+  size: number
   /** who pays for what is read */
   pay: SchemaReader
   /** the deepest node: validation descends at most one data level per schema level */
@@ -5213,10 +5255,13 @@ function refuseSchema(w: SchemaWalk, why: string): never {
 function countSchemaNode(w: SchemaWalk, depth: number): void {
   w.pay.read(1)
   if (depth > w.depth) w.depth = depth
-  if (++w.nodes > GUEST_SCHEMA_MAX_NODES)
-    refuseSchema(w, `more than ${GUEST_SCHEMA_MAX_NODES} nodes`)
-  if (depth > GUEST_SCHEMA_MAX_DEPTH)
-    refuseSchema(w, `nested more than ${GUEST_SCHEMA_MAX_DEPTH} deep`)
+  w.nodes++
+  if (depth > w.pay.maxDepth) refuseDeep(w.pay, w.op)
+}
+
+/** Before any of them is read. */
+function countSchemaSize(w: SchemaWalk, more: number): void {
+  if ((w.size += more) > w.pay.maxSize) refuseLarge(w.pay, w.op)
 }
 
 /** The own data properties of a plain object; anything else is refused. */
@@ -5229,11 +5274,8 @@ function schemaEntries(w: SchemaWalk, v: unknown): Array<[string, unknown]> {
   const out: Array<[string, unknown]> = []
   const keys = Object.keys(v)
   w.pay.read(keys.length)
-  // per key, refused past the node cap before reading more (L9: a schema object of a million
-  // keys materialised every descriptor before the cap applied)
+  countSchemaSize(w, keys.length)
   for (const k of keys) {
-    if (out.length >= GUEST_SCHEMA_MAX_NODES)
-      refuseSchema(w, `more than ${GUEST_SCHEMA_MAX_NODES} nodes`)
     const d = Object.getOwnPropertyDescriptor(v, k)!
     if (!('value' in d)) {
       w.trail.push(`.${k}`)
@@ -5252,6 +5294,7 @@ function schemaArray(
 ): void {
   if (!Array.isArray(v) || Object.getPrototypeOf(v) !== Array.prototype)
     refuseSchema(w, 'not an array')
+  countSchemaSize(w, v.length)
   for (let i = 0; i < v.length; i++) {
     countSchemaNode(w, depth)
     w.trail.push(`[${i}]`)
@@ -5537,7 +5580,7 @@ function guestCall(
  */
 export function admitResponseFormat(
   format: any,
-  ctx: Pick<RuntimeContext, 'fuel'>,
+  ctx: Pick<RuntimeContext, 'fuel' | 'maxSchemaSize' | 'maxSchemaDepth'>,
   op: string
 ): any {
   if (format === undefined || format === null) return format
@@ -5577,7 +5620,7 @@ export function admitResponseFormat(
     refuse('json_schema.description must be a string')
   if (js.strict != null && typeof js.strict !== 'boolean')
     refuse('json_schema.strict must be a boolean')
-  admitGuestSchema(js.schema, op, schemaReader(ctx.fuel, op))
+  admitGuestSchema(js.schema, op, schemaReader(ctx.fuel, op, ctx))
   return format
 }
 
@@ -5590,7 +5633,7 @@ export function admitResponseFormat(
  */
 export function admitTools(
   tools: any,
-  ctx: Pick<RuntimeContext, 'fuel'>,
+  ctx: Pick<RuntimeContext, 'fuel' | 'maxSchemaSize' | 'maxSchemaDepth'>,
   op: string
 ): any {
   if (tools === undefined || tools === null) return tools
@@ -5599,7 +5642,7 @@ export function admitTools(
   }
   if (!Array.isArray(tools)) refuse('tools must be an array')
   // one for all of them: thousands of tools may share one schema, and it is read for each
-  const pay = schemaReader(ctx.fuel, op)
+  const pay = schemaReader(ctx.fuel, op, ctx)
   for (const t of tools) {
     if (
       !t ||
@@ -6007,7 +6050,7 @@ function toCheck(
   op: string,
   example = true
 ): { schema: unknown; work: SchemaWork; paths: number } {
-  const pay = schemaReader(ctx.fuel, op)
+  const pay = schemaReader(ctx.fuel, op, ctx)
   const before = ctx.fuel?.current
   const shape = admitGuestSchemaShape(
     example ? convertExampleToSchema(x, pay) : x,
@@ -6070,6 +6113,27 @@ function admittedSchema(x: unknown, op: string, pay: SchemaReader): any {
   )
 }
 
+/**
+ * Refuses a schema, or an example of one, that has too many keys and items, having read few more than it may have.
+ * Only that is paid for here: one that passes pays when it is read to be used.
+ */
+function refuseLargeSchema(x: unknown, pay: SchemaReader, op: string): void {
+  const left = [x]
+  let size = 0
+  while (left.length > 0) {
+    const each = left.pop()
+    if (each === null || typeof each !== 'object') continue
+    const keys = Array.isArray(each) ? undefined : Object.keys(each)
+    const more = keys ? keys.length : (each as unknown[]).length
+    if ((size += more) > pay.maxSize) {
+      pay.read(keys ? size : size - more)
+      refuseLarge(pay, op)
+    }
+    if (keys) for (const k of keys) left.push(ownDataValue(each, k))
+    else for (const item of each as unknown[]) left.push(item)
+  }
+}
+
 /** The guest Schema namespace's methods: arguments admitted, results plain JSON built only from
  * admitted parts, output bounded before it is built, validation charged before it runs. */
 function vmSchemaMethod(
@@ -6078,6 +6142,9 @@ function vmSchemaMethod(
   args: any[]
 ): unknown {
   const op = `Schema.${method}`
+  const pay = schemaReader(ctx.fuel, op, ctx) // one for the call, however many schemas it is given
+  // before anything is measured or built from it
+  refuseLargeSchema(method === 'isValid' ? args[1] : args, pay, op)
   // Per method (fourteenth/fifteenth re-review M1): a constructor's result mirrors its
   // arguments' tree (a copy, plus the wrapping keywords); `isValid` allocates only the admitted
   // copy of its SCHEMA — charging 32× its data refused ordinary 2MB payloads.
@@ -6088,7 +6155,6 @@ function vmSchemaMethod(
       : 4 * treeBytes(ctx, args).bytes + 512,
     op
   )
-  const pay = schemaReader(ctx.fuel, op) // one for the call, however many schemas it is given
   // each schema is read, paid for as it is read, and copied on its own, which costs too
   const admitted = (x: unknown) => {
     chargeSchemaCopy(ctx, SCHEMA_COPY_FUEL, op)

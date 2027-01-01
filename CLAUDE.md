@@ -32,6 +32,10 @@ use the old VM move here.
    diff someone reviews.
 6. **Correct beats fast, and breaking towards correct is fine.** Say BREAKING.
 7. **"It was like that before" is no reason to leave a defect.**
+8. **An absurd payload is refused, not priced** (owner, 2027-01-01). When an attack rests on a size no honest program
+   has, add a hard limit, checked before anything reads, measures or builds from it. What could catch an honest user is
+   a generous run option, and the error names it (`maxSchemaSize`). A limit on the program itself is fixed
+   (`program-limits.ts`), so that a stored program runs the same everywhere.
 
 ## Working on the VM
 

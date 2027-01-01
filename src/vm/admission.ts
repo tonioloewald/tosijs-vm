@@ -70,6 +70,8 @@ export interface RunOptions {
   maxSourceBytes?: number // Ceiling on SOURCE passed as a string (default DEFAULT_MAX_SOURCE_BYTES; 0/Infinity disable — trusted source only). For guest-built source (runCode/transpileCode) it can only LOWER the cap — see guestSourceCap
   maxHeapBytes?: number // Ceiling on bytes held live in guest scope (default MAX_HEAP_BYTES, 24MB). Fuel bounds work; this bounds peak memory.
   maxDepth?: number // Nested containers allowed in a value at every door: a capability's input and return, the run's arguments, result and trace (default 2,000, under what Node's serializers can handle)
+  maxSchemaSize?: number // Keys and list items in one schema, everywhere a part of it is used (default 10,000)
+  maxSchemaDepth?: number // Schemas inside each other (default 32; at most 1,000)
 }
 
 /**
@@ -100,6 +102,8 @@ export const RUN_OPTION_KINDS: {
   maxHeapBytes: 'budget',
   maxSourceBytes: 'budget',
   maxDepth: 'budget',
+  maxSchemaSize: 'budget',
+  maxSchemaDepth: 'budget',
   costOverrides: 'budgetTable',
   timeoutOverrides: 'budgetTable',
   quotas: 'budgetTable',
@@ -128,6 +132,8 @@ export interface AdmittedRunOptions {
   readonly maxHeapBytes?: number
   readonly maxSourceBytes?: number
   readonly maxDepth?: number
+  readonly maxSchemaSize?: number
+  readonly maxSchemaDepth?: number
   readonly costOverrides?: Readonly<Record<string, CostOverride>>
   readonly timeoutOverrides?: Readonly<Record<string, TimeoutOverride>>
   readonly quotas?: Readonly<Record<string, number>>
@@ -247,6 +253,14 @@ export function admitRunOptions(
         return `Invalid run option maxDepth: ${describe(
           v
         )} — it must be a whole number of levels, at least 1 (or Infinity)`
+      // (a schema is read by recursion)
+      if (
+        name === 'maxSchemaDepth' &&
+        !(Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 1000)
+      )
+        return `Invalid run option maxSchemaDepth: ${describe(
+          v
+        )} — it must be a whole number of levels, from 1 to 1,000`
       out[name] = v
       continue
     }

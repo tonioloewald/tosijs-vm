@@ -751,9 +751,14 @@ for (const [engine, timeSteps, throughDoors, admitting, oneCall] of ENGINES) {
       }
       expect(slow).toEqual([])
       // apparatus: each spent its fuel on this, and none on being refused at the door
-      expect(rows.length).toBe(admissionCases().length)
-      expect(rows.map((r) => r.error)).toEqual(rows.map(() => 'Out of Fuel'))
-      for (const r of rows) expect(r.fuel, r.name).toBeGreaterThan(900)
+      expect(rows.length).toBe(2 * admissionCases().length)
+      const allowed = rows.filter((r) => r.name.endsWith(', allowed'))
+      expect(allowed.map((r) => r.error)).toEqual(
+        allowed.map(() => 'Out of Fuel')
+      )
+      for (const r of rows)
+        expect(r.error).toMatch(/Out of Fuel|more than 10000 keys and items/)
+      for (const r of allowed) expect(r.fuel, r.name).toBeGreaterThan(900)
     }, 240_000)
 
     it('and one call that reads many schemas stops, with fuel: Infinity', async () => {
@@ -794,6 +799,7 @@ describe('reading a schema is paid for, once, by whoever has it read', () => {
   ): Promise<number> => {
     const ast = { ...transpile(source).ast, inputSchema: undefined, ...more }
     const r = await new AstVM({}, { coreAtoms: 'all' }).run(ast as any, args, {
+      maxSchemaSize: 1e6,
       fuel: 10_000,
       capabilities: { llm: { predict: async () => 'x' } } as any,
     })
@@ -931,7 +937,7 @@ describe('reading a schema is paid for, once, by whoever has it read', () => {
 
   it('exactly what it reads: each node, each key, each entry of a list of types', () => {
     const steps = (schema: Json): number => {
-      const pay = schemaReader({ current: 1_000 }, 'x')
+      const pay = schemaReader({ current: 1_000 }, 'x', {})
       admitGuestSchemaShape(schema, 'x', pay)
       return pay.steps / SCHEMA_READ_STEPS
     }
@@ -943,9 +949,9 @@ describe('reading a schema is paid for, once, by whoever has it read', () => {
   })
 
   it('a schema or an example at its limit is admitted, and one past it is refused', async () => {
-    // The limit counts what 0.14.9's did: keys that hold nothing, and an example's list of types,
-    // are paid for and not counted (counting them refused schemas that had been admitted).
-    const run = async (sc: Json) =>
+    // Every key read and every list item counts, one that holds nothing too: not counted, a schema of 9,000 such
+    // keys used in 2,048 places had 18 million to read.
+    const run = async (sc: unknown, options: object = {}) =>
       (
         await new AstVM({}, { coreAtoms: 'all' }).run(
           {
@@ -955,25 +961,146 @@ describe('reading a schema is paid for, once, by whoever has it read', () => {
             inputSchema: undefined,
           } as any,
           { sc },
-          { fuel: 10_000 }
+          { fuel: 10_000, ...options }
         )
       ).error?.message ?? 'ok'
     const fields = (n: number, x: unknown): Json =>
       Object.fromEntries(Array.from({ length: n }, (_, i) => [`k${i}`, x]))
-    const absent = { type: 'string', title: undefined, description: undefined }
-    expect(
-      await run({ type: 'object', properties: fields(9_999, absent) })
-    ).toBe('ok')
-    expect(
-      await run({ type: 'object', properties: fields(10_000, absent) })
-    ).toMatch(/more than 10000 nodes/)
-    // a field of an example is two nodes of the schema it makes: a property, and a required name
-    expect(await run(fields(4_999, 1))).toBe('ok')
-    expect(await run(fields(5_000, 1))).toMatch(/more than 10000 nodes/)
-    let deep: unknown = 1
-    for (let i = 0; i < 64; i++) deep = [deep]
-    expect(await run(deep as Json)).toBe('ok')
-    expect(await run([deep] as any)).toMatch(/nested more than 64 deep/)
+    const large = /more than 10000 keys and items.*maxSchemaSize: 20000/
+    const deep = /nested more than 32 deep.*maxSchemaDepth: 64/
+    const nested = (n: number, x: unknown): any =>
+      Array.from({ length: n }).reduce((y) => [y], x)
+    const schemas = (n: number): Json => {
+      let schema: Json = { type: 'string' }
+      for (let i = 0; i < n; i++) schema = { type: 'array', items: schema }
+      return schema
+    }
+    // `type`, `properties`, and for each of those its name, its own `type` and a key that holds nothing
+    const absent = { type: 'string', title: undefined }
+    const form = (n: number) => ({
+      type: 'object',
+      properties: fields(n, absent),
+    })
+    for (const [fits, over, why, more] of [
+      [form(3_332), form(3_333), large, { maxSchemaSize: 10_001 }],
+      // a field of an example makes three: a property, its `type`, and a required name
+      [fields(3_332, 1), fields(3_333, 1), large, { maxSchemaSize: 10_002 }],
+      [nested(32, 1), nested(33, 1), deep, { maxSchemaDepth: 33 }],
+      [schemas(32), schemas(33), deep, { maxSchemaDepth: 33 }],
+      [schemas(32), schemas(900), deep, { maxSchemaDepth: 1_000 }],
+      [
+        { type: 'object', anyOf: Array(20).fill(fields(400, undefined)) },
+        { type: 'object', anyOf: Array(30).fill(fields(400, undefined)) },
+        large,
+        undefined,
+      ],
+      [
+        { type: ['string'] },
+        { type: Array(10_000).fill('string') },
+        large,
+        { maxSchemaSize: 1e5 },
+      ],
+    ] as const) {
+      expect(await run(fits)).toBe('ok')
+      const said = await run(over)
+      expect(said).toMatch(why)
+      expect(said.length).toBeLessThan(400)
+      if (more) expect(await run(over, more)).toBe('ok')
+      // and a host may ask for less
+      expect(await run(fits, { maxSchemaSize: 0 })).toMatch(/maxSchemaSize/)
+    }
+  })
+
+  it('one that says it has 18 million keys is refused for what reading 10,000 takes', async () => {
+    const part = Object.fromEntries(
+      Array.from({ length: 9_000 }, (_, i) => [`k${i}`, undefined])
+    )
+    const sc = { type: 'object', anyOf: Array(2_048).fill(part) }
+    const run = (call: string) => {
+      const { ast } = transpile(
+        `function f({ sc }) { const r = ${call}\n return { n: 1 } }`
+      )
+      const program: any = { ...ast, inputSchema: undefined }
+      return new AstVM({}, { coreAtoms: 'all' }).run(
+        program,
+        { sc },
+        { fuel: 1_000 }
+      )
+    }
+    const idle = (await run('1')).fuelUsed
+    for (const call of [
+      'filter({ a: 1 }, sc)',
+      'Schema.isValid(1, sc)',
+      'Schema.array(sc)',
+      'Schema.object({ sc })',
+      'Schema.union([sc, sc])',
+    ]) {
+      const r = await run(call)
+      expect([call, r.error?.message]).toEqual([
+        call,
+        expect.stringContaining('more than 10000 keys and items'),
+      ])
+      expect(r.fuelUsed - idle).toBeLessThan(10)
+    }
+  })
+
+  it("the limits are the run's wherever it reads a schema", async () => {
+    const sc = {
+      type: 'object',
+      properties: { a: { type: 'array', items: { type: 'string' } } },
+    }
+    const tool = { type: 'function', function: { name: 'f', parameters: sc } }
+    const BODIES: Record<string, string> = {
+      filter: 'const r = filter({ a: [] }, sc)',
+      isValid: 'const r = Schema.isValid({ a: [] }, sc)',
+      object: 'const r = Schema.object({ sc })',
+      tools:
+        "const r = llmPredict({ prompt: 'x', options: { tools: [tool] } })",
+      format:
+        "const r = llmPredict({ prompt: 'x', options: { responseFormat: { type: 'json_schema', json_schema: { name: 'n', schema: sc } } } })",
+      'a sub-agent': 'const r = agentRun({ agentId: child, input: { a: [] } })',
+    }
+    const child = { $ajs: 2, op: 'seq', steps: [], inputSchema: sc }
+    const run = async (ast: any, args: Json, options: object) =>
+      (
+        await new AstVM({}, { coreAtoms: 'all' }).run(ast, args, {
+          capabilities: { llm: { predict: async () => 'x' } } as any,
+          ...options,
+        })
+      ).error?.message ?? 'ok'
+    const programs: [string, any, Json][] = Object.entries(BODIES).map(
+      ([name, body]) => [
+        name,
+        transpile(
+          `function f({ sc, tool, child }) { ${body}\n return { n: 1 } }`
+        ).ast,
+        { sc, tool, child },
+      ]
+    )
+    const { ast } = transpile('function f({ a }) { return { a } }')
+    programs.push(['inputSchema', { ...ast, inputSchema: sc }, { a: [] }])
+    programs.push([
+      'outputSchema',
+      { ...ast, inputSchema: undefined, outputSchema: sc },
+      { a: [] },
+    ])
+    for (const [name, program, args] of programs) {
+      const own = {
+        ...program,
+        inputSchema: name === 'inputSchema' ? sc : undefined,
+      }
+      expect([name, await run(own, args, {})]).toEqual([name, 'ok'])
+      for (const option of ['maxSchemaSize', 'maxSchemaDepth'])
+        expect([name, await run(own, args, { [option]: 1 })]).toEqual([
+          name,
+          expect.stringContaining(`${option}: 2`),
+        ])
+    }
+    // one that means nothing is refused, and is not "no limit"
+    for (const bad of [0, 1.5, NaN, Infinity, 1_001, '9'])
+      expect(await run(ast, { a: [] }, { maxSchemaDepth: bad })).toMatch(
+        /Invalid run option maxSchemaDepth/
+      )
   })
 
   it('every call in the VM that reads one says who pays', () => {
@@ -1018,7 +1145,7 @@ describe('reading a schema is paid for, once, by whoever has it read', () => {
     }
     const probe = scan(
       'x.ts',
-      "admitTools(t, 'x'); a.admitGuestSchema(s); schemaReader(undefined, 'x')"
+      "admitTools(t, 'x'); a.admitGuestSchema(s); schemaReader(undefined, 'x', {})"
     )
     expect(probe.free.length).toBe(2)
     expect(probe.nobody.length).toBe(1)
@@ -1033,9 +1160,9 @@ describe('reading a schema is paid for, once, by whoever has it read', () => {
     expect(all.flatMap((x) => x.free)).toEqual([])
     // a host's own calls: the two defaults, and `filter` as the host's `builtins` hold it
     expect(all.flatMap((x) => x.nobody)).toEqual([
-      "admittedSchema(schema, 'filter', schemaReader(undefined, 'filter'))",
-      'pay: SchemaReader = schemaReader(undefined, op)',
-      'pay: SchemaReader = schemaReader(undefined, op)',
+      "admittedSchema(schema, 'filter', schemaReader(undefined, 'filter', {}))",
+      'pay: SchemaReader = schemaReader(undefined, op, {})',
+      'pay: SchemaReader = schemaReader(undefined, op, {})',
     ])
   })
 

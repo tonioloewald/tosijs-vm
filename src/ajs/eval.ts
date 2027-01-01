@@ -414,6 +414,10 @@ export interface EvalOptions {
   timeoutMs?: number
   /** Nested levels a value may have crossing in or out (`vm.run`'s `maxDepth`; default 2,000) */
   maxDepth?: number
+  /** Keys and list items in one schema (`vm.run`'s `maxSchemaSize`; default 10,000) */
+  maxSchemaSize?: number
+  /** Schemas inside each other (`vm.run`'s `maxSchemaDepth`; default 32) */
+  maxSchemaDepth?: number
   /** The most a program may hold at once, in bytes (`vm.run`'s `maxHeapBytes`; default 24 MB). */
   maxHeapBytes?: number
   /** Capabilities to inject (fetch, console, etc.) */
@@ -451,6 +455,8 @@ const SHARED_OPTIONS = {
   fuel: true,
   timeoutMs: true,
   maxDepth: true,
+  maxSchemaSize: true,
+  maxSchemaDepth: true,
   maxHeapBytes: true,
   capabilities: true,
   coreAtoms: true,
@@ -507,6 +513,8 @@ export async function Eval(options: EvalOptions): Promise<{
     fuel = 1000,
     timeoutMs,
     maxDepth,
+    maxSchemaSize,
+    maxSchemaDepth,
     maxHeapBytes,
     capabilities = {},
     maxSourceBytes = DEFAULT_MAX_SOURCE_BYTES,
@@ -570,6 +578,8 @@ export async function Eval(options: EvalOptions): Promise<{
       fuel,
       timeoutMs,
       maxDepth,
+      maxSchemaSize,
+      maxSchemaDepth,
       maxHeapBytes,
       capabilities: granted,
       argsMaxBytes,
@@ -615,6 +625,10 @@ export interface SafeFunctionOptions {
   timeoutMs?: number
   /** Nested levels a value may have crossing in or out (`vm.run`'s `maxDepth`; default 2,000) */
   maxDepth?: number
+  /** Keys and list items in one schema (`vm.run`'s `maxSchemaSize`; default 10,000) */
+  maxSchemaSize?: number
+  /** Schemas inside each other (`vm.run`'s `maxSchemaDepth`; default 32) */
+  maxSchemaDepth?: number
   /** The most a program may hold at once, in bytes (`vm.run`'s `maxHeapBytes`; default 24 MB). */
   maxHeapBytes?: number
   /** Capabilities to inject (fetch, console, etc.) */
@@ -659,6 +673,8 @@ export async function SafeFunction(options: SafeFunctionOptions): Promise<
     fuel = 1000,
     timeoutMs,
     maxDepth,
+    maxSchemaSize,
+    maxSchemaDepth,
     maxHeapBytes,
     capabilities = {},
     maxSourceBytes = DEFAULT_MAX_SOURCE_BYTES,
@@ -713,6 +729,8 @@ export async function SafeFunction(options: SafeFunctionOptions): Promise<
         fuel,
         timeoutMs,
         maxDepth,
+        maxSchemaSize,
+        maxSchemaDepth,
         maxHeapBytes,
         capabilities: granted,
         argsMaxBytes,
