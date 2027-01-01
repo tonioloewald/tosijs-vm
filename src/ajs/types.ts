@@ -116,6 +116,11 @@ export interface TranspileOptions {
    * `{ Order }` for `function f(order: Order)`. They are written into the program as its contract.
    */
   schemas?: Record<string, unknown>
+  /**
+   * What the source may `import` from, by name, each the source of a library: `{ money: 'export function …' }`.
+   * What the program uses is copied into it when it is compiled, and nothing is loaded when it runs.
+   */
+  libraries?: Record<string, string>
   /** Filename for error messages */
   filename?: string
 }

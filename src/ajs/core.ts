@@ -7,9 +7,10 @@ import {
   type TranspileResult,
   type FunctionSignature,
 } from './types'
-import { docOf, extractFunctions } from './source'
+import { docOf, extractFunctions, namedArrows } from './source'
 import { parse, type Parsed } from './parse'
 import { contractsOf } from './types-of'
+import { link } from './link'
 import { constantsOf, lower } from './lower'
 import { transformFunction } from './emit'
 import { admitsUndefined, typeDescriptorToJSONSchema } from './json-schema'
@@ -61,12 +62,33 @@ const OPTIONS: Record<keyof Required<TranspileOptions>, true> = {
   builders: true,
   globals: true,
   schemas: true,
+  libraries: true,
   filename: true,
 }
 
 function compiled(source: string, options: TranspileOptions): TranspileResult {
-  const parsed =
+  const own =
     (options.parsed as Parsed | undefined) ?? parse(source, options.filename)
+  // (what it imports has functions too, and none of them is what runs)
+  if (
+    own.imports.length &&
+    !own.ast.body.some((node) => node.type === 'FunctionDeclaration')
+  )
+    throw own.errorAt(0, 'Source must contain a function declaration')
+  namedArrows(own.ast, false)
+  const { parsed, placed } = link(own, source, options)
+  try {
+    return compiledWhole(parsed, source, options)
+  } catch (e) {
+    throw placed(e)
+  }
+}
+
+function compiledWhole(
+  parsed: Parsed,
+  source: string,
+  options: TranspileOptions
+): TranspileResult {
   const shared = constantsOf(parsed.ast)
   const { entry, helpers } = extractFunctions(
     parsed.ast,
@@ -137,7 +159,11 @@ export function createAgent(
   },
   runOptions?: { fuel?: number; capabilities?: any },
   /** Compile-time builders the source may use (`{ pattern }`): see `TranspileOptions.builders`. */
-  options?: { builders?: Record<string, unknown> }
+  options?: {
+    builders?: Record<string, unknown>
+    /** What the source may import: see `TranspileOptions.libraries`. */
+    libraries?: Record<string, string>
+  }
 ): ((args: Record<string, any>) => Promise<any>) & {
   signature: FunctionSignature
   ast: SeqNode
@@ -146,6 +172,7 @@ export function createAgent(
   const { ast, signature } = transpile(source, {
     atoms: vm.atoms,
     builders: options?.builders,
+    libraries: options?.libraries,
   })
 
   const agent = async (args: Record<string, any>) => {

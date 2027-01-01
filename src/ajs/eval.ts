@@ -13,7 +13,7 @@ import {
 } from '../vm/admission'
 import { transpile } from './core'
 import { admitsUndefined } from './json-schema'
-import { parse, type Parsed } from './parse'
+import { parse, type Import, type Parsed } from './parse'
 import { tokenize } from './tokens'
 import { TranspileError } from './types'
 import { FORBIDDEN_KEYS_SET } from '../forbidden-keys'
@@ -244,6 +244,8 @@ const SHADOW_PROOF = new Set([
 /** The lines and the function a snippet is put in, taken back out of an error's place. */
 function atItsOwnLine(e: unknown, code: string): unknown {
   if (!(e instanceof TranspileError)) return e
+  // (one in a library is where it says)
+  if (e.filename !== undefined && e.filename !== '<source>') return e
   const last = code.split('\n').length
   const line = e.line - 1
   const at =
@@ -267,10 +269,46 @@ function parseWrapped(source: string, inner: number): Parsed {
   return parsed
 }
 
+/** Statements that begin with imports: those, and the text with spaces in their place, so that each keeps its own. */
+function withoutImports(code: string): { imports: Import[]; rest: string } {
+  let first
+  try {
+    first = tokenize(code).tokens
+  } catch {
+    // (said where the whole is read)
+  }
+  if (
+    first?.[0].text !== 'import' ||
+    first[0].kind !== 'name' ||
+    first[1].text === '('
+  )
+    return { imports: [], rest: code }
+  const { imports, ast } = parse(code, undefined, true)
+  const rest =
+    Array.from(code.slice(0, ast.end), (c) =>
+      c === '\n' || c === '\r' ? c : ' '.repeat(c.length)
+    ).join('') + code.slice(ast.end)
+  return { imports, rest }
+}
+/** The same imports, of a source that has `code` `by` characters further on. */
+const movedBy = (by: number, imports: Import[]): Import[] =>
+  imports.map((each) => ({
+    ...each,
+    start: each.start + by,
+    names: each.names.map((name) => ({ ...name, start: name.start + by })),
+  }))
+
 const ENTRY = '__eval'
 
 /** A snippet as the program that gives its value: one expression, or statements that `return` it. */
-function parseSnippet(code: string): { source: string; parsed: Parsed } {
+function parseSnippet(whole: string): { source: string; parsed: Parsed } {
+  const { imports, rest: code } = withoutImports(whole)
+  const made = parseStatements(code)
+  const { source, parsed } = made
+  parsed.imports.push(...movedBy(source.indexOf('\n') + 1, imports))
+  return made
+}
+function parseStatements(code: string): { source: string; parsed: Parsed } {
   const expression = `function ${ENTRY}() { return (\n${code}\n) }`
   try {
     return { source: expression, parsed: parseWrapped(expression, 1) }
@@ -364,6 +402,11 @@ export interface EvalOptions {
    * What a program says it takes is its own claim: check what you must rely on yourself too.
    */
   schemas?: Record<string, unknown>
+  /**
+   * What the code may `import` from, by name, each the source of a library: `{ money: 'export function …' }`.
+   * Yours, not the sender's: `maxSourceBytes` doesn't count it.
+   */
+  libraries?: Record<string, string>
   /** Fuel budget (default: 1000) */
   fuel?: number
   /** Timeout in milliseconds, for the whole run (default: a minute, or more where an atom may take longer) */
@@ -403,6 +446,7 @@ export { DEFAULT_MAX_SOURCE_BYTES }
 /** What both take. An option we don't know is refused: a limit that is misspelt, or isn't one, was ignored. */
 const SHARED_OPTIONS = {
   schemas: true,
+  libraries: true,
   fuel: true,
   timeoutMs: true,
   maxDepth: true,
@@ -458,6 +502,7 @@ export async function Eval(options: EvalOptions): Promise<{
     args: given,
     context,
     schemas,
+    libraries,
     fuel = 1000,
     timeoutMs,
     maxDepth,
@@ -485,6 +530,7 @@ export async function Eval(options: EvalOptions): Promise<{
         missingAtom: missingAtom(coreAtoms),
         globals,
         schemas,
+        libraries,
         anyResult: true,
       })
 
@@ -500,6 +546,9 @@ export async function Eval(options: EvalOptions): Promise<{
       // The arguments become variables by name, and only the ones the code reads: never as text, and never
       // one named like a builtin (`Math`) or a global value, which stored code relies on.
       const used = identifiersIn(parsed.ast)
+      for (const each of parsed.imports)
+        for (const name of [each.all, ...each.names.map((n) => n.local)])
+          used.delete(name!)
       const keys = Object.keys(input).filter(
         (k) =>
           used.has(k) &&
@@ -557,6 +606,8 @@ export interface SafeFunctionOptions {
   returns?: string
   /** Types it may use by name, as for `Eval` */
   schemas?: Record<string, unknown>
+  /** What the body may `import` from, above its statements, as for `Eval` */
+  libraries?: Record<string, string>
   /** Fuel budget per invocation (default: 1000) */
   fuel?: number
   /** Timeout in milliseconds, for the whole run (default: a minute, or more where an atom may take longer) */
@@ -603,6 +654,7 @@ export async function SafeFunction(options: SafeFunctionOptions): Promise<
     params = [],
     returns,
     schemas,
+    libraries,
     fuel = 1000,
     timeoutMs,
     maxDepth,
@@ -618,12 +670,15 @@ export async function SafeFunction(options: SafeFunctionOptions): Promise<
   const granted = withSystemSources(capabilities)
   const vm = getVM(coreAtoms, granted, fetchPolicy)
 
-  const source = `function __safeFn(${params.join(', ')})${
+  const head = `function __safeFn(${params.join(', ')})${
     returns === undefined ? '' : `: ${returns}`
-  } {\n${body}\n}`
+  } {\n`
   // of the whole: `params` are source too
-  checkSourceSize(source, maxSourceBytes, 'SafeFunction source')
+  checkSourceSize(`${head}${body}\n}`, maxSourceBytes, 'SafeFunction source')
+  const { imports, rest } = withoutImports(body)
+  const source = `${head}${rest}\n}`
   const parsed = parse(source)
+  parsed.imports.push(...movedBy(head.length, imports))
   const [fn, more] = parsed.ast.body as any[]
   if (more || fn.end !== source.length)
     throw parsed.errorAt(source.length, "Unexpected '}'")
@@ -641,6 +696,7 @@ export async function SafeFunction(options: SafeFunctionOptions): Promise<
     atoms: vm.atoms as any,
     missingAtom: missingAtom(coreAtoms),
     schemas,
+    libraries,
     anyResult: true,
   })
   boxResult(ast, !signature.returns || admitsUndefined(signature.returns))

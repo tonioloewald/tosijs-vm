@@ -65,6 +65,14 @@ describe('docs/ajs.md', () => {
     for (const program of programs)
       expect(() => all.transpile(program, { atoms })).not.toThrow()
   })
+  it('its library example gives the answer it shows', async () => {
+    const shown = page.match(
+      /```js\nimport \{ Eval \}.*\n([\s\S]*?)\}\) \/\/ (.*)\n```/
+    )!
+    const body = shown[1].replace('const { result } =', 'return')
+    const made = new Function('Eval', `return (async () => {${body}})})()`)
+    expect((await made(all.Eval)).result).toBe(Number(shown[2]))
+  })
   it('every type it lists is one, and what it says is refused is', () => {
     const type = (t: string) => () =>
       all.transpile(`function f(x: ${t}) { return { x } }`)

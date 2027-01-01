@@ -64,7 +64,7 @@ function search({ text, limit = 10 }: { text: string; limit?: int }) {
   `Number(x)` and `Boolean(x)` of a text, a number, `true`, `false` or `null`
 - `map` (with its index), `filter`, `find`, `some`, `every`, `flatMap`, `forEach`, `reduce`, and `sort` and
   `toSorted` with a comparison, each with an arrow function or the name of one of your helpers
-- A `const` before the functions, whose value is fixed: `const RATE = 0.255`
+- A `const` before the functions: a fixed value, `const RATE = 0.255`, or an arrow function
 
 **A call to something the host provides waits for its answer.** There is no `await`:
 
@@ -77,6 +77,39 @@ function prices(skus: string[]) {
   return { most: Math.max(...found.map((each) => each.price)) }
 }
 ```
+
+## Libraries
+
+A program can `import` from the libraries its host gives it. A library is a TypeScript file in the same language, which
+exports functions, constants and types:
+
+```js
+import { Eval } from 'tosijs-vm'
+
+const money = `
+const VAT = 0.255
+const round = (n: number) => Math.round(n * 100) / 100
+export type Price = { net: number }
+export function withVat(price: Price): number { return round(price.net * (1 + VAT)) }
+`
+const { result } = await Eval({
+  code: `
+    import { withVat, type Price } from 'money'
+    function total(prices: Price[]) { return prices.map(withVat).reduce((a, b) => a + b, 0) }
+  `,
+  args: { prices: [{ net: 10 }, { net: 2 }] },
+  libraries: { money },
+}) // 15.06
+```
+
+- **What the program uses is copied into it when it is compiled**, and nothing else of the library is. Nothing is loaded
+  when it runs, and a program you stored doesn't change when the library does: compile it again for that.
+- Names don't clash: a helper of yours called `round` and the library's are two functions.
+- `import { a as b }`, `import * as money` and `import type` work, and a library can import another. There is no default
+  export. The name you import from is one the host chose, not a file or a package.
+- A library can call what the host provides, as the program can. It sees no variables of the program.
+- `transpile` and `SafeFunction` take `libraries` too. An error in one names the library and its own line.
+- Libraries are the host's, and `maxSourceBytes` doesn't count them: give only source you trust.
 
 ## What differs from TypeScript
 

@@ -15,9 +15,6 @@ import { SyntaxError } from './types'
  * This matches the natural "helpers first, agent last" pattern, including
  * the TOOL_LIBRARY use case where helper async wrappers are prepended
  * before the user-supplied agent function.
- *
- * Same top-level construct restrictions as `validateSingleFunction`:
- * imports, exports, and classes are rejected.
  */
 export function extractFunctions(
   ast: Program,
@@ -25,29 +22,7 @@ export function extractFunctions(
   /** top-level variables every function that reads one gets (`lower.ts`) */
   constants: ReadonlySet<unknown> = new Set()
 ): { entry: FunctionDeclaration; helpers: Map<string, FunctionDeclaration> } {
-  // Top-level construct checks (same as validateSingleFunction)
   for (const node of ast.body) {
-    if (node.type === 'ImportDeclaration') {
-      throw new SyntaxError(
-        'Imports are not supported. All atoms must be registered with the VM.',
-        node.loc?.start || { line: 1, column: 0 },
-        undefined,
-        filename
-      )
-    }
-
-    if (
-      node.type === 'ExportNamedDeclaration' ||
-      node.type === 'ExportDefaultDeclaration'
-    ) {
-      throw new SyntaxError(
-        'Exports are not supported. The function is automatically exported.',
-        node.loc?.start || { line: 1, column: 0 },
-        undefined,
-        filename
-      )
-    }
-
     if (node.type === 'ClassDeclaration') {
       throw new SyntaxError(
         'Classes are not supported. Agent99 uses functional composition.',
@@ -58,7 +33,7 @@ export function extractFunctions(
     }
   }
 
-  // A second pass, so the specific refusals above (imports, exports, classes) win over this one.
+  // A second pass, so the refusal above wins over this one.
   for (const node of ast.body) {
     // Only the functions run: a top-level `const RATE = 2` or `console.log(…)` was accepted and
     // never executed, so a function reading RATE got a transpile error far from the cause, and a
@@ -130,6 +105,59 @@ export function extractFunctions(
   }
 
   return { entry, helpers }
+}
+
+/**
+ * `const add = (a, b) => a + b`, outside every function, is the function `add`: nothing runs before it is there. In a
+ * program only those above its last function are, as the last is what runs.
+ */
+export function namedArrows(ast: Program, isLibrary: boolean): void {
+  const last = isLibrary
+    ? ast.body.length
+    : ast.body.findLastIndex((node) => node.type === 'FunctionDeclaration')
+  ast.body = ast.body.flatMap((node: any, i) => {
+    if (
+      i >= last ||
+      node.type !== 'VariableDeclaration' ||
+      node.kind !== 'const' ||
+      !node.declarations.every(
+        ({ id, init }: any) =>
+          id.type === 'Identifier' &&
+          !id.typeAnnotation &&
+          init?.type === 'ArrowFunctionExpression'
+      )
+    )
+      return [node]
+    return node.declarations.map(({ id, init }: any) => {
+      const { start, end, loc } = init.body
+      return {
+        ...init,
+        type: 'FunctionDeclaration',
+        id,
+        expression: false,
+        start: node.start,
+        loc: node.loc,
+        body:
+          init.body.type === 'BlockStatement'
+            ? init.body
+            : {
+                type: 'BlockStatement',
+                start,
+                end,
+                loc,
+                body: [
+                  {
+                    type: 'ReturnStatement',
+                    start,
+                    end,
+                    loc,
+                    argument: init.body,
+                  },
+                ],
+              },
+      }
+    })
+  })
 }
 
 export interface Doc {

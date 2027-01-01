@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+- **Libraries: `import { withVat } from 'money'`.** `Eval`, `SafeFunction` and `transpile` take
+  `libraries: { money: '…source…' }`. What the program uses is copied into it when it is compiled, so the stored format
+  and the VM don't change. See
+  [Libraries](https://github.com/tonioloewald/tosijs-vm/blob/main/docs/ajs.md#libraries).
+- `const add = (a: number, b: number) => a + b` before the functions is a helper. It was refused.
 - **`sort` and `toSorted` take a comparison**: `items.sort((a, b) => a.price - b.price)`. Equal items keep their order.
   It must give a number: `(a, b) => a > b`, which Node accepts and sorts wrongly, is refused. Each comparison
   is paid for: 1,000 numbers take about 400 fuel, of the 1,000 a run has unless you give it more.

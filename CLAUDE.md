@@ -85,7 +85,8 @@ tjs-lang's, not a file someone deleted.
 ## Layout
 
 - `src/vm/`: the VM. `public.ts` is the whole public surface, a written list.
-- `src/ajs/`: the compiler, from source to a program: `tokens.ts` → `parse.ts` (ESTree, with types) → `types-of.ts`
+- `src/ajs/`: the compiler, from source to a program: `tokens.ts` → `parse.ts` (ESTree, with types) → `link.ts`
+  (copies in what a program imports) → `types-of.ts`
   (contracts) → `lower.ts` (common forms as simpler ones) → `emit.ts`. No regular expressions (owner, 2026-12-31): a scan that keeps its state, or
   tosijs-pattern. `corpus/` holds the 189 programs tjs-lang's documentation showed.
 - `src/pattern/`: `tosijs-vm/pattern`, text search atoms written on the public surface, as a host's are.

@@ -48,8 +48,20 @@ export interface TypeDeclaration {
   start: number
 }
 
+/** `import { name as local } from 'library'` */
+export interface Import {
+  from: string
+  start: number
+  names: Array<{ name: string; local: string; start: number }>
+  /** `import * as local` */
+  all?: string
+}
+
 export interface Parsed {
   ast: Program
+  imports: Import[]
+  /** By the name others import it by: what it is called here. What is exported stands in `ast` or `types`. */
+  exports: Map<string, { local: string; start: number }>
   types: Map<string, TypeDeclaration>
   /** every type the program writes, so that a name nobody declared is found wherever it stands */
   written: TypeNode[]
@@ -111,7 +123,12 @@ const PLAIN_TYPES = new Set(
 export const AWAIT = `AJS has no \`await\`: an atom call already waits for its result, and \`async\` changes nothing. Write the call without it:
   const res = httpFetch({ url })`
 
-export function parse(source: string, filename = '<source>'): Parsed {
+export function parse(
+  source: string,
+  filename = '<source>',
+  /** Read the imports it begins with, and no further: `ast.end` is where they end. */
+  isOnlyImports = false
+): Parsed {
   /** Where each line begins, for the places in the tree. */
   const lines = [0]
   for (let i = 0; i < source.length; i++) {
@@ -149,6 +166,8 @@ export function parse(source: string, filename = '<source>'): Parsed {
   let depth = 0
   let inFunction = 0
   const types = new Map<string, TypeDeclaration>()
+  const imports: Import[] = []
+  const exports: Parsed['exports'] = new Map()
   const written: TypeNode[] = []
 
   // ---------------------------------------------------------------- the basics
@@ -1423,12 +1442,12 @@ export function parse(source: string, filename = '<source>'): Parsed {
           return fail("'debugger' is not supported")
         case 'import':
           return fail(
-            'Imports are not supported. All atoms must be registered with the VM.'
+            is('(', next())
+              ? "import() is not supported: import { name } from 'library' at the top of the file"
+              : 'An import stands at the top of the file, outside every function'
           )
         case 'export':
-          return fail(
-            'Exports are not supported. The function is automatically exported.'
-          )
+          return fail('An export stands outside every function')
         case 'class':
           return fail(
             'Classes are not supported. Agent99 uses functional composition.'
@@ -1575,7 +1594,102 @@ export function parse(source: string, filename = '<source>'): Parsed {
 
   // ---------------------------------------------------------------- the program
 
-  const body = statements(() => now().kind === 'end')
+  /** `{ a, b as c, type D }`, of an import or an export. */
+  const names = (each: (name: Token, as: Token) => void): void => {
+    want('{')
+    while (!is('}')) {
+      if (is('type') && next().kind === 'name' && !is('as', next())) take()
+      // (`default` is a name here, and no library has it)
+      if (is('default'))
+        fail('There is no default: give it a name, and import { name }')
+      const name = nameToken()
+      each(name, eat('as') ? nameToken() : name)
+      if (!eat(',')) break
+    }
+    want('}')
+  }
+  const importHere = (): void => {
+    const { start } = take()
+    const made: Import = { from: '', start, names: [] }
+    if (now().kind === 'string')
+      fail('Nothing in a library runs by itself: import { name } from it')
+    if (is('type') && (is('{', next()) || is('*', next()))) take()
+    if (eat('*')) {
+      want('as')
+      made.all = nameToken().text
+    } else if (is('{'))
+      names((name, as) =>
+        made.names.push({ name: name.text, local: as.text, start: name.start })
+      )
+    else
+      fail(
+        'There is no default: import { name } from it, or import * as all of it'
+      )
+    want('from')
+    if (now().kind !== 'string') unexpected("the library's name in quotes")
+    made.from = take().value as string
+    endStatement()
+    imports.push(made)
+  }
+  const exported = (name: string, local: string, at: number): void => {
+    if (exports.has(name))
+      fail(`'${name.slice(0, 40)}' is exported already`, at)
+    exports.set(name, { local, start: at })
+  }
+  const exportHere = (body: any[]): void => {
+    const { start } = take()
+    if (is('default'))
+      fail(
+        'There is no default: write export function, with a name, and import { name }'
+      )
+    if (is('*')) fail('Name what you export: export { a, b }')
+    if (is('{') || (is('type') && is('{', next()))) {
+      eat('type')
+      names((name, as) => exported(as.text, name.text, name.start))
+      if (is('from'))
+        fail(
+          "Import it first: import { a } from 'library', and then export { a }"
+        )
+      endStatement()
+      return
+    }
+    const type = next()
+    if (typeDeclaration()) return exported(type.text, type.text, type.start)
+    const isFunction = is('function') || (is('async') && is('function', next()))
+    if (!isFunction && !isDeclaration())
+      fail('A function, a const or a type can be exported')
+    const made = statement()
+    // the comment above it is above `export`
+    made.start = start
+    body.push(made)
+    for (const { id } of isFunction ? [made] : made.declarations) {
+      if (id.type !== 'Identifier')
+        fail('Export it by a name of its own', id.start)
+      exported(id.name, id.name, id.start)
+    }
+  }
+
+  const body: any[] = []
+  while (now().kind !== 'end') {
+    if (is('import') && !is('(', next())) importHere()
+    else if (isOnlyImports) break
+    else if (is('export')) exportHere(body)
+    else if (!typeDeclaration()) body.push(statement())
+  }
+  if (exports.size) {
+    const declared = new Set([
+      ...types.keys(),
+      ...imports.flatMap((each) => each.names.map(({ local }) => local)),
+      ...body.flatMap((each) =>
+        each.type === 'FunctionDeclaration'
+          ? [each.id.name]
+          : (each.declarations ?? []).map(({ id }: any) => id.name)
+      ),
+    ])
+    for (const { local, start } of exports.values())
+      if (!declared.has(local))
+        fail(`There is no '${local.slice(0, 40)}' to export`, start)
+  }
   for (const { left } of defaults)
     fail(`Unexpected '=': write { ${left.name.slice(0, 40)}: … }`, left.end)
   // 'use strict'
@@ -1593,7 +1707,7 @@ export function parse(source: string, filename = '<source>'): Parsed {
   const ast: any = {
     type: 'Program',
     start: 0,
-    end: source.length,
+    end: isOnlyImports ? (p ? lastEnd() : 0) : source.length,
     loc: { start: place(0), end: place(source.length) },
     body,
     sourceType: 'module',
@@ -1611,5 +1725,5 @@ export function parse(source: string, filename = '<source>'): Parsed {
     }
     return source.slice(low ? tokens[low - 1].end : 0, at)
   }
-  return { ast, types, written, before, errorAt }
+  return { ast, imports, exports, types, written, before, errorAt }
 }
