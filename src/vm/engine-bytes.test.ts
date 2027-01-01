@@ -79,6 +79,8 @@ const KINDS: Record<string, string> = {
     'const o = nums.slice(0)\n o.splice(1, 998)\n o.shift()',
   'a list of one, popped': 'const o = [i]\n o.pop()',
   'a list set past its end': "const o = [i]\n Object.assign(o, { '1': i })",
+  'a long list set far past its end':
+    'const o = []\n o[2999] = i\n o.fill(i)\n o[4100] = i',
   'a list added to at its front': 'const o = nums.slice(0, 181)\n o.unshift(i)',
   'a list added to inside': 'const o = nums.slice(0, 181)\n o.splice(1, 0, i)',
   'number-like names, one small enough for a list and one too far for it':

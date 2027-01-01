@@ -6687,8 +6687,9 @@ function chargeAssign(ctx: RuntimeContext, args: object[]): boolean {
   const [target, ...sources] = args
   let growth = 0
   let steps = 0
+  let length = 0
   if (Array.isArray(target)) {
-    let length = target.length
+    length = target.length
     for (const src of sources)
       for (const k of Object.keys(src)) {
         if (!isIndexText(k))
@@ -6731,7 +6732,17 @@ function chargeAssign(ctx: RuntimeContext, args: object[]): boolean {
   }
   growth = Math.max(0, growth)
   // (the call's bound has the target's growth in flight, but not the steps)
-  return chargeInsertion(ctx, sources, 'expr.assign', growth + steps, growth)
+  const fits = chargeInsertion(
+    ctx,
+    sources,
+    'expr.assign',
+    growth + steps,
+    growth
+  )
+  // The length first: written far past its end, V8 keeps a whole list as a table, at 60 bytes an item, and goes back
+  // to a list at the next write.
+  if (fits && length > 0) (target as unknown[]).length = length
+  return fits
 }
 
 /** Re-stamp the receiver's binding AFTER an insertion, so a later re-bind of the same reference

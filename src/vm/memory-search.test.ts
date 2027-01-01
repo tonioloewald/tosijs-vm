@@ -125,6 +125,12 @@ function body(seed: number) {
         return l
       },
       () => `nums.slice(${r.int(100)}, ${r.int(200)})`,
+      // long, and then an item far past its end
+      () => {
+        const l = name('nums.concat(nums, nums, nums, nums, nums, nums)')
+        lines.push(`${l}[${l}.length + ${r.int(3000)}] = ${v()}`)
+        return l
+      },
       () => `(${text()}).split('${r.pick(['', '-', ',', 'x'])}')`,
       () => `Set([${Array.from({ length: many() }, v).join(', ')}])`,
       () => {
