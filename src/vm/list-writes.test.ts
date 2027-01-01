@@ -220,7 +220,7 @@ describe("a gap in a program's own lists is filled as well, or refused in a call
       call(array([num(1)]), 'concat', gaps(num(1), array(gaps(num(2)))))
     ),
     'what toSpliced is given': set(
-      call(array([num(1)]), 'toSpliced', [num(0), num(0), ...gaps(num(1))])
+      call(array([num(1)]), 'toSpliced', gaps(num(0), num(0), num(1)))
     ),
     'what push is given': changed('push', gaps(num(1))),
     'what unshift is given': changed('unshift', gaps(num(1))),
