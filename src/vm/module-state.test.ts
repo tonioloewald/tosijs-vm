@@ -86,6 +86,8 @@ const ALLOWED: Record<string, string> = {
   'runtime.ts › HOLDINGS': `${WEAK} (a list the VM made, for one step)`,
   'runtime.ts › PLAIN_LISTS':
     "a WeakSet of a program's own lists that hold no accessor: an entry dies with its list, and says nothing of what is in it",
+  'runtime.ts › WHOLE_LISTS':
+    'the same, of its long lists of arguments that have no gap',
   'runtime.ts › TRACE_INPUTS': `${WEAK} (keyed by a run's trace, then by a step)`,
   'runtime.ts › STEP_CONTROL_KEYS': TABLE,
   'runtime.ts › channelYield':
