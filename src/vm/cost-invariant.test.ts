@@ -676,6 +676,53 @@ describe('re-walking what is already accounted', () => {
     expect(long).toBeLessThan(short * 1.2)
   })
 
+  it('n names written into one object cost LINEAR fuel, and so does counting with them', async () => {
+    for (const write of [
+      'o[`k${i}`] = i',
+      'o[`k${i}`] = (o[`k${i}`] ?? 0) + 1',
+    ]) {
+      const fuel = async (n: number) => {
+        const { ast } = transpile(
+          `function f() { const o = {}; for (let i = 0; i < ${n}; i++) { ${write} } return { n: Object.keys(o).length } }`
+        )
+        const r = await new AgentVM().run(ast, {}, { fuel: 1e6 })
+        expect(r.result).toEqual({ n })
+        return r.fuelUsed
+      }
+      // it was 8.3 times the fuel for three times the names
+      expect((await fuel(3000)) / (await fuel(1000))).toBeLessThan(3.6)
+    }
+  })
+
+  it('a wide object is charged for what is written into it, whatever the names are', async () => {
+    const fill = (n: number, write: string, before = '') => `function f() {
+  const o = {}
+  for (let i = 0; i < 20; i++) { o['w' + i] = i }
+  ${before}
+  for (let i = 0; i < ${n}; i++) { const k = 'k' + i; ${write} }
+  return { n: Object.keys(o).length }
+}`
+    const write = 'o[k] = i'
+    for (const source of [
+      fill(6000, write),
+      // one number-like name among them, and then they are not counted
+      fill(6000, write, "o['7'] = 1"),
+      fill(6000, 'Object.assign(o, { [k]: i }, { [k]: 0, z: 1 })'),
+    ]) {
+      const run = (maxHeapBytes: number) =>
+        new AgentVM().run(
+          transpile(source).ast,
+          {},
+          { fuel: 1e7, maxHeapBytes }
+        )
+      // 6,000 names at 88 bytes and their text: 600 KB
+      expect((await run(500_000)).error?.message).toStartWith(
+        'Heap limit exceeded'
+      )
+      expect((await run(3_000_000)).error?.message ?? 'ok').toBe('ok')
+    }
+  })
+
   it('reduce with a growing accumulator costs LINEAR fuel', async () => {
     const a = await reduceFuel(1000)
     const b = await reduceFuel(4000)

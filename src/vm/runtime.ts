@@ -3897,11 +3897,42 @@ const KEYS_ALL: WorkFn = (_r, a, pay) => {
   return 0
 }
 /**
+ * How many names a wide object has that the program has written into: no engine can say without listing them,
+ * and a write that listed them cost as much as the object is wide. Only `Object.assign` gives a name to an object
+ * that exists, and it keeps this. Not for one with a number-like name, whose table is priced by all of those.
+ */
+const WIDE_COUNTS = new WeakMap<object, number>()
+
+/** The names `sources` add to `target`, each once. */
+function namesAdded(target: object, sources: unknown[]): string[] {
+  const names: string[] = []
+  const seen = sources.length > 1 ? new GuestKeySet<string>([]) : undefined
+  for (const src of sources)
+    for (const k of Object.keys(src as object))
+      if (!Object.hasOwn(target, k) && !seen?.has(k)) {
+        seen?.add(k)
+        names.push(k)
+      }
+  return names
+}
+
+/**
  * What `Object.assign` looks at. Not at a list it writes into: an index needs no search, and the slots it gains
- * are charged by `chargeAssign`. `xs[i] = v` cost as much as the whole list.
+ * are charged by `chargeAssign`. `xs[i] = v` cost as much as the whole list. Nor at a wide object whose names are
+ * counted.
  */
 const intoArgs = (a: unknown[]): unknown[] =>
-  Array.isArray(a[0]) ? a.slice(1) : a
+  Array.isArray(a[0]) || WIDE_COUNTS.has(a[0] as object) ? a.slice(1) : a
+
+/** What an assign may build: what its sources add, and a new table for the target when it outgrows the one it has. */
+function assignBytes(a: unknown[], part?: TablePart): number {
+  const bytes = mergedBytes(intoArgs(a), part)
+  const count = WIDE_COUNTS.get(a[0] as object)
+  if (count === undefined) return bytes
+  const added = namesAdded(a[0] as object, a.slice(1)).length
+  const doubles = Math.clz32(count + added) < Math.clz32(count)
+  return bytes + (added + (doubles ? 2 * count : 0)) * WIDE_SLOT_BYTES
+}
 /** Scans (or moves) its receiver's elements. */
 const SCAN_R = (r: unknown): number => lengthOf(r)
 
@@ -4578,7 +4609,7 @@ const SIGS: Record<string, Record<string, Sig>> = {
     assign: {
       args: ['objOrArr'],
       rest: 'objOrArr',
-      bound: (_r, a, _ctx, part) => mergedBytes(intoArgs(a), part) + 64,
+      bound: (_r, a, _ctx, part) => assignBytes(a, part) + 64,
       work: (r, a, pay) => KEYS_ALL(r, intoArgs(a), pay),
     },
     fromEntries: {
@@ -6638,6 +6669,15 @@ function repeatedBytes(
   return Math.max(0, held(start, count) - held(target, count))
 }
 
+/** Keeps the count of a wide object's names, if none of these is number-like. Before they are written: see below. */
+function countNames(target: object, names: string[], count: number): boolean {
+  const counts = !names.some(isIndexText)
+  // (a write that is refused after this leaves it too high by what it would have added, which costs no less)
+  if (counts) WIDE_COUNTS.set(target, count)
+  else WIDE_COUNTS.delete(target)
+  return counts
+}
+
 /**
  * Allow for what `Object.assign` puts into its first argument, before it does: the sources' values,
  * and the names the target gains, at the price of the wider object it becomes. O(all their keys),
@@ -6663,6 +6703,12 @@ function chargeAssign(ctx: RuntimeContext, args: object[]): boolean {
     // every slot up to the last, gaps too
     growth = (length - target.length) * SLOT_BYTES
     allocate(ctx, growth, 'expr.assign')
+  } else if (WIDE_COUNTS.has(target)) {
+    const added = namesAdded(target, sources)
+    for (const k of added) growth += propertyBytes(k, WIDE_SLOT_BYTES)
+    // (its table of number-like names is priced with all of them, once: from here it is not counted)
+    growth += indexNamesBytes(added)
+    countNames(target, added, WIDE_COUNTS.get(target)! + added.length)
   } else {
     // a name two of the sources add is counted once: `seen` has every name, `names` lists them
     const names = Object.keys(target)
@@ -6680,6 +6726,8 @@ function chargeAssign(ctx: RuntimeContext, args: object[]): boolean {
       if (names.length <= WIDE_KEYS)
         steps = (names.length - before) * NAME_STEP_BYTES
     }
+    if (names.length > WIDE_KEYS && countNames(target, names, names.length))
+      growth += ENTRY_BYTES
   }
   growth = Math.max(0, growth)
   // (the call's bound has the target's growth in flight, but not the steps)

@@ -13,6 +13,9 @@
   parameters gets the index too, as in JavaScript.
 - **`xs[i] = v` costs the same however long the list is.** It cost as much as the whole list, so setting 1,000 items
   took 8,400 fuel. It takes about 600 now.
+- **`o[key] = v` costs the same however many names the object has**, so grouping and counting work at a useful size:
+  1,000 different words took 4,500 fuel and take about 600. Names that are numbers, such as `o[1234]`, cost as before:
+  an engine keeps those in a table that grows with all of them.
 - `flatMap` with an index takes a callback that is only a call to a helper. It was refused.
 
 ## [0.1.0-rc.1]
