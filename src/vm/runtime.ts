@@ -2981,14 +2981,18 @@ function astList(list: unknown): unknown[] {
  * What `take` makes of each item of an AST's list of arguments or properties. Nobody charges for its length, so a gap is refused where it
  * is met: what is read is then no more than what the program holds.
  */
+const WHOLE_LISTS = new WeakSet<object>()
 function callItems(list: unknown, take: (x: unknown) => unknown): unknown[] {
   const out: unknown[] = []
   const items = astList(list)
+  // (looked at each time, 50,000 arguments in a loop took three times as long; a few are as quick to look at)
+  if (items.length > 16 && WHOLE_LISTS.has(items)) return items.map(take)
   for (let i = 0; i < items.length; i++) {
     if (!Object.hasOwn(items, i))
       throw new Error('A list of arguments or properties in an AST has a gap')
     out.push(take(ownDataValue(items, i)))
   }
+  if (items.length > 16) WHOLE_LISTS.add(items)
   return out
 }
 
@@ -9897,6 +9901,16 @@ export const varGet = defineAtom(
   { docs: 'Get Variable', cost: 0.1 }
 )
 
+/** The names a step gives `keys`, each with what it is renamed from. A text would be a name for each character. */
+function renames(keys: unknown, op: string): Array<[string, string]> {
+  if (keys === null || typeof keys !== 'object')
+    throw new AgentError(
+      `${op}'s keys must be a list of names, or an object`,
+      op
+    )
+  return entriesOf<string>(keys)
+}
+
 export const varsImport = defineAtom(
   'varsImport',
   s.object({
@@ -9910,7 +9924,7 @@ export const varsImport = defineAtom(
         if (!setStateVar(ctx, key, v, 'varsImport')) return undefined
       }
     } else {
-      for (const [alias, path] of entriesOf<string>(keys)) {
+      for (const [alias, path] of renames(keys, 'varsImport')) {
         const v = resolveValue({ $kind: 'arg', path: path }, ctx)
         if (!setStateVar(ctx, alias, v, 'varsImport')) return undefined
       }
@@ -9953,7 +9967,7 @@ export const varsExport = defineAtom(
         setGuestKey(result, key, resolveName(key, ctx))
       }
     } else {
-      for (const [alias, path] of entriesOf<string>(keys)) {
+      for (const [alias, path] of renames(keys, 'varsExport')) {
         setGuestKey(
           result,
           alias,

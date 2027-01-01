@@ -2,7 +2,7 @@
  * A program's lists are claims until they are looked at.
  *
  * A program may be JSON from a model or an object from a worker, and where a list should be it can have
- * `{ "length": 1e15 }`, a text, nothing, or a list of 60 million places with nothing in them. One `for` up to such a
+ * `{ "length": 1e15 }`, a text (each character of a long one was listed), nothing, or a list of 60 million places with nothing in them. One `for` up to such a
  * length, in a step that had charged nothing yet, ran for ever: no timeout stops a loop that never waits. So each
  * list field of many programs, and each input of every atom, gets each of these in turn. The run must end at once, and
  * hold next to nothing. What it answers does not matter here.
@@ -53,6 +53,7 @@ const CLAIMS = {
   'a length of 1e15': () => ({ length: 1e15 }),
   'a length of 3e7': () => ({ length: 3e7 }),
   'a text': () => 'xxxxx',
+  'a long text': () => 'x'.repeat(3e6),
   nothing: () => null,
   'places with nothing in them': () => long([]),
   'one item, and places with nothing': () => long([{ $expr: 'literal', value: 1 }]),
@@ -123,7 +124,7 @@ ${PROBE}`
         expect(done === 'done' ? done : lines.at(-1)).toBe('done')
         // apparatus
         expect(Number(kinds)).toBeGreaterThan(80)
-        expect(Number(cases)).toBe(6 * Number(kinds))
+        expect(Number(cases)).toBe(7 * Number(kinds))
       },
       180_000
     )

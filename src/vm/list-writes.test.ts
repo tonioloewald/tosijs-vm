@@ -311,6 +311,7 @@ describe('every place that could make a gap says why it does not', () => {
     'runtime.ts › admitIoInputSchema › map':
       "a host's schema, when it defines an atom",
     'runtime.ts › bindAll › delete': 'a name of a scope',
+    'runtime.ts › callItems › map': 'a list that was seen to have none',
     'runtime.ts › clear › this.length =': 'emptied',
     'runtime.ts › defineAtom › holding.length =': 'emptied',
     'runtime.ts › digestHex › map': OURS,
