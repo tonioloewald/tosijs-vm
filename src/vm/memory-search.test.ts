@@ -131,6 +131,13 @@ function body(seed: number) {
         lines.push(`${l}[${l}.length + ${r.int(3000)}] = ${v()}`)
         return l
       },
+      // mostly holes, and then one more
+      () => {
+        const l = name('[]')
+        lines.push(`${l}[${1000 + r.int(3000)}] = null`)
+        lines.push(`${l}.fill(null, 0, ${r.int(1500)})`)
+        return name(`${l}.concat(${v()})`)
+      },
       () => `(${text()}).split('${r.pick(['', '-', ',', 'x'])}')`,
       () => `Set([${Array.from({ length: many() }, v).join(', ')}])`,
       () => {

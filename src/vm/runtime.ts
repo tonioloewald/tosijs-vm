@@ -3460,6 +3460,18 @@ export const DATE_METHODS: Record<
 })
 
 /**
+ * `concat`, with lists alone. Given anything else, V8 makes a table of the result where more than half of it is holes,
+ * at up to 36 bytes an item where the VM counts 8. `chargeAssign` keeps the other way to one.
+ * (`list-writes.test.ts` asks the engine about every method there is.)
+ */
+function concatLists(this: unknown[], ...items: unknown[]): unknown[] {
+  return Array.prototype.concat.apply(
+    this,
+    items.map((x) => (Array.isArray(x) ? x : [x]))
+  )
+}
+
+/**
  * The function a method call runs: the INTRINSIC for the receiver's kind, never a property the
  * guest owns (`{ hasOwnProperty: f }.hasOwnProperty(x)` dispatched to the guest's property —
  * rc.2 fifteenth re-review B1). Sets and Dates are data; their methods are the VM's.
@@ -3472,7 +3484,8 @@ export function intrinsicMethod(obj: any, method: string): unknown {
   if (typeof obj === 'number') return (Number.prototype as any)[method]
   if (typeof obj === 'boolean') return (Boolean.prototype as any)[method]
   if (isGuestSet(obj)) return SET_METHODS[method]
-  if (Array.isArray(obj)) return (Array.prototype as any)[method]
+  if (Array.isArray(obj))
+    return method === 'concat' ? concatLists : (Array.prototype as any)[method]
   if (isGuestDate(obj)) return DATE_METHODS[method]
   if (NAMESPACE_OBJECTS.has(obj)) return obj[method]
   if (obj instanceof Date) return (Date.prototype as any)[method]
@@ -6739,9 +6752,10 @@ function chargeAssign(ctx: RuntimeContext, args: object[]): boolean {
     growth + steps,
     growth
   )
-  // The length first: written far past its end, V8 keeps a whole list as a table, at 60 bytes an item, and goes back
-  // to a list at the next write.
-  if (fits && length > 0) (target as unknown[]).length = length
+  // The length first: written 1,024 places past the room it has, V8 keeps a whole list as a table, at 60 bytes an
+  // item, and goes back to a list at the next write. (Not for a write near its end: Bun copies the list each time.)
+  if (fits && length - (target as unknown[]).length > 1000)
+    (target as unknown[]).length = length
   return fits
 }
 

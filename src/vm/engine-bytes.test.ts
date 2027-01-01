@@ -275,6 +275,49 @@ beforeAll(async () => {
 })
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
+/**
+ * A list just under half full is what V8 is readiest to make a table of, at 36 bytes an item and more. So each method
+ * that gives a list, or changes the one it has, is asked for what it leaves of one; the rest only read.
+ */
+const HALF_FULL = 'const s = []\n s[2999] = null\n s.fill(null, 0, 1400)\n'
+const ON_HALF_FULL: Record<string, string> = {
+  concat: 'const o = s.concat(null)',
+  slice: 'const o = s.slice(0)',
+  toSorted: 'const o = s.toSorted()',
+  toReversed: 'const o = s.toReversed()',
+  toSpliced: 'const o = s.toSpliced(1, 1, i, i)',
+  with: 'const o = s.with(2999, i)',
+  flat: 'const o = s.flat()',
+  copyWithin: 's.copyWithin(100, 0, 10)\n const o = s',
+  fill: 's.fill(i, 2999)\n const o = s',
+  pop: 's.pop()\n const o = s',
+  push: 's.push(i)\n const o = s',
+  reverse: 's.reverse()\n const o = s',
+  shift: 's.shift()\n const o = s',
+  sort: 's.sort()\n const o = s',
+  splice: 's.splice(1, 1, i, i)\n const o = s',
+  unshift: 's.unshift(i)\n const o = s',
+}
+const ONLY_READS =
+  'at includes indexOf lastIndexOf join toString toLocaleString keys values entries'
+for (const [method, body] of Object.entries(ON_HALF_FULL))
+  KINDS[`a list just under half full, and ${method}`] = HALF_FULL + body
+// one that is a twelfth full, and the other ways to make a list of one
+Object.assign(KINDS, {
+  'a list a twelfth full, and concat':
+    'const s = []\n s[2999] = null\n s.fill(null, 0, 250)\n const o = s.concat(null)',
+  'a list just under half full, spread': `${HALF_FULL} const o = [...s, i]`,
+  'a list just under half full, and Object.assign': `${HALF_FULL} const o = Object.assign([], s, { '4100': i })`,
+})
+
+it('every method of a list is asked for what it leaves of one half full', () => {
+  expect(
+    methodBudgets
+      .methodsOf('array')
+      .filter((m) => !(m in ON_HALF_FULL) && !ONLY_READS.split(' ').includes(m))
+  ).toEqual([])
+})
+
 it('every method that makes text is asked for a letter', () => {
   const makers = [
     ...methodBudgets.methodsOf('string'),
