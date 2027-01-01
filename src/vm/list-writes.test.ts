@@ -9,8 +9,9 @@
  * The rows are paced in both engines. What such a list holds is measured by `engine-bytes.test.ts`.
  */
 import { describe, expect, it } from 'bun:test'
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import ts from 'typescript'
 import { transpile } from '../ajs/core'
 import { AgentVM, defineAtom } from './ast'
 import { PACE_TAG, withinPace } from './pace-verdict.probe'
@@ -181,4 +182,230 @@ it('a list that has no room for it is left as it was', async () => {
     { maxHeapBytes: 1e6 }
   )
   expect(result?.n ?? error?.message).not.toBe(900_001)
+})
+
+/**
+ * A program can come as an object and not as JSON, from a worker or a browser's database, and its own lists can then
+ * have gaps. The compiler writes none, so these are built by hand. Each makes `x`, for a program of either version.
+ */
+describe("a gap in a program's own lists is filled as well", () => {
+  const gaps = (...items: unknown[]) => {
+    const list: unknown[] = []
+    items.forEach((x, i) => (list[i * 2 + 1] = x))
+    return list
+  }
+  const num = (value: unknown) => ({ $expr: 'literal', value })
+  const array = (elements: unknown[]) => ({ $expr: 'array', elements })
+  const call = (object: unknown, method: string, args: unknown[]) => ({
+    $expr: 'methodCall',
+    object,
+    method,
+    arguments: args,
+  })
+  const set = (value: unknown) => [{ op: 'varSet', key: 'x', value }]
+  const changed = (method: string, args: unknown[]) => [
+    ...set(array([num(1), num(2)])),
+    {
+      op: 'varSet',
+      key: 'y',
+      value: call({ $expr: 'ident', name: 'x' }, method, args),
+    },
+  ]
+  const ROWS: Record<string, unknown[]> = {
+    'an array node': set(array(gaps(num(1), num(2)))),
+    'one inside another': set(array([array(gaps(num(1))), num(1)])),
+    'a literal': set(num(gaps(1, 2))),
+    'a plain list': set(gaps(1, 2)),
+    'what concat is given': set(
+      call(array([num(1)]), 'concat', gaps(num(1), array(gaps(num(2)))))
+    ),
+    'what toSpliced is given': set(
+      call(array([num(1)]), 'toSpliced', [num(0), num(0), ...gaps(num(1))])
+    ),
+    'what push is given': changed('push', gaps(num(1))),
+    'what unshift is given': changed('unshift', gaps(num(1))),
+    'the version 1 push': [
+      ...set(gaps(1)),
+      { op: 'push', list: 'x', item: gaps(num(1)) },
+    ],
+  }
+  const ident = { $expr: 'ident', name: 'x' }
+  const names = (of: unknown) => ({
+    $expr: 'member',
+    object: {
+      $expr: 'methodCall',
+      object: { $expr: 'ident', name: 'Object' },
+      method: 'keys',
+      arguments: [of],
+    },
+    property: 'length',
+  })
+  const END = [
+    { op: 'varSet', key: 'names', value: names(ident) },
+    {
+      op: 'varSet',
+      key: 'inner',
+      value: {
+        $expr: 'conditional',
+        test: call({ $expr: 'ident', name: 'Array' }, 'isArray', [
+          { $expr: 'member', object: ident, property: '0' },
+        ]),
+        consequent: names({ $expr: 'member', object: ident, property: '0' }),
+        alternate: num(2),
+      },
+    },
+    {
+      op: 'varSet',
+      key: 'size',
+      value: { $expr: 'member', object: ident, property: 'length' },
+    },
+    {
+      op: 'return',
+      schema: {
+        type: 'object',
+        properties: { names: {}, size: {}, inner: {} },
+      },
+    },
+  ]
+  for (const version of [1, 2])
+    for (const [row, steps] of Object.entries(ROWS)) {
+      // (version 2 refuses a list as a literal)
+      if (version === 2 && row === 'a literal') continue
+      it(`${row}, in version ${version}`, async () => {
+        const ast = { $ajs: version, op: 'seq', steps: [...steps, ...END] }
+        const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
+          ast as any,
+          {}
+        )
+        expect(r.error?.message).toBeUndefined()
+        const { names, size, inner } = r.result as any
+        expect(size).toBeGreaterThan(1)
+        expect({ names, inner }).toEqual({ names: size, inner: 2 })
+      })
+    }
+})
+
+/**
+ * What can make a list with a gap, or hand one on: `map` keeps the gaps of what it reads, and a length, `new Array`
+ * and `delete` make them. One of these was missed by reading. Each in the VM is here, with why no list a program can
+ * reach gets one by it; a new one fails until it is. `ownItems` is the `map` for a program's own lists.
+ */
+describe('every place that could make a gap says why it does not', () => {
+  const OURS = "a list the VM's own code made, with no gap"
+  const NAMES = 'names, from Object.keys or a table in this source'
+  const FULL = "a program's list, which has none"
+  const ALLOWED: Record<string, string> = {
+    'admission.ts › unknownOption › map': NAMES,
+    'atom-capabilities.ts › atomsOfCapability › map': NAMES,
+    'held-bytes.ts › add › ends.length =': "numbers of the VM's own, cut short",
+    'own-keys.ts › copyData › new Array':
+      "a trace's copy, made for the host when the run is over",
+    'runtime.ts › GUEST_SCHEMA › map': NAMES,
+    'runtime.ts › admitHeaders › map':
+      'texts, after a filter, which drops gaps',
+    'runtime.ts › admitIoInputSchema › map':
+      "a host's schema, when it defines an atom",
+    'runtime.ts › bindAll › delete': 'a name of a scope',
+    'runtime.ts › clear › this.length =': 'emptied',
+    'runtime.ts › defineAtom › holding.length =': 'emptied',
+    'runtime.ts › digestHex › map': OURS,
+    'runtime.ts › evaluateCallable › map':
+      'the names of an object node, to price them',
+    'runtime.ts › evaluateSum › map': OURS,
+    'runtime.ts › fillTo › list.length =': 'filled by the next line',
+    'runtime.ts › has › map': NAMES,
+    'runtime.ts › ipv6Groups › map': OURS,
+    'runtime.ts › ipv6Groups › new Array': 'filled as it is made',
+    'runtime.ts › namedBytes › map': NAMES,
+    'runtime.ts › readArrayData › copy.length =':
+      'the loop below it writes every item, undefined for a gap',
+    'runtime.ts › setStateVar › delete': 'a name of a scope',
+    'runtime.ts › uuid › map': OURS,
+    'runtime.ts › vmSchemaMethod › map': FULL,
+    'runtime.ts › written › map': NAMES,
+    'schema-check.ts › EMOJI_RANGES › map': 'a table in this source',
+    'schema-check.ts › stripToSchema › delete': 'a name of an object',
+    'schema-check.ts › stripToSchema › map': FULL,
+    'schema-kit.ts › union › map': OURS,
+    'vm.ts › getTools › map': NAMES,
+    'vm.ts › run › map': "the trace's events",
+  }
+  const sitesIn = (file: string, text: string) => {
+    const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true)
+    const found = new Set<string>()
+    const within = (node: ts.Node): string => {
+      for (let n = node.parent; n; n = n.parent)
+        if (
+          (ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n)) &&
+          n.name
+        )
+          return n.name.getText()
+        else if (
+          ts.isVariableDeclaration(n) &&
+          n.parent.parent.parent === source
+        )
+          return n.name.getText()
+      return '<module>'
+    }
+    const assigns = (kind: ts.SyntaxKind) =>
+      kind >= ts.SyntaxKind.FirstAssignment &&
+      kind <= ts.SyntaxKind.LastAssignment
+    const isLength = (n: ts.Node) =>
+      ts.isPropertyAccessExpression(n) && n.name.text === 'length'
+    const visit = (n: ts.Node) => {
+      let what: string | undefined
+      if (
+        ts.isPropertyAccessExpression(n) &&
+        n.name.text === 'map' &&
+        // (of a list written there)
+        !ts.isArrayLiteralExpression(n.expression)
+      )
+        what = 'map'
+      else if (
+        ts.isBinaryExpression(n) &&
+        assigns(n.operatorToken.kind) &&
+        isLength(n.left)
+      )
+        what = `${n.left.getText()} =`
+      else if (
+        (ts.isPostfixUnaryExpression(n) || ts.isPrefixUnaryExpression(n)) &&
+        isLength(n.operand) &&
+        (n.operator === ts.SyntaxKind.PlusPlusToken ||
+          n.operator === ts.SyntaxKind.MinusMinusToken)
+      )
+        what = `${n.operand.getText()} =`
+      else if (ts.isDeleteExpression(n)) what = 'delete'
+      else if (
+        (ts.isNewExpression(n) || ts.isCallExpression(n)) &&
+        n.expression.getText() === 'Array'
+      )
+        what = 'new Array'
+      if (what) found.add(`${file} › ${within(n)} › ${what}`)
+      ts.forEachChild(n, visit)
+    }
+    visit(source)
+    return [...found]
+  }
+  const found = readdirSync(import.meta.dir)
+    .filter((f) => f.endsWith('.ts') && !/\.(test|probe)\.ts$/.test(f))
+    .flatMap((f) => sitesIn(f, readFileSync(join(import.meta.dir, f), 'utf8')))
+  it('each is listed', () => {
+    expect(found.filter((site) => !(site in ALLOWED))).toEqual([])
+  })
+  it('no stale entry', () => {
+    expect(
+      Object.keys(ALLOWED).filter((site) => !found.includes(site))
+    ).toEqual([])
+  })
+  it('apparatus: each kind is seen', () => {
+    const text = `function f(a) {
+      a.b.map((x) => x); a.length = 3; a.length++; a.length += 1; delete a[0]
+      new Array(3); Array(3); [1].map(String); a.length === 3 }`
+    expect(sitesIn('x.ts', text)).toEqual([
+      'x.ts › f › map',
+      'x.ts › f › a.length =',
+      'x.ts › f › delete',
+      'x.ts › f › new Array',
+    ])
+  })
 })

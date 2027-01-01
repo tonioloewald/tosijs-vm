@@ -6758,7 +6758,8 @@ function fillTo(list: unknown[], length: number): void {
   // (one more is where the write itself puts it)
   if (length - end < 2) return
   // (Bun copies a list whose length is set, which is paid for where much is added)
-  if (length - end > end / 4) {
+  // (and V8 makes a table of one whose length is set past 32 million)
+  if (length - end > end / 4 && length <= 2 ** 25) {
     list.length = length
     list.fill(undefined, end)
   } else while (list.length < length) list.push(undefined)
@@ -7845,7 +7846,7 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
         LIST_BYTES + node.elements.length * SLOT_BYTES,
         'expr.array'
       )
-      return node.elements.map((el) => evaluateExpr(el, ctx))
+      return ownItems(node.elements, (el) => evaluateExpr(el as ExprNode, ctx))
 
     case 'object': {
       const tables = indexNamesBytes(node.properties.map((p) => p.key))
@@ -7869,7 +7870,9 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
       // Error() ends the evaluation, as any refusal in an expression does. It set `ctx.error` and
       // returned: the step went on, and a `return` or a callback around it lost the error (#4098).
       if (node.callee === 'Error') {
-        const args = node.arguments.map((arg) => evaluateExpr(arg, ctx))
+        const args = ownItems(node.arguments, (arg) =>
+          evaluateExpr(arg as ExprNode, ctx)
+        )
         throw new AgentError(errorMessage(args[0]), 'Error')
       }
 
@@ -7880,7 +7883,9 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
       if (own(builtins, node.callee)) {
         const fn = builtins[node.callee]
         if (typeof fn === 'function') {
-          const args = node.arguments.map((arg) => evaluateExpr(arg, ctx))
+          const args = ownItems(node.arguments, (arg) =>
+            evaluateExpr(arg as ExprNode, ctx)
+          )
           const sig = Object.prototype.hasOwnProperty.call(
             GLOBAL_SIGS,
             node.callee
@@ -7953,7 +7958,9 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
         throw new Error(`'${method}' is not a function`)
       }
 
-      const args = node.arguments.map((arg) => evaluateExpr(arg, ctx))
+      const args = ownItems(node.arguments, (arg) =>
+        evaluateExpr(arg as ExprNode, ctx)
+      )
       // I1: bound what the call will allocate from its inputs, and charge it, BEFORE calling.
       // (It used to be charged from the RESULT — after `'x'.repeat(5e8)` had built 1GB.)
       const sig = signatureOf(ctx, obj, method, args)
@@ -9976,9 +9983,10 @@ function bindArguments(
   // garbage in JavaScript; held here for the whole call it was unbound AND uncharged (binding
   // the first parameter ends the step's in-flight bytes), so a hand-built AST could hold
   // ~256 × maxHeapBytes across recursive calls (rc.2 sixth re-review B3).
-  const resolvedArgs = args
-    .map((arg) => resolveValue(arg, ctx))
-    .slice(0, names.length)
+  const resolvedArgs = ownItems(args, (arg) => resolveValue(arg, ctx)).slice(
+    0,
+    names.length
+  )
   for (let i = 0; i < names.length; i++) {
     // Seed the helper's ledger from the CALLER's entry when the argument is a value
     // the caller already accounts.

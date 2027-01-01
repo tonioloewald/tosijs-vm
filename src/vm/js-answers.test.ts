@@ -7,7 +7,7 @@
  * `reduce` that dropped a returned `null`, each looked fine until someone wrote it.
  *
  * Programs are typed as they are made (a number is given where a number is read), so that most run to
- * the end: the apparatus row counts them. Undefined, NaN, -0 and gaps are told apart from null and 0.
+ * the end: the apparatus row counts them. Undefined, NaN and -0 are told apart from null and 0.
  *
  * `ANSWERS_SEED=<n> ANSWERS_N=1 bun test src/vm/js-answers.test.ts` runs one again, and prints it.
  * It can't see what it doesn't write: dates, Sets, the VM's own atoms, or AJS's own `==`.
@@ -459,15 +459,15 @@ function program(seed: number): string {
   )}\nreturn { all: [${all}] }\n}`
 }
 
-/** A value as text that tells undefined, null, NaN, -0 and a gap apart. */
+/** A value as text that tells undefined, null, NaN and -0 apart. AJS's lists have no gaps: one is undefined. */
 function told(v: unknown): string {
   if (Object.is(v, -0)) return '-0'
   if (typeof v === 'string') return JSON.stringify(v)
   if (v === null || typeof v !== 'object') return String(v)
   if (Array.isArray(v))
-    return `[${Array.from({ length: v.length }, (_, i) =>
-      i in v ? told(v[i]) : 'gap'
-    ).join(', ')}]`
+    return `[${Array.from({ length: v.length }, (_, i) => told(v[i])).join(
+      ', '
+    )}]`
   return `{${Object.keys(v)
     .map((k) => `${k}: ${told((v as any)[k])}`)
     .join(', ')}}`
@@ -521,7 +521,7 @@ describe("a program's answer is JavaScript's", () => {
 
   it('apparatus: a value is told from its near twins', () => {
     expect(told([undefined, null, NaN, -0, 0, , 'a'])).toBe(
-      '[undefined, null, NaN, -0, 0, gap, "a"]'
+      '[undefined, null, NaN, -0, 0, undefined, "a"]'
     )
   })
 })
