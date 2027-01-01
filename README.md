@@ -5,7 +5,9 @@
 Runs a program you didn't write. It can reach only what you hand it, it is metered, and what goes
 in and comes out is checked. It has no dependencies, and doesn't need the rest of tosijs.
 
-> **This is a release candidate**: `npm install tosijs-vm@rc`.
+```sh
+npm install tosijs-vm
+```
 
 ```js
 import { Eval } from 'tosijs-vm'

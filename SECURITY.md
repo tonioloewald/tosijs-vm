@@ -33,8 +33,7 @@ fuel the host chose. Fuel limits steps, not time, so run other people's programs
 
 ## Versions
 
-Fixes go into the newest release. For now that is a release candidate, `npm install tosijs-vm@rc`: try it, and
-wait for 0.1.0 before you rely on it.
+Fixes go into the newest release. The release candidates of 0.1.0 (rc.0 to rc.3) get none: update to 0.1.0.
 
 ## How we test it
 

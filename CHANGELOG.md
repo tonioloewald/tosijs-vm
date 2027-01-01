@@ -2,7 +2,9 @@
 
 # Changelog
 
-## [Unreleased]
+## [0.1.0]
+
+The first release. It is everything below under the release candidates, and, since rc.3:
 
 - **BREAKING: a program has a size limit**, checked once before it runs: 50,000 parts, 1,048,576 characters, 1,000
   levels, 32 arguments to a call and 512 characters in a name. Of 998 real programs the largest was 5 KB, 20 levels
@@ -12,8 +14,8 @@
 - **BREAKING: a program passed as an object, and not as JSON, is refused if one of its lists has an empty place, or if
   an object in it inherits anything but methods.**
 - **BREAKING: a schema may nest 32 deep, not 64, and every key in it counts towards the 10,000 it may have**, one set to
-  `undefined` too. The run options `maxSchemaDepth` and `maxSchemaSize` set other limits, and the error names them.
-  `Eval` and `SafeFunction` take both.
+  `undefined` too. The run options `maxSchemaDepth` and `maxSchemaSize` set other limits, up to 500 and
+  100,000, and the error names them. `Eval` and `SafeFunction` take both.
 - A program started by `agentRun` or `runCode`, or stored, costs 0.0004 fuel for each of its parts: about 0.04 for an
   ordinary one.
 
