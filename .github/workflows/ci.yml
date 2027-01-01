@@ -37,4 +37,5 @@ jobs:
       - run: bun run format:check
       # Before the tests: the rows that run in a real `node` read dist/.
       - run: bun run build
-      - run: bun test ${{ matrix.tests }}
+      # (a runner is several times slower than a laptop, and Bun stops a test after 5 s)
+      - run: bun test --timeout 30000 ${{ matrix.tests }}

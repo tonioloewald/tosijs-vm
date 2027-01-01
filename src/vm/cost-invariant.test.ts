@@ -703,23 +703,24 @@ describe('re-walking what is already accounted', () => {
   return { n: Object.keys(o).length }
 }`
     const write = 'o[k] = i'
-    for (const source of [
-      fill(6000, write),
-      // one number-like name among them, and then they are not counted
-      fill(6000, write, "o['7'] = 1"),
-      fill(6000, 'Object.assign(o, { [k]: i }, { [k]: 0, z: 1 })'),
-    ]) {
+    for (const [names, source] of [
+      [6000, fill(6000, write)],
+      // one number-like name among them, and then they are not counted: each write looks at all of them, and
+      // pays for it. (Fewer: 6,000 took five seconds on GitHub)
+      [2000, fill(2000, write, "o['7'] = 1")],
+      [6000, fill(6000, 'Object.assign(o, { [k]: i }, { [k]: 0, z: 1 })')],
+    ] as const) {
       const run = (maxHeapBytes: number) =>
         new AgentVM().run(
           transpile(source).ast,
           {},
           { fuel: 1e7, maxHeapBytes }
         )
-      // 6,000 names at 88 bytes and their text: 600 KB
-      expect((await run(500_000)).error?.message).toStartWith(
+      // a name is 88 bytes and its text: 6,000 are 600 KB
+      expect((await run(names * 83)).error?.message).toStartWith(
         'Heap limit exceeded'
       )
-      expect((await run(3_000_000)).error?.message ?? 'ok').toBe('ok')
+      expect((await run(names * 500)).error?.message ?? 'ok').toBe('ok')
     }
   })
 
