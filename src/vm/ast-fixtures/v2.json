@@ -1380,5 +1380,264 @@
         }
       ]
     }
+  },
+  {
+    "name": "spread-and-helper-defaults",
+    "version": 2,
+    "source": "function h({ v, w = 2 }, by = v) { return [v, w, by] }\nfunction f({ xs }) { return { ys: [...xs, 9], r: h({ v: xs[0] }), o: { ...{ a: 1 }, b: 2 } } }",
+    "args": {
+      "xs": [
+        1,
+        2
+      ]
+    },
+    "ast": {
+      "$ajs": 2,
+      "op": "seq",
+      "steps": [
+        {
+          "op": "varsImport",
+          "keys": [
+            "xs"
+          ]
+        },
+        {
+          "op": "constSet",
+          "key": "value2",
+          "value": {
+            "$expr": "methodCall",
+            "object": {
+              "$expr": "array",
+              "elements": []
+            },
+            "method": "concat",
+            "arguments": [
+              {
+                "$expr": "methodCall",
+                "object": {
+                  "$expr": "ident",
+                  "name": "Array"
+                },
+                "method": "from",
+                "arguments": [
+                  {
+                    "$expr": "ident",
+                    "name": "xs"
+                  }
+                ]
+              },
+              {
+                "$expr": "array",
+                "elements": [
+                  {
+                    "$expr": "literal",
+                    "value": 9
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "op": "callLocal",
+          "name": "h",
+          "args": [
+            {
+              "v": {
+                "$expr": "member",
+                "object": {
+                  "$expr": "ident",
+                  "name": "xs"
+                },
+                "property": "0",
+                "computed": true
+              }
+            },
+            {
+              "$expr": "ident",
+              "name": "undefined"
+            }
+          ],
+          "result": "result",
+          "resultConst": true
+        },
+        {
+          "op": "return",
+          "value": {
+            "ys": {
+              "$expr": "ident",
+              "name": "value2"
+            },
+            "r": {
+              "$expr": "ident",
+              "name": "result"
+            },
+            "o": {
+              "$expr": "methodCall",
+              "object": {
+                "$expr": "ident",
+                "name": "Object"
+              },
+              "method": "assign",
+              "arguments": [
+                {
+                  "$expr": "object",
+                  "properties": []
+                },
+                {
+                  "$expr": "object",
+                  "properties": [
+                    {
+                      "key": "a",
+                      "value": {
+                        "$expr": "literal",
+                        "value": 1
+                      }
+                    }
+                  ]
+                },
+                {
+                  "$expr": "object",
+                  "properties": [
+                    {
+                      "key": "b",
+                      "value": {
+                        "$expr": "literal",
+                        "value": 2
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "xs": {}
+        },
+        "required": [
+          "xs"
+        ],
+        "additionalProperties": false
+      },
+      "helpers": {
+        "h": {
+          "steps": [
+            {
+              "op": "varSet",
+              "key": "v",
+              "value": {
+                "$expr": "member",
+                "object": {
+                  "$expr": "ident",
+                  "name": "value"
+                },
+                "property": "v"
+              }
+            },
+            {
+              "op": "varSet",
+              "key": "w",
+              "value": {
+                "$expr": "conditional",
+                "test": {
+                  "$expr": "binary",
+                  "op": "===",
+                  "left": {
+                    "$expr": "member",
+                    "object": {
+                      "$expr": "ident",
+                      "name": "value"
+                    },
+                    "property": "w"
+                  },
+                  "right": {
+                    "$expr": "ident",
+                    "name": "undefined"
+                  }
+                },
+                "consequent": {
+                  "$expr": "literal",
+                  "value": 2
+                },
+                "alternate": {
+                  "$expr": "member",
+                  "object": {
+                    "$expr": "ident",
+                    "name": "value"
+                  },
+                  "property": "w"
+                }
+              }
+            },
+            {
+              "op": "if",
+              "condition": {
+                "$expr": "binary",
+                "op": "===",
+                "left": {
+                  "$expr": "ident",
+                  "name": "by"
+                },
+                "right": {
+                  "$expr": "ident",
+                  "name": "undefined"
+                }
+              },
+              "then": [
+                {
+                  "op": "varAssign",
+                  "key": "by",
+                  "value": {
+                    "$expr": "ident",
+                    "name": "v"
+                  }
+                }
+              ]
+            },
+            {
+              "op": "return",
+              "value": [
+                {
+                  "$expr": "ident",
+                  "name": "v"
+                },
+                {
+                  "$expr": "ident",
+                  "name": "w"
+                },
+                {
+                  "$expr": "ident",
+                  "name": "by"
+                }
+              ]
+            }
+          ],
+          "paramNames": [
+            "value",
+            "by"
+          ]
+        }
+      }
+    },
+    "result": {
+      "ys": [
+        1,
+        2,
+        9
+      ],
+      "r": [
+        1,
+        2,
+        1
+      ],
+      "o": {
+        "a": 1,
+        "b": 2
+      }
+    }
   }
 ]

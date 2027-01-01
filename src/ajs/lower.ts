@@ -292,8 +292,6 @@ function lowered(functions: Node[], constants: Node[]): number {
   for (const each of [...functions, ...constants]) namesIn(each, names)
   const size = looks
   looksLeft = MAX_LOOKS * (size + 100)
-  /** Names that are assigned somewhere: any other holds what it was given first. */
-  const assigned = assignedIn(functions)
   const helpers = new Map<string, Node>(
     functions.map((fn) => [fn.id?.name, fn])
   )
@@ -312,6 +310,65 @@ function lowered(functions: Node[], constants: Node[]): number {
     ours.add(name)
     return name
   }
+
+  // A helper takes plain names, and is given every one: a default, and what is taken apart, is said in its body.
+  // (the last function is the program's own, and what it takes is a contract)
+  for (const fn of functions.slice(0, -1)) {
+    const first: Node[] = []
+    fn.params = fn.params.map((param: Node) => {
+      const isGiven = param.type === 'AssignmentPattern'
+      const target = isGiven ? param.left : param
+      if (
+        (!isGiven && target.type === 'Identifier') ||
+        param.type === 'RestElement'
+      )
+        return param
+      const name =
+        target.type === 'Identifier' ? target : id(target, fresh('value'))
+      const isLeftOut = () =>
+        binary(param, '===', id(param, name.name), id(param, 'undefined'))
+      if (target.type !== 'Identifier')
+        first.push(
+          at(param, {
+            type: 'VariableDeclaration',
+            kind: 'let',
+            declarations: [
+              at(param, {
+                type: 'VariableDeclarator',
+                id: target,
+                init: isGiven
+                  ? at(param, {
+                      type: 'ConditionalExpression',
+                      test: isLeftOut(),
+                      consequent: param.right,
+                      alternate: id(param, name.name),
+                    })
+                  : id(param, name.name),
+              }),
+            ],
+          })
+        )
+      else
+        first.push(
+          when(param, isLeftOut(), [
+            at(param, {
+              type: 'ExpressionStatement',
+              expression: at(param, {
+                type: 'AssignmentExpression',
+                operator: '=',
+                left: id(param, name.name),
+                right: param.right,
+              }),
+            }),
+          ])
+        )
+      return { ...name, optional: isGiven || target.optional }
+    })
+    if (first.length)
+      fn.body = { ...fn.body, body: [...first, ...fn.body.body] }
+  }
+  /** Names that are assigned somewhere: any other holds what it was given first. */
+  const assigned = assignedIn(functions)
 
   const answers = {
     any: new WeakMap<Node, boolean>(),
@@ -342,7 +399,8 @@ function lowered(functions: Node[], constants: Node[]): number {
     if (n.type === 'NewExpression' || n.type === 'ThrowStatement') return true
     if (n.type !== 'CallExpression') return false
     const callee = n.callee
-    if (callee.type === 'Identifier') return !PURE_CALLS.has(callee.name)
+    if (callee.type === 'Identifier')
+      return helpers.has(callee.name) || !PURE_CALLS.has(callee.name)
     if (callee.type !== 'MemberExpression' || callee.computed) return true
     if (
       callee.object.type === 'Identifier' &&
@@ -2015,7 +2073,7 @@ export function constantsOf(program: Node): {
           (above?.type !== 'CallExpression' ||
             above.callee !== by ||
             (!by.computed && READS_ONLY.has(by.property.name))) &&
-          above?.type !== 'AssignmentExpression' &&
+          (above?.type !== 'AssignmentExpression' || above.left !== by) &&
           above?.type !== 'UpdateExpression'
         const isLooped = by?.type === 'ForOfStatement' && by.right === node
         const isListed =

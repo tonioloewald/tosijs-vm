@@ -2,6 +2,20 @@
 
 # Changelog
 
+## [0.1.0-rc.3]
+
+Everything below under rc.2, which was tagged and never published, and:
+
+- **Security: the memory limit held too little on Node.** Writing one item far past the end of a long list
+  (`xs[xs.length + 1100] = 1`) made the engine keep the whole list as a table: a program given 8,000 fuel or more could
+  hold 164 MB under the 24 MB limit. 0.1.0-rc.0 and rc.1 have this. Update.
+- **A helper's parameters may have defaults, be left out, and be taken apart**: `function greet(name: string,
+  { polite = true } = {})`. A default was accepted and ignored: the helper got `undefined`.
+- **BREAKING: `Eval` and `SafeFunction` give `undefined` for a program that ends without `return`.** They gave `{}`,
+  which is true in an `if`. An agent you run with `vm.run` still returns `{}`.
+- **`[...x]` works where `x` is a Set the compiler can't see is one, and splits a string**, as in JavaScript. Both
+  stopped the program, as did a Set's `forEach` whose callback writes to a list or an object.
+
 ## [0.1.0-rc.2]
 
 - **Libraries: `import { withVat } from 'money'`.** `Eval`, `SafeFunction` and `transpile` take

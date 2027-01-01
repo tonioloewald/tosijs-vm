@@ -230,9 +230,12 @@ export function transformFunction(
   // An entry that falls off the end returns `{}`, as a bare `return` does (#4102, decided
   // 2026-11-14). It used to give `result: undefined` with no error, against the rule that an
   // agent returns an object. Unreachable when an earlier `return` runs; a declared result
-  // still applies (`{}` fails one with required members).
+  // still applies (`{}` fails one with required members). `Eval` gives any value, and undefined then.
   if ((steps[steps.length - 1] as any)?.op !== 'return')
-    steps.push({ op: 'return', value: {} } as BaseNode)
+    steps.push({
+      op: 'return',
+      value: options.anyResult ? { $expr: 'ident', name: 'undefined' } : {},
+    } as BaseNode)
 
   // Build signature
   const signatureParams = Object.fromEntries(parameters)
@@ -1630,10 +1633,13 @@ function transformReturnStatement(
 ): BaseNode | BaseNode[] {
   if (ctx.returnCheck) return checkedHelperReturn(stmt, ctx, ctx.returnCheck)
   if (!stmt.argument) {
-    // an agent returns an object; a helper or a callback, nothing, as in JavaScript
+    // an agent returns an object; a helper, a callback or what `Eval` runs, nothing, as in JavaScript
     return {
       op: 'return',
-      value: ctx.inner ? { $expr: 'ident', name: 'undefined' } : {},
+      value:
+        ctx.inner || ctx.options.anyResult
+          ? { $expr: 'ident', name: 'undefined' }
+          : {},
     }
   }
 
@@ -2117,7 +2123,7 @@ function transformCallExpression(
   // transformed once and stored in ctx.helperSteps (collected onto the seq
   // node), so call sites stay tiny and recursion is just a runtime loop.
   if (ctx.helpers?.has(funcName)) {
-    const paramNames = ensureHelperTransformed(funcName, ctx, expr)
+    ensureHelperTransformed(funcName, ctx, expr)
     expr.arguments.forEach((arg, i) => {
       if (!isCaught(arg, ctx)) return
       const param: any = ctx.helpers!.get(funcName)!.params[i]
@@ -2135,14 +2141,21 @@ function transformCallExpression(
     const argExprs = expr.arguments.map((arg) =>
       expressionToValue(arg as Expression, ctx)
     )
-    if (argExprs.length !== paramNames.length) {
+    // (one with a default, or a `?`, may be left out at the end)
+    const params: any[] = ctx.helpers!.get(funcName)!.params
+    const least = params.findLastIndex((param) => !param.optional) + 1
+    if (argExprs.length < least || argExprs.length > params.length) {
       throw new TranspileError(
-        `Helper '${funcName}' expects ${paramNames.length} argument(s), got ${argExprs.length}`,
+        `Helper '${funcName}' expects ${
+          least < params.length ? `${least} to ` : ''
+        }${params.length} argument(s), got ${argExprs.length}`,
         getLocation(expr),
         ctx.source,
         ctx.filename
       )
     }
+    while (argExprs.length < params.length)
+      argExprs.push({ $expr: 'ident', name: 'undefined' })
     return {
       step: {
         op: 'callLocal',
@@ -2248,24 +2261,13 @@ function ensureHelperTransformed(
   callSite: CallExpression
 ): string[] {
   const fn = ctx.helpers!.get(name)!
-  // Accept plain identifiers (`x`) and example/default params (`x: 0` → `x = 0`
-  // after colon-shorthand desugaring). Destructuring isn't supported in v1.
-  // Helpers are arity-checked and called with explicit args, so the example/
-  // default is never applied — we only need the parameter name and position.
+  // (`lower` has said in the body what a default is, and what is taken apart)
   const paramNames: string[] = []
   for (const param of fn.params) {
-    let id: Identifier | undefined
-    if (param.type === 'Identifier') {
-      id = param as Identifier
-    } else if (
-      param.type === 'AssignmentPattern' &&
-      (param as any).left?.type === 'Identifier'
-    ) {
-      id = (param as any).left as Identifier
-    }
+    const id = param.type === 'Identifier' ? param : undefined
     if (!id) {
       throw new TranspileError(
-        `Helper '${name}' parameters must be plain identifiers (optionally with an example value); destructuring is not supported`,
+        `Helper '${name}' can't take '...rest': give it a list`,
         param.loc?.start ?? getLocation(callSite),
         ctx.source,
         ctx.filename
@@ -2896,23 +2898,14 @@ function desugarSpread(
   for (const item of items) {
     if (item && item.type === 'SpreadElement') {
       flush()
-      // An ARRAY spread source is read as `source.flat(0)`: a copy of an array, refused for
-      // anything else. `concat` took any value as one item, so `[...'abc']` was `['abc']` and
-      // `[...1]`, `[...null]` and `[...{a:1}]` made arrays where JavaScript throws (0.14.4
-      // review, M2). Refusing a non-array is the subset's side of JavaScript: a string, which
-      // JavaScript would split into characters, is refused rather than kept whole. An object
-      // spread is `Object.assign`, which matches JavaScript for every source.
-      // (a Set, where it can be seen to be one, is `Array.from(set)`)
+      // A list is read as `Array.from(source)`: a copy of a list, a Set or the characters of a text, as in
+      // JavaScript, and refused for anything that has no `length`. An object is `Object.assign`'s, which
+      // matches JavaScript for every source.
       const { argument } = item
-      const isSet =
-        argument.type === 'Identifier'
-          ? lookupVariable(argument.name, ctx)?.madeBy === 'Set'
-          : argument.type === 'CallExpression' && argument.callee.name === 'Set'
       args.push(
         isObject
           ? argument
-          : isSet
-          ? {
+          : {
               type: 'CallExpression',
               callee: {
                 type: 'MemberExpression',
@@ -2923,20 +2916,6 @@ function desugarSpread(
                 ...loc,
               },
               arguments: [argument],
-              optional: false,
-              ...loc,
-            }
-          : {
-              type: 'CallExpression',
-              callee: {
-                type: 'MemberExpression',
-                object: item.argument,
-                property: id('flat'),
-                computed: false,
-                optional: false,
-                ...loc,
-              },
-              arguments: [{ type: 'Literal', value: 0, raw: '0', ...loc }],
               optional: false,
               ...loc,
             }

@@ -300,9 +300,22 @@ const BODIES: Record<string, string[]> = {
     'const s = new Set<string>(); s.add("a"); return { n: s.size }',
     'const seen = new Set(); const log = []; for (const x of [1, 1, 2]) { if (seen.has(x)) continue; seen.add(x); log.push(x) } return { log }',
     'return { xs: [...new Set([1, 1, 2])], ys: Array.from(new Set(["a", "a"])) }',
+    'const s = new Set([1, 2]); const r = []; s.forEach((x) => { r.push(x) }); return { r }',
+    "const s = new Set([1, 2]); const o = {}; s.forEach((x) => { o['k' + x] = x }); return { o }",
+    'const s = new Set([1, 2]); const o = { a: 0 }; s.forEach((x) => { o.a += x }); return { o }',
+    "const o = { s: new Set([1, 2]), t: 'ab' }; return { r: [...o.s, 3], t: [...o.t], n: Math.max(...o.s) }",
   ],
 }
 const PROGRAMS: Record<string, string[]> = {
+  "a helper's parameters": [
+    "function h(n: string, g = 'Hello') { return g + n }\nfunction f() { const o: any = {}; return { a: h('a', o.g), b: h('b'), c: h('c', 'Yo'), d: h('d', '') } }",
+    'function h(a: number, b = a * 2, c = a + b) { return [a, b, c] }\nfunction f() { return { r: [h(1), h(1, 5), h(1, undefined, 3)] } }',
+    'function h(a: number, b?: number) { return b === undefined ? a : b }\nfunction f() { return { r: [h(1), h(1, 2)] } }',
+    'function h({ v, w = 3 }: any, [x, , y = 4]: any = [1]) { v = v + 1; return [v, w, x, y] }\nfunction f() { const o = { v: 1 }; return { r: [h(o), h({ v: 2, w: 0 }, [5, 6, 7])], o } }',
+    'function h({ a = 1, b }: any = {}) { return [a, b ?? 0] }\nfunction f() { return { r: [h(), h({ b: 2 })], s: [{ a: 3 }, {}].map(h) } }',
+    'const RATE = 2\nfunction h(n: number, by = RATE) { return n * by }\nfunction f() { const RATE = 9; return { r: [h(1), h(1, RATE)], s: [5, 6].map(h) } }',
+    'function h(xs: any, n = xs.push(1)) { return n }\nfunction f() { const xs: any[] = []; return { r: [h(xs), h(xs, 7), h(xs)], xs } }',
+  ],
   'a constant made of one that a function has a name like': [
     'const RATE = 2\nconst DOUBLE = RATE * 2\nfunction price(RATE: number) { return RATE * DOUBLE }\nfunction f() { return { r: price(10) } }',
     'const RATE = 2\nconst DOUBLE = RATE * 2\nconst LIST = [DOUBLE, RATE]\nfunction f() { const RATE = 7; return { r: RATE * DOUBLE, s: LIST[1] } }',
@@ -311,6 +324,10 @@ const PROGRAMS: Record<string, string[]> = {
   'a spread, and a helper that adds to it': [
     'function add(x: any) { x.push(9); return 1 }\nfunction f() { const x = [1]; return { r: [...x, add(x)], x } }',
     'function bump(p: any) { p.a += 1; return p.a }\nfunction f() { const p = { a: 1 }; return { ...p, k: bump(p) } }',
+  ],
+  'a helper named like something built in': [
+    'function String(xs: any) { xs.push(1); return xs.length }\nfunction f() { const xs: any[] = []; return { a: xs.length, b: String(xs), c: xs.length } }',
+    'function Number(xs: any) { xs.push(1); return xs.length }\nfunction f() { const xs: any[] = []; const r = xs.length + Number(xs) * 10 + xs.length * 100; return { r } }',
   ],
   'a helper called in an expression': [
     'function h(n: number) { return n * 2 }\nfunction f() { return { a: h(1), b: h(h(2)) + 1, c: [h(3)], d: `${h(4)}` } }',
@@ -325,6 +342,7 @@ const PROGRAMS: Record<string, string[]> = {
     'const KINDS = ["a", "b"]\nfunction f() { return { a: KINDS.includes("b"), n: KINDS.length } }',
     'const RATES = { a: 1, b: 2 }\nfunction f() { const k = "b"; return { a: RATES.a, b: RATES[k], c: Object.keys(RATES) } }',
     'const N = 1\nfunction f() { const N = 2; return { N } }',
+    'const RATES = { vat: 2 }\nconst LIST = [5]\nfunction f() { let t = 1; t += RATES.vat; const o: any = {}; o.x = LIST[0]; t = RATES.vat * t; return { t, o } }',
     'const N = 1\nfunction f() { const xs = [5].map((N) => N); return { xs, N } }',
   ],
 }
@@ -891,9 +909,14 @@ describe('generated programs', () => {
         )}\nbreak\ncase 1: { ${say()}\nbreak }\ndefault: ${say()} }`
       if (kind === 10) {
         const v = `y${names++}`
-        return `${list(vars)}.forEach((${v}) => { if (${test([
-          v,
-        ])}) return;\n${body(depth + 1, [...vars, v], false, false)} })`
+        return `${
+          next(3) ? list(vars) : `new Set(${list(vars)})`
+        }.forEach((${v}) => { if (${test([v])}) return;\n${body(
+          depth + 1,
+          [...vars, v],
+          false,
+          false
+        )} })`
       }
       if (kind === 11) {
         const v = `z${names++}`
@@ -912,7 +935,7 @@ describe('generated programs', () => {
       Array.from({ length: 1 + next(3) }, () =>
         statement(depth, vars, loop, sw)
       ).join(';\n')
-    return `\nfunction h(xs: number[], v: number) { xs.push(v); return v % 2 }\nfunction f() { const log = []\nconst o = { n: 0 }\nlet n = 0\nconst i0 = ${next(
+    return `\nfunction h(xs: number[], v: number, w = v % 3) { xs.push(v + w); return v % 2 }\nfunction f() { const log = []\nconst o = { n: 0 }\nlet n = 0\nconst i0 = ${next(
       5
     )};\n${body(0, ['n', 'i0'], false, false)};\n${body(
       0,

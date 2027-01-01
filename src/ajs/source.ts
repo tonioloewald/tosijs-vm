@@ -25,7 +25,7 @@ export function extractFunctions(
   for (const node of ast.body) {
     if (node.type === 'ClassDeclaration') {
       throw new SyntaxError(
-        'Classes are not supported. Agent99 uses functional composition.',
+        'Classes are not supported: write functions, and plain objects',
         node.loc?.start || { line: 1, column: 0 },
         undefined,
         filename

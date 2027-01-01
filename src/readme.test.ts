@@ -65,6 +65,24 @@ describe('docs/ajs.md', () => {
     for (const program of programs)
       expect(() => all.transpile(program, { atoms })).not.toThrow()
   })
+  it('llms.txt: what it says a program lacks is refused, and what it can do compiles', () => {
+    const text = readFileSync(join(import.meta.dir, '../llms.txt'), 'utf8')
+    const lacks = /^- In a program: (.*)$/m
+      .exec(text)![1]
+      .split(/,(?! [^(]*\))\s*/)
+    const refused: Record<string, string> = {
+      "no `await` (a host's call waits by itself)": 'const r = await g()',
+      'no regular expressions': 'const r = /a/.test("a")',
+      'no `Map`': 'const r = new Map()',
+      'no classes': 'class A {}',
+      'no function inside a function': 'function g() {}',
+    }
+    expect(lacks).toEqual(Object.keys(refused))
+    for (const body of Object.values(refused))
+      expect(() =>
+        all.transpile(`function f() { ${body}\n return {} }`)
+      ).toThrow()
+  })
   it('its library example gives the answer it shows', async () => {
     const shown = page.match(
       /```js\nimport \{ Eval \}.*\n([\s\S]*?)\}\) \/\/ (.*)\n```/

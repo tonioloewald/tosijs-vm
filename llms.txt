@@ -9,9 +9,10 @@
 
 ## Before you start
 
-- `Eval({ code, args, schemas })` compiles and runs. `vm.run` takes a compiled program (JSON, from `transpile`), never source
+- `Eval({ code, args, schemas, libraries })` compiles and runs. `vm.run` takes a compiled program (JSON, from `transpile`), never source
 - The last function in a program is the one that runs, called with named values
-- In a program: no `await` (a host's call waits by itself), no regular expressions, no comparator for `sort`, no `Map` or classes
+- In a program: no `await` (a host's call waits by itself), no regular expressions, no `Map`, no classes, no function inside a function
+- A program can `import` from the `libraries` its host passes, by name, and from nothing else
 
 ## Entries
 

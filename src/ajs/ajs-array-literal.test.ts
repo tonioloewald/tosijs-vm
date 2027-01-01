@@ -85,9 +85,9 @@ describe('an AJS array literal means what JavaScript means in every position', (
  * 0.14.4 review, M2: an array spread was `[].concat(…)`, which takes any value as one item, so a
  * non-array source gave an array where JavaScript throws, and a string stayed whole where
  * JavaScript splits it. Each source kind, in each position: where JavaScript throws, AJS
- * refuses; where JavaScript iterates (an array; a string), AJS matches or refuses.
+ * refuses; where JavaScript iterates (an array; a string), AJS matches.
  */
-describe('an array spread of something other than an array is refused (review M2)', () => {
+describe('an array spread of something that is not a list is refused (review M2)', () => {
   const SOURCES: Array<[string, unknown]> = [
     ['an array', [1, 2]],
     ['a string', 'abc'],
@@ -124,7 +124,6 @@ describe('an array spread of something other than an array is refused (review M2
         const want = native(body, s)
         const got = await run(body, s)
         if ('threw' in want) expect(got).toHaveProperty('refused')
-        else if (kind === 'a string') expect(got).toHaveProperty('refused')
         else expect(got).toEqual(want)
       })
 })

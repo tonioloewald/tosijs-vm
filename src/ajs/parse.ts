@@ -1112,7 +1112,7 @@ export function parse(
         return fail("AJS has no 'this': take what you need as a parameter")
       case 'class':
         return fail(
-          'Classes are not supported. Agent99 uses functional composition.'
+          'Classes are not supported: write functions, and plain objects'
         )
       case 'async':
         if (is('function', next()) && !next().newline)
@@ -1450,7 +1450,7 @@ export function parse(
           return fail('An export stands outside every function')
         case 'class':
           return fail(
-            'Classes are not supported. Agent99 uses functional composition.'
+            'Classes are not supported: write functions, and plain objects'
           )
         case 'enum':
           return fail("An enum is not supported: write a union, 'a' | 'b'")

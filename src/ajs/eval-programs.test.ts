@@ -171,3 +171,38 @@ describe('an option we do not know is refused, and a limit holds', () => {
     ).toMatchObject({ result: 4_000_000 })
   })
 })
+
+describe('a program that ends without a return gives undefined', () => {
+  const search = 'for (const x of xs) { if (x > 5) { return x } }'
+  const signature = 'function f(xs: number[])'
+  for (const code of [
+    search,
+    `${search}\nreturn`,
+    `${signature} { ${search} }`,
+    `${signature}: number | undefined { ${search} }`,
+    `${signature}: number | undefined { ${search}\nreturn }`,
+  ])
+    it(code.replaceAll('\n', '; '), async () => {
+      expect(await Eval({ code, args: { xs: [1, 9] } })).toMatchObject({
+        result: 9,
+      })
+      const { result, error } = await Eval({ code, args: { xs: [1] } })
+      expect([result, error]).toEqual([undefined, undefined])
+    })
+  it('unless it says it gives something', async () => {
+    const code = `${signature}: number { ${search} }`
+    const { error } = await Eval({ code, args: { xs: [1] } })
+    expect(error?.message).toContain('declared result type')
+  })
+  for (const returns of [undefined, 'number | undefined'])
+    it(`SafeFunction: ${returns}`, async () => {
+      const f = await SafeFunction({
+        params: ['xs: number[]'],
+        body: search,
+        returns,
+      })
+      const { result, error } = await f([1])
+      expect([result, error]).toEqual([undefined, undefined])
+      expect((await f([9])).result).toBe(9)
+    })
+})

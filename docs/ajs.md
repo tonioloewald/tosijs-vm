@@ -39,7 +39,7 @@ Types anywhere else are for you and your editor.
 | a name in `schemas` | from the host: a JSON Schema, or what [tosijs-schema](https://schema.tosijs.net) builds |
 | `unknown`, `any`, `object` | not checked further |
 
-Parameters may be taken apart, and have defaults. A default gives the type:
+Parameters may be taken apart, and have defaults, a helper's too. A default gives the type:
 
 ```ts
 function search({ text, limit = 10 }: { text: string; limit?: int }) {
