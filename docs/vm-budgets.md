@@ -210,6 +210,8 @@ The rules:
   stores it, compares it by identity, or copies it. `arr.includes(obj)`, `arr.concat(other)` and
   `Object.keys(obj)` take objects; `'s'.includes(arr)` and `Math.max(arr)` do not. A string
   method's search argument is text: no method takes a pattern (0.15).
+- **A sort with a comparison** is the `sort` atom, a merge sort of the VM's own: each item and each comparison is
+  charged, and what the program's comparison does to the list can't reach the copy being sorted.
 - **A sort with no comparator** compares string forms, so its elements must be primitives:
   `[3, 1, 2].sort()` works, `[[3], [1]].sort()` is refused.
 

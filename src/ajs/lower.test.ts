@@ -157,6 +157,16 @@ const BODIES: Record<string, string[]> = {
     'return { r: [{ a: 1 }, {}].map(({ a = [1].map((x) => x + 1) }) => a) }',
     'let n = 0; [1, 2].forEach(() => { n += 1 }); return { n }',
   ],
+  'sort with a comparison, and a helper named as a callback': [
+    'const xs = [3, 1, 10, 2]; const ys = xs.toSorted((a, b) => b - a); const same = xs.sort((a, b) => a - b); same.push(0); return { xs, ys }',
+    'const o = { xs: [{ n: "b", v: 1 }, { n: "a", v: 1 }, { n: "c", v: 0 }] }; o.xs.sort((x, y) => x.v - y.v || x.n.localeCompare(y.n)); return { o }',
+    'return { r: [[2, 1], [1, 2]].sort(([a], [b]) => a - b), first: [3, 1].sort((a, b) => a - b)[0] }',
+    'return { r: [{ v: 2 }, { v: 1 }].sort(({ v: a }, { v: b }) => a - b).map(({ v }) => v) }',
+    'return { r: [2, 3, 1].sort((a, b) => { if (a < b) return 1; if (a > b) return -1; return 0 }) }',
+    'let n = 0; const r = [1, 2].sort((a, b) => { n += 1; return 0 }); return { r, n }',
+    'return { r: [2, 3, 1].sort((a, b) => minus(a, b)), s: [2, 3, 1].sort(minus), t: [1].toSorted() }',
+    'return { a: [1, 2].map(minus), b: [1, 2].filter(big), c: [1, 2].reduce(minus, 9), d: [1, 2].some(big), e: [1, 2].find(big), f: [5, 6].flatMap(minus) }',
+  ],
   conversions: [
     'const n = 5; return { a: String(n), b: Number("7") + 1, c: Boolean(""), d: String(null) + String(true), e: Number(null) }',
     'return { a: [1, 0, 2].filter(Boolean), b: [1, 2].map(String), c: ["1", "2"].map(Number) }',
@@ -324,7 +334,7 @@ describe('the forms agree with this engine', () => {
     ...Object.entries(BODIES).flatMap(([k, all]) =>
       all.map((b) => [
         k,
-        `\nfunction drop(xs: any) { xs.pop() }\nfunction f() { ${b} }`,
+        `\nfunction drop(xs: any) { xs.pop() }\nfunction minus(a: any, b: any) { return a - b }\nfunction big(n: any) { return n > 1 }\nfunction f() { ${b} }`,
       ])
     ),
     ...Object.entries(PROGRAMS).flatMap(([k, all]) => all.map((p) => [k, p])),
@@ -646,6 +656,11 @@ describe('generated expressions', () => {
           'a > 1',
           'bump(us[1]) > a',
           number(d - 1),
+        ])})`,
+        `[3, 1, ${number(d - 1)}].sort((a, b) => ${pick([
+          'a - b',
+          'b - a',
+          '{ const d = a - b; return d }',
         ])})`,
         `[1, 0, 2].filter(Boolean)`,
         `String(${number(d - 1)})`,

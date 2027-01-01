@@ -2416,12 +2416,17 @@ export function releaseScope(child: RuntimeContext): void {
   // Its in-flight allocations are over (see `allocFrame` in createChildScope) — the frame it
   // OWNS only. A hand-built context (callLocal, agentRun) inherits its step's frame by spread,
   // and releasing THAT released a still-running step's in-flight bytes.
+  releaseFrame(child)
+  child.heapPerKey.clear()
+}
+
+/** What the scope's own expressions made so far is garbage: between two that run in one scope. */
+function releaseFrame(child: RuntimeContext): void {
   const frame = SCOPE_FRAMES.get(child)
   if (frame) {
     child.heapAccount.transient -= frame.bytes
     frame.bytes = 0
   }
-  child.heapPerKey.clear()
 }
 
 /** The allocation frame each `createChildScope` scope owns (released by `releaseScope`). */
@@ -10334,6 +10339,175 @@ export const find = defineAtom(
   { docs: 'Find in Array', timeoutMs: 0, cost: 1 }
 )
 
+/**
+ * Steps charged for each pair a `sort` compares with an expression: two names bound in a scope all its
+ * comparisons share, beside what the expression charges. And for each item, which is copied out and back.
+ */
+export const COMPARE_STEPS = 500
+const SORT_ITEM_STEPS = 20
+
+/** What a `sort` holds while the program's comparison runs: a root, as `Reducing` is. */
+interface Sorting {
+  /** The items, without those that are undefined: in runs that are sorted, each half of the next. */
+  from: unknown[]
+  /** Where the runs are merged to. */
+  to: unknown[]
+}
+
+/** The items to sort, and how many are undefined, which go last and are never compared; a hole goes after them. */
+function toSort(list: unknown[]): [Sorting, number] {
+  const from: unknown[] = []
+  let undefineds = 0
+  for (let i = 0; i < list.length; i++)
+    if (list[i] !== undefined) from.push(list[i])
+    else if (Object.hasOwn(list, i)) undefineds++
+  return [{ from, to: [] }, undefineds]
+}
+
+/** Put the sorted items back in `list`, or in a list of their own. */
+function sortedInto(
+  list: unknown[],
+  count: number,
+  sorted: unknown[],
+  undefineds: number,
+  copy: boolean | undefined
+): unknown[] {
+  const out = copy ? sorted : list
+  if (!copy) for (let i = 0; i < sorted.length; i++) out[i] = sorted[i]
+  const end = sorted.length
+  // (a copy has no holes: they are undefined there)
+  const filled = copy ? count - end : undefineds
+  for (let i = 0; i < filled; i++) out[end + i] = undefined
+  for (let i = end + filled; i < Math.min(count, out.length); i++) delete out[i]
+  return out
+}
+
+/*#
+## sort
+
+Sorts by what a comparison of two items gives: below zero if the first goes first, above if the second does.
+It changes the list, as in JavaScript; `toSorted` makes another.
+
+```javascript
+const byPrice = items.toSorted((a, b) => a.price - b.price)
+```
+*/
+export const sort = defineAtom(
+  'sort',
+  s.object({
+    items: s.array(s.any),
+    left: s.string,
+    right: s.string,
+    // one of these: an expression, or the steps of a callback that is a block
+    order: s.any.optional,
+    steps: s.array(s.any).optional,
+    copy: s.boolean.optional,
+  }),
+  s.array(s.any),
+  async ({ items, left, right, order, steps, copy }, ctx) => {
+    const list = resolveValue(items, ctx)
+    if (!Array.isArray(list)) throw new Error('sort: items is not an array')
+    if ((order === undefined) === (steps === undefined))
+      throw new Error('sort: needs an order or steps, and not both')
+    const count = list.length
+    stepFuel(ctx, 'sort')(count * SORT_ITEM_STEPS)
+    allocate(ctx, 2 * (LIST_BYTES + count * SLOT_BYTES), 'sort')
+    const [held, undefineds] = toSort(list)
+    const release = holdRoot(ctx, list, held)
+    const scope = order === undefined ? undefined : createChildScope(ctx)
+    /** Does the second go before the first? Undefined when the run must stop. */
+    const isBefore = (i: number, j: number): boolean | undefined => {
+      if (ctx.signal?.aborted) throw new Error('Execution aborted')
+      stepFuel(ctx, 'sort')(COMPARE_STEPS)
+      releaseFrame(scope!)
+      if (
+        !setStateVar(scope!, left, held.from[i], 'sort', { alias: true }) ||
+        !setStateVar(scope!, right, held.from[j], 'sort', { alias: true })
+      )
+        return undefined
+      return isAbove(evaluateExpr(order, scope!))
+    }
+    const isBeforeBySteps = async (i: number, j: number) => {
+      if (ctx.signal?.aborted) throw new Error('Execution aborted')
+      const scopedCtx = callbackScope(ctx)
+      try {
+        if (
+          !setStateVar(scopedCtx, left, held.from[i], 'sort', {
+            alias: true,
+          }) ||
+          !setStateVar(scopedCtx, right, held.from[j], 'sort', { alias: true })
+        )
+          return undefined
+        await seq.exec({ op: 'seq', steps } as any, scopedCtx)
+        return ctx.error ? undefined : isAbove(callbackResult(scopedCtx))
+      } finally {
+        releaseScope(scopedCtx)
+      }
+    }
+    try {
+      // a merge sort: equal items keep their order, and a list in order is compared once an item
+      const n = held.from.length
+      for (let width = 1; width < n; width *= 2) {
+        for (let start = 0; start < n; start += 2 * width) {
+          const middle = Math.min(start + width, n)
+          const end = Math.min(start + 2 * width, n)
+          let i = start
+          let j = middle
+          // the two runs may be in order as they stand (of one item each, that is the comparison to make)
+          let isWhole = width > 1
+          while (i < middle && j < end) {
+            let second: boolean | undefined
+            if (scope) {
+              if (clockDue(ctx) && !(await atClock(ctx, 'sort')))
+                return undefined
+              second = isWhole ? isBefore(middle - 1, middle) : isBefore(i, j)
+            } else
+              second = await (isWhole
+                ? isBeforeBySteps(middle - 1, middle)
+                : isBeforeBySteps(i, j))
+            if (second === undefined) return undefined
+            if (isWhole) {
+              if (!second) break
+              isWhole = false
+              continue
+            }
+            held.to.push(held.from[second ? j++ : i++])
+          }
+          while (i < middle) held.to.push(held.from[i++])
+          while (j < end) held.to.push(held.from[j++])
+        }
+        held.from = held.to
+        held.to = []
+      }
+      // what the comparison took off the list, or cut it short by, comes back: charged as the slots it takes
+      // (a second line: no program was found that needs it, since a measurement finds the list again)
+      const back = copy ? 0 : held.from.length + undefineds - list.length
+      if (
+        back > 0 &&
+        !chargeHeap(ctx, back * SLOT_BYTES, 'sort', [], back * SLOT_BYTES)
+      )
+        return undefined
+      const sorted = sortedInto(list, count, held.from, undefineds, copy)
+      if (!copy) restampReceiver(ctx, items)
+      return sorted
+    } finally {
+      if (scope) releaseScope(scope)
+      release()
+    }
+  },
+  { docs: 'Sort Array by a comparison', timeoutMs: 0, cost: 1 }
+)
+
+/** Is what a comparison gave above zero? It must be a number, as TypeScript has it; NaN is as good as 0. */
+function isAbove(given: unknown): boolean {
+  if (typeof given !== 'number')
+    throw new AgentError(
+      "A sort's comparison must give a number: below zero, zero or above",
+      'sort'
+    )
+  return given > 0
+}
+
 export const push = defineAtom(
   'push',
   s.object({ list: s.array(s.any), item: s.any }),
@@ -12643,6 +12817,7 @@ export const coreAtoms = {
   filter,
   reduce,
   find,
+  sort,
   push,
   len,
   split,

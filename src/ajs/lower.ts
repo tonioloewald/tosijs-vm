@@ -32,6 +32,7 @@ const PURE_CALLS = new Set([
 ])
 const WITH_CALLBACK = new Set([
   ...['map', 'filter', 'find', 'reduce', 'some', 'every', 'flatMap'],
+  ...['sort', 'toSorted'],
 ])
 /** Functions of the language's own: every other name called is a helper, or an atom of the host's. */
 const OWN_CALLS = new Set([
@@ -293,7 +294,10 @@ function lowered(functions: Node[], constants: Node[]): number {
   looksLeft = MAX_LOOKS * (size + 100)
   /** Names that are assigned somewhere: any other holds what it was given first. */
   const assigned = assignedIn(functions)
-  const defined = new Set(functions.map((fn) => fn.id?.name))
+  const helpers = new Map<string, Node>(
+    functions.map((fn) => [fn.id?.name, fn])
+  )
+  const defined = new Set(helpers.keys())
   /** The names made here: what happens to one is no one else's business. */
   const ours = new Set<string>()
   /** By base, the number to try next: those before it are taken. */
@@ -700,6 +704,38 @@ function lowered(functions: Node[], constants: Node[]): number {
     })
   }
 
+  /**
+   * `xs.map(price)` as `xs.map((x) => price(x))`, for a helper that takes no more than the method passes it. One
+   * that takes two of `map` gets the index, as in JavaScript.
+   */
+  const inPlace = (
+    node: Node,
+    method: string | undefined
+  ): Node | undefined => {
+    const [named] = node.arguments
+    if (
+      named?.type !== 'Identifier' ||
+      !(WITH_CALLBACK.has(method ?? '') || method === 'forEach')
+    )
+      return undefined
+    const helper = helpers.get(named.name)
+    if (
+      !helper ||
+      !helper.params.length ||
+      helper.params.length > 2 ||
+      helper.params.some((p: Node) => p.type === 'RestElement')
+    )
+      return undefined
+    const params = helper.params.map(() => id(named, fresh('item')))
+    const fn = at(named, {
+      type: 'ArrowFunctionExpression',
+      params,
+      body: call(named, named, params),
+      expression: true,
+    })
+    return { ...node, arguments: [fn, ...node.arguments.slice(1)] }
+  }
+
   const calling = (
     node: Node,
     before: Node[],
@@ -734,6 +770,8 @@ function lowered(functions: Node[], constants: Node[]): number {
       })
       return value({ ...node, arguments: [fn] }, before, root, held)
     }
+    const written = inPlace(node, method)
+    if (written) return value(written, before, root, held)
     if (
       (method === 'max' || method === 'min') &&
       callee.object.name === 'Math' &&
@@ -971,6 +1009,8 @@ function lowered(functions: Node[], constants: Node[]): number {
     const body = isBlock ? answered(f.body.body, answer) : []
     if (!body) return undefined
     const list = fresh('mapped')
+    // (a call the emitter takes only as all of what is assigned)
+    const made = needsRoot(f.body) ? fresh('result') : ''
     before.push(
       declare(
         node,
@@ -983,10 +1023,11 @@ function lowered(functions: Node[], constants: Node[]): number {
           ? [declare(node, 'let', answer, id(node, 'undefined'))]
           : []),
         ...body,
+        ...(made ? [declare(node, 'const', made, f.body)] : []),
         at(node, {
           type: 'ExpressionStatement',
           expression: call(node, member(node, id(node, list), 'push'), [
-            isBlock ? id(node, answer) : f.body,
+            isBlock ? id(node, answer) : made ? id(node, made) : f.body,
           ]),
         }),
       ])
@@ -1172,6 +1213,8 @@ function lowered(functions: Node[], constants: Node[]): number {
     filter: 'filtered',
     find: 'found',
     reduce: 'total',
+    sort: 'sorted',
+    toSorted: 'sorted',
   }
 
   /** A callback whose parameters are names, and whose body is lowered. */
@@ -1258,7 +1301,9 @@ function lowered(functions: Node[], constants: Node[]): number {
         return out
       }
       case 'ExpressionStatement': {
-        const { expression } = node
+        let { expression } = node
+        if (methodOf(expression) === 'forEach')
+          expression = inPlace(expression, 'forEach') ?? expression
         if (
           methodOf(expression) === 'forEach' &&
           isFunction(expression.arguments[0])

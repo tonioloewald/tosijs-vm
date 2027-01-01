@@ -62,6 +62,10 @@ export const CORE_ATOM_INPUTS: Readonly<Record<string, AtomInputs>> = {
   runCode: { keys: ['code', 'args'], required: ['code'] },
   scope: { keys: ['steps'], required: ['steps'] },
   seq: { keys: ['steps'], required: ['steps'] },
+  sort: {
+    keys: ['items', 'left', 'right', 'order', 'steps', 'copy'],
+    required: ['items', 'left', 'right'],
+  },
   split: { keys: ['str', 'sep'], required: ['str', 'sep'] },
   storeGet: { keys: ['key'], required: ['key'] },
   storeProcedure: { keys: ['ast', 'ttl', 'maxSize'], required: ['ast'] },

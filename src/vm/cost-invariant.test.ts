@@ -381,6 +381,7 @@ describe('cost invariant: every atom is accounted for', () => {
     filter: 'per-element cost is charged by the body steps',
     reduce: 'per-element cost is charged by the body steps',
     find: 'per-element cost is charged by the body steps; short-circuits',
+    sort: 'each item and each comparison is charged (prices.test.ts, sort.test.ts)',
 
     // O(1) amortised: mutates the array in place, no copy.
     push: 'Array.prototype.push mutates in place — no traversal, no copy',

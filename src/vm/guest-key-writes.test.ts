@@ -111,6 +111,10 @@ const ALLOWED: Record<string, string> = {
     "the literal key 'error' on a VM context",
   'runtime.ts › sigTable › out[name]':
     'method names from the VM source (the table literals), onto Object.create(null)',
+  'runtime.ts › sortedInto › out[i]':
+    'an index the loop counts, into the array being sorted',
+  'runtime.ts › sortedInto › out[end + i]':
+    'an index the loop counts, into the array being sorted',
   'runtime.ts › egressInput › out[key]':
     "`key` iterates STEP_CONTROL_KEYS (op, result, resultConst, resultAssign): the VM's own names",
   'runtime.ts › rollback › target[key]':

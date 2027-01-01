@@ -425,6 +425,7 @@ describe('every atom has an allocation story (a RATCHET: a new atom must add one
     filter: 'results: rooted; items alias the (rooted or bound) source',
     reduce: 'accumulator: rooted; rebinds charged (I2)',
     find: 'returns an existing item',
+    sort: 'gated: two lists of references, before they are made; rooted',
     push: 'inserts (I2, accountMutation)',
     len: 'a number',
     split: 'gated: guestCall split',

@@ -157,8 +157,8 @@ const REJECTED: Array<[string, string]> = [
   ],
   ['a class', `class A {}\nfunction f() { return {} }`],
   [
-    'a comparator',
-    `function f(xs) { const ys = xs.toSorted((a, b) => a - b)\n return { ys } }`,
+    'a comparator that gives a boolean',
+    `function f(xs) { const ys = xs.toSorted((a, b) => a > b)\n return { ys } }`,
   ],
 ]
 

@@ -1821,7 +1821,8 @@ function isBuiltinCall(expr: CallExpression): boolean {
     if (member.property.type === 'Identifier') {
       const methodName = (member.property as Identifier).name
       if (INSTANCE_METHODS.has(methodName)) {
-        return true
+        // (with a comparison, a sort is a step)
+        return !(SORTS.has(methodName) && isCallback(expr.arguments[0]))
       }
     }
   }
@@ -2329,10 +2330,14 @@ function ensureHelperTransformed(
 }
 
 /** Array methods whose callback AJS compiles into the step (#4107). */
-const CALLBACK_METHODS = new Set(['map', 'filter', 'find', 'reduce'])
+const CALLBACK_METHODS = new Set([
+  ...['map', 'filter', 'find', 'reduce', 'sort', 'toSorted'],
+])
+
+const SORTS = new Set(['sort', 'toSorted'])
 
 /**
- * Where an arrow may appear, for every refusal of one elsewhere: passed to `sort`, held in a
+ * Where an arrow may appear, for every refusal of one elsewhere: held in a
  * variable or an object. Both expression paths refused these with a bare node type
  * ("Unsupported expression type in condition: ArrowFunctionExpression" on one of them).
  */
@@ -2341,7 +2346,7 @@ const CALLBACK_PLACEMENT =
     ...CALLBACK_METHODS,
   ].join(', ')}, as the whole right-hand side of a const or let:\n` +
   `  const out = xs.map((x) => x * 2)\n` +
-  `sort takes no comparator. A function is not a value: to name logic, declare a helper function.`
+  `A function is not a value: to name logic, declare a helper function.`
 
 /**
  * Handle method calls like arr.map(), str.slice(), etc.
@@ -2575,6 +2580,62 @@ function transformMethodCall(
       }
       break
 
+    case 'sort':
+    case 'toSorted':
+      // xs.sort((a, b) => a - b) -> sort atom
+      if (isCallback(args[0])) {
+        const callback = args[0] as any
+        // (one that isn't named is never read)
+        const [left = 'left', right = 'right'] = callback.params.map(
+          (p: any) => p.name
+        )
+        const childCtx = createChildContext(ctx)
+        childCtx.returnCheck = undefined // a callback's return is its own
+        childCtx.inner = true
+        childCtx.locals.set(left, { kind: 'any' })
+        childCtx.locals.set(right, { kind: 'any' })
+        const { body } = callback
+        let by: Record<string, any>
+        if (body.type === 'BlockStatement') {
+          const steps = [
+            ...hoistedVars(body, new Set([left, right]), childCtx),
+            ...transformBlock(body, childCtx),
+          ]
+          endCallback(steps, [left, right])
+          by = { steps }
+        } else {
+          if (
+            body.type === 'BinaryExpression' &&
+            ['<', '>', '<=', '>=', '==', '===', '!=', '!=='].includes(
+              body.operator
+            )
+          )
+            throw new TranspileError(
+              `'${method}' needs a number from its comparison, and this gives true or false. Write:\n` +
+                `  xs.${method}((a, b) => a - b)          for numbers\n` +
+                `  xs.${method}((a, b) => a.localeCompare(b))  for text`,
+              getLocation(body),
+              ctx.source,
+              ctx.filename
+            )
+          by = { order: expressionToExprNode(body, childCtx) }
+        }
+        return {
+          step: {
+            op: 'sort',
+            items: receiver,
+            left,
+            right,
+            ...by,
+            ...(method === 'toSorted' && { copy: true }),
+            ...(resultVar && { result: resultVar }),
+            ...(resultVar && isConst && { resultConst: true }),
+          },
+          resultVar,
+        }
+      }
+      break
+
     case 'slice':
       // TODO: Could map to a slice atom
       break
@@ -2662,6 +2723,8 @@ const CALLBACK_PARAMS: Record<string, number> = {
   filter: 1,
   find: 1,
   reduce: 2,
+  sort: 2,
+  toSorted: 2,
 }
 function refuseCallbackParams(
   method: string,
@@ -2689,7 +2752,11 @@ function refuseCallbackParams(
     refuse(
       extra,
       `'${method}' passes its callback only ${
-        passed === 1 ? 'the item' : 'the total and the item'
+        passed === 1
+          ? 'the item'
+          : method === 'reduce'
+          ? 'the total and the item'
+          : 'two items'
       }, so '${name}' has no value. Count in a loop:\n` +
         `  let at = 0\n  for (const x of xs) {\n    …\n    at = at + 1\n  }`
     )
@@ -2719,6 +2786,10 @@ function endCallback(steps: BaseNode[], params: string[]): void {
     } as BaseNode)
 }
 
+const isCallback = (node: any): boolean =>
+  node?.type === 'ArrowFunctionExpression' ||
+  node?.type === 'FunctionExpression'
+
 /** A callback method's callback must be written in place, not passed by name (#4107). */
 function refuseCallbackByName(
   method: string,
@@ -2733,8 +2804,9 @@ function refuseCallbackByName(
   )
     return
   const named = args[0].type === 'Identifier' ? args[0].name : 'f'
-  const params = method === 'reduce' ? '(acc, x)' : '(x)'
-  const call = method === 'reduce' ? `${named}(acc, x)` : `${named}(x)`
+  const params =
+    method === 'reduce' ? '(acc, x)' : SORTS.has(method) ? '(a, b)' : '(x)'
+  const call = named + params
   throw new TranspileError(
     `'${method}' takes its callback written in place, not passed by name. Write:\n` +
       `  xs.${method}(${params} => ${call}${
@@ -3107,10 +3179,17 @@ function expressionToExprNode(
           AJS_GLOBAL_NAMES.has((member.object as Identifier).name) &&
           lookupVariable((member.object as Identifier).name, ctx) === undefined
         if (!namespace) refuseCallbackByName(method, call.arguments, ctx)
-        if (!namespace && CALLBACK_METHODS.has(method))
+        if (
+          !namespace &&
+          CALLBACK_METHODS.has(method) &&
+          // (`sort()` takes one, or nothing)
+          (call.arguments.length || !SORTS.has(method))
+        )
           throw new TranspileError(
             `'${method}' with a callback can't stand in a while test, or after ?. in AJS. ` +
-              `Assign it first:\n  const out = xs.${method}((x) => x * 2)\n  return { out }`,
+              `Assign it first:\n  const out = xs.${method}(${
+                SORTS.has(method) ? '(a, b) => a - b' : '(x) => x * 2'
+              })\n  return { out }`,
             getLocation(call),
             ctx.source,
             ctx.filename

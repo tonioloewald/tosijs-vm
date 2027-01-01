@@ -170,6 +170,17 @@ const PRICES: Record<string, Row> = {
     args: (n) => ({ a: upTo(n) }),
     count: (n) => n * STEP,
   },
+  // (in order already, so each item is compared once)
+  'runtime.ts › COMPARE_STEPS': {
+    body: 'const y = a.toSorted((v, w) => v - w); return { n: 1 }',
+    args: (n) => ({ a: upTo(n) }),
+    count: (n) => n * STEP,
+  },
+  'runtime.ts › SORT_ITEM_STEPS': {
+    body: 'const y = a.toSorted((v, w) => v - w); return { n: 1 }',
+    args: (n) => ({ a: upTo(n) }),
+    count: (n) => n * STEP,
+  },
   'runtime.ts › WRAPPER_BYTES': {
     body: "let i = 0; while (i < n) { const d = Date('2020-01-01'); i = i + 1 }; return { n: 1 }",
     args: (n) => ({ n }),

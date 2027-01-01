@@ -69,6 +69,8 @@ const LOCALS: Record<string, Held> = {
     held: 'accEntry held item resolvedItems',
     own: 'accumulator as count ctx i initial items release scopedCtx steps',
   },
+  // (the two items are in `sort`'s own list, which is a root)
+  'src/vm/runtime.ts › isBeforeBySteps': { own: 'i j scopedCtx' },
   // (`resolvedId` is a copy no program has a reference to, in flight while it runs, or a short token)
   'src/vm/runtime.ts › agentRun': {
     held: 'ast program resolvedId resolvedInput',

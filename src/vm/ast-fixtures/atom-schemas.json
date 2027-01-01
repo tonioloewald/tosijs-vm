@@ -686,6 +686,47 @@
     },
     "output": null
   },
+  "sort": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {}
+        },
+        "left": {
+          "type": "string"
+        },
+        "right": {
+          "type": "string"
+        },
+        "order": {},
+        "steps": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {}
+        },
+        "copy": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "items",
+        "left",
+        "right"
+      ],
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "array",
+      "items": {}
+    }
+  },
   "split": {
     "input": {
       "type": "object",

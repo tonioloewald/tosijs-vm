@@ -119,7 +119,7 @@ function wrapReturnValues(node: any): void {
 
 /** Ops whose `steps` are a callback body, with a `return` of their own — unless marked
  * `loop` (a for...of body, whose `return` IS the snippet's). */
-const CALLBACK_OPS = new Set(['map', 'reduce', 'memoize', 'cache'])
+const CALLBACK_OPS = new Set(['map', 'reduce', 'sort', 'memoize', 'cache'])
 
 /**
  * Eval and SafeFunction grant the real clock and random source unless the caller says

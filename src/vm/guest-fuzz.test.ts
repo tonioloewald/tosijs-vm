@@ -198,6 +198,13 @@ function generate(seed: number): string {
             )}.push(${expr()}) } catch (e) { sink({ v: e }) }`
           : `sink({ v: ${expr()} })`,
       () => `sink({ v: ${expr()} })`,
+      () =>
+        vars.length
+          ? `try { ${r.pick(vars)}.${r.pick([
+              'sort',
+              'toSorted',
+            ])}((a, b) => ${expr()}) } catch (e) { sink({ v: e }) }`
+          : `sink({ v: ${expr()} })`,
       () => `if (${expr()}) { sink({ v: ${expr()} }) }`,
       () =>
         vars.length

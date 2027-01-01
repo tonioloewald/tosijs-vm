@@ -435,6 +435,13 @@ function f() {
     xs.pop()
     const q = hold(n - 1)
     return 0 }, 0)`,
+    "sort's item": `const xs = [${TEXT}, '']
+  const r = xs.sort((a, b) => { a = 0
+    b = 0
+    xs.pop()
+    xs.pop()
+    const q = hold(n - 1)
+    return 0 })`,
     "reduce's value so far": `const r = [1, 2].reduce((a, x) => {
     if (x === 2) { a = 0
       const q = hold(n - 1)

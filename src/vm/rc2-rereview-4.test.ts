@@ -59,6 +59,7 @@ describe('B1: an atom holding guest values while guest steps run holds them as a
       // Defence in depth: each iteration WRITES the accumulator into its (registered) scope
       // before anything is charged, so dropping the box is an equivalent mutant today.
       reduce: 'the accumulator, via holdRoot (boxed)',
+      sort: 'the list and its copies, via holdRoot (boxed)',
       agentRun: 'its state, memo and args, via newScopeState/ownRoots',
       runCode: 'its state, memo and args, via newScopeState/ownRoots',
       memoize: 'nothing until the body returns; the stored result is charged',

@@ -169,14 +169,14 @@ describe('the messages', () => {
     let message = ''
     try {
       transpile(
-        `function f(${SIG}) {\nconst s = input.a.sort((x, y) => x - y)\nreturn { s }\n}`
+        `function f(${SIG}) {\nconst s = input.a.join((x, y) => x - y)\nreturn { s }\n}`
       )
     } catch (e: any) {
       message = e.message
     }
     expect(message).not.toMatch(/in condition/)
     expect(message).toMatch(
-      /argument of map, filter, find, reduce[\s\S]*sort takes no comparator/
+      /argument of map, filter, find, reduce, sort, toSorted/
     )
   })
 })

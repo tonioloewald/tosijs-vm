@@ -62,7 +62,8 @@ function search({ text, limit = 10 }: { text: string; limit?: int }) {
   `o.a = 1` and `xs[i] += 1`
 - The usual methods of strings, lists and objects, `Math`, `JSON`, `Object`, `Date()`, `new Set()`, and `String(x)`,
   `Number(x)` and `Boolean(x)` of a text, a number, `true`, `false` or `null`
-- `map` (with its index), `filter`, `find`, `some`, `every`, `flatMap`, `forEach` and `reduce`, with an arrow function
+- `map` (with its index), `filter`, `find`, `some`, `every`, `flatMap`, `forEach`, `reduce`, and `sort` and
+  `toSorted` with a comparison, each with an arrow function or the name of one of your helpers
 - A `const` before the functions, whose value is fixed: `const RATE = 0.255`
 
 **A call to something the host provides waits for its answer.** There is no `await`:
@@ -82,9 +83,11 @@ function prices(skus: string[]) {
 - **What a `catch` gives is the error's message**, a string. `e.message` is that too; it has no `stack`. Put in an
   object or given to a helper, it is that string: pass `e.message` where that is what you mean.
 - **`==` converts nothing**: it is `===`.
-- **`sort()` takes no comparator.** It sorts as text, as JavaScript's does without one: 10 comes before 9.
+- **A `sort` comparison gives a number**: `(a, b) => a - b`, and not `a > b`. Without a comparison, `sort()` sorts as
+  text, as JavaScript's does: 10 comes before 9.
 - **No operators on bits**, such as `&` and `<<`.
 - **No regular expressions.** Use string methods, or the atoms of `tosijs-vm/pattern`.
-- **A function is not a value.** Write a callback where it is used, and name logic with a function of its own.
+- **A function is not a value.** Write a callback where it is used, or give a function of its own by name:
+  `items.map(total)`.
 - **No `Map`, classes, `for…in`, `do…while`, or `delete`**, and a `case` can't fall through to the next. The compiler says what to write.
 - **A callback, or a call to a helper or the host, can't stand in a `while` test or after `?.`** Give its result a name first.

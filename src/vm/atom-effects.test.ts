@@ -29,6 +29,7 @@ describe('atom effects classification (predicate-safety keystone)', () => {
       'map',
       'filter',
       'reduce',
+      'sort',
       'find',
       'len',
       'split',

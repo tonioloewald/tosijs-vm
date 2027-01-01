@@ -2,6 +2,17 @@
 
 # Changelog
 
+## [Unreleased]
+
+- **`sort` and `toSorted` take a comparison**: `items.sort((a, b) => a.price - b.price)`. Equal items keep their order.
+  It must give a number: `(a, b) => a > b`, which Node accepts and sorts wrongly, is refused. Each comparison
+  is paid for: 1,000 numbers take about 400 fuel, of the 1,000 a run has unless you give it more.
+- A program that uses it has a step, `sort`, that rc.1's VM doesn't know and refuses. Update a host before you give it
+  one.
+- **A helper can be given by name as a callback**: `items.map(total)`, `xs.sort(byPrice)`. A helper that takes two
+  parameters gets the index too, as in JavaScript.
+- `flatMap` with an index takes a callback that is only a call to a helper. It was refused.
+
 ## [0.1.0-rc.1]
 
 **The compiler**: `tosijs-vm` has `Eval`, `SafeFunction` and `transpile`, and all of `tosijs-vm/ast`. It has no

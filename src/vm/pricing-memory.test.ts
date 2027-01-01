@@ -65,6 +65,7 @@ const ASKS: Record<string, [n: number, why: string]> = {
     'its placeholders were paid for on the line above, and its values by treeBytes',
   ],
   'random › allocate': [1, 'a length, checked first'],
+  'sort › allocate': [1, "from the list's length, before it is copied"],
 }
 
 const keysOf = (o: object) => Object.keys(o)

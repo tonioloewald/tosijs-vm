@@ -1212,5 +1212,173 @@
     "result": {
       "error": "Result does not match the declared result type"
     }
+  },
+  {
+    "name": "sort-by-comparison",
+    "version": 2,
+    "source": "function f({ xs }) { const ys = xs.toSorted((a, b) => b.n - a.n); xs.sort((a, b) => { if (a.n < b.n) return -1; return 1 }); return { xs, ys } }",
+    "args": {
+      "xs": [
+        {
+          "n": 2
+        },
+        {
+          "n": 3
+        },
+        {
+          "n": 1
+        }
+      ]
+    },
+    "ast": {
+      "$ajs": 2,
+      "op": "seq",
+      "steps": [
+        {
+          "op": "varsImport",
+          "keys": [
+            "xs"
+          ]
+        },
+        {
+          "op": "sort",
+          "items": {
+            "$expr": "ident",
+            "name": "xs"
+          },
+          "left": "a",
+          "right": "b",
+          "order": {
+            "$expr": "binary",
+            "op": "-",
+            "left": {
+              "$expr": "member",
+              "object": {
+                "$expr": "ident",
+                "name": "b"
+              },
+              "property": "n"
+            },
+            "right": {
+              "$expr": "member",
+              "object": {
+                "$expr": "ident",
+                "name": "a"
+              },
+              "property": "n"
+            }
+          },
+          "copy": true,
+          "result": "ys",
+          "resultConst": true
+        },
+        {
+          "op": "sort",
+          "items": {
+            "$expr": "ident",
+            "name": "xs"
+          },
+          "left": "a",
+          "right": "b",
+          "steps": [
+            {
+              "op": "if",
+              "condition": {
+                "$expr": "binary",
+                "op": "<",
+                "left": {
+                  "$expr": "member",
+                  "object": {
+                    "$expr": "ident",
+                    "name": "a"
+                  },
+                  "property": "n"
+                },
+                "right": {
+                  "$expr": "member",
+                  "object": {
+                    "$expr": "ident",
+                    "name": "b"
+                  },
+                  "property": "n"
+                }
+              },
+              "then": [
+                {
+                  "op": "varSet",
+                  "key": "__returnVal__",
+                  "value": {
+                    "$expr": "unary",
+                    "op": "-",
+                    "argument": {
+                      "$expr": "literal",
+                      "value": 1
+                    }
+                  }
+                },
+                {
+                  "op": "return",
+                  "value": {
+                    "$expr": "ident",
+                    "name": "__returnVal__"
+                  }
+                }
+              ]
+            },
+            {
+              "op": "return",
+              "value": 1
+            }
+          ]
+        },
+        {
+          "op": "return",
+          "value": {
+            "xs": {
+              "$expr": "ident",
+              "name": "xs"
+            },
+            "ys": {
+              "$expr": "ident",
+              "name": "ys"
+            }
+          }
+        }
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "xs": {}
+        },
+        "required": [
+          "xs"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "result": {
+      "xs": [
+        {
+          "n": 1
+        },
+        {
+          "n": 2
+        },
+        {
+          "n": 3
+        }
+      ],
+      "ys": [
+        {
+          "n": 3
+        },
+        {
+          "n": 2
+        },
+        {
+          "n": 1
+        }
+      ]
+    }
   }
 ]
