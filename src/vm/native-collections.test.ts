@@ -59,6 +59,7 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
     why: 'GuestKeySet, created when first needed: long members keyed by a 64-character SHA-256 of their UTF-16 code units, in hex (so never ten digits)',
   },
   'src/vm/runtime.ts › RELATIONAL_OPS › Set': { n: 1, why: HOST },
+  'src/vm/program-limits.ts › known › Set': { n: 1, why: OBJECTS },
   'src/vm/runtime.ts › heights › Map': { n: 1, why: OBJECTS },
   'src/vm/guest-methods.ts › GUEST_METHODS › Set': { n: 1, why: HOST },
   'src/vm/runtime.ts › sizes › Map': { n: 1, why: OBJECTS },

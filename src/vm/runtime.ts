@@ -6123,11 +6123,15 @@ function admittedSchema(x: unknown, op: string, pay: SchemaReader): any {
 
 /**
  * Refuses a schema, or an example of one, that is too large or too deep, before anything is measured or built from it.
- * It is paid for as it is read, since it may hold itself. One that passes gets that back: it pays when it is read to be
- * used.
+ * It is paid for as it is read, since it may hold itself. One that passes pays when it is read to be used, so the caller gives
+ * this back, by what is returned, once nothing else can refuse it unread.
  */
-function refuseLargeSchema(x: unknown, ctx: RuntimeContext, op: string): void {
-  const before = ctx.fuel?.current
+function refuseLargeSchema(
+  x: unknown,
+  ctx: RuntimeContext,
+  op: string
+): () => void {
+  const before = ctx.fuel?.current ?? 0
   const pay = schemaReader(ctx.fuel, op, ctx)
   // a schema inside another is two holders down, as in `properties: { a: … }`
   const deepest = 2 * pay.maxDepth + 4
@@ -6144,7 +6148,10 @@ function refuseLargeSchema(x: unknown, ctx: RuntimeContext, op: string): void {
     else for (const item of each as unknown[]) look(item, depth + 1)
   }
   look(x, 0)
-  if (ctx.fuel && before !== undefined) ctx.fuel.current = before
+  const spent = before - (ctx.fuel?.current ?? 0)
+  return () => {
+    if (ctx.fuel && Number.isFinite(spent)) ctx.fuel.current += spent
+  }
 }
 
 /** The guest Schema namespace's methods: arguments admitted, results plain JSON built only from
@@ -6155,7 +6162,11 @@ function vmSchemaMethod(
   args: any[]
 ): unknown {
   const op = `Schema.${method}`
-  refuseLargeSchema(method === 'isValid' ? args[1] : args, ctx, op)
+  const giveBack = refuseLargeSchema(
+    method === 'isValid' ? args[1] : args,
+    ctx,
+    op
+  )
   const pay = schemaReader(ctx.fuel, op, ctx) // one for the call, however many schemas it is given
   // Per method (fourteenth/fifteenth re-review M1): a constructor's result mirrors its
   // arguments' tree (a copy, plus the wrapping keywords); `isValid` allocates only the admitted
@@ -6167,6 +6178,7 @@ function vmSchemaMethod(
       : 4 * treeBytes(ctx, args).bytes + 512,
     op
   )
+  giveBack()
   // each schema is read, paid for as it is read, and copied on its own, which costs too
   const admitted = (x: unknown) => {
     chargeSchemaCopy(ctx, SCHEMA_COPY_FUEL, op)

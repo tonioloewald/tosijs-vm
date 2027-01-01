@@ -387,6 +387,7 @@ const HOST_NAMES: Record<string, string> = {
   'Object.hasOwn': ONE_KEY,
   'Object.defineProperty': ONE_KEY,
   'Object.keys': OWN_PROPERTIES,
+  'Reflect.ownKeys': OWN_PROPERTIES,
   'Object.assign': OWN_PROPERTIES,
   'Object.fromEntries': OWN_PROPERTIES,
   fromJSON:

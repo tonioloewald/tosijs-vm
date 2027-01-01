@@ -987,7 +987,7 @@ describe('reading a schema is paid for, once, by whoever has it read', () => {
       [fields(3_332, 1), fields(3_333, 1), large, { maxSchemaSize: 10_002 }],
       [nested(32, 1), nested(33, 1), deep, { maxSchemaDepth: 33 }],
       [schemas(32), schemas(33), deep, { maxSchemaDepth: 33 }],
-      [schemas(32), schemas(900), deep, { maxSchemaDepth: 1_000 }],
+      [schemas(32), schemas(450), deep, { maxSchemaDepth: 500 }],
       [
         { type: 'object', anyOf: Array(20).fill(fields(400, undefined)) },
         { type: 'object', anyOf: Array(30).fill(fields(400, undefined)) },
@@ -1098,7 +1098,7 @@ describe('reading a schema is paid for, once, by whoever has it read', () => {
     }
     // one that means nothing is refused, and is not "no limit"
     for (const [option, over] of [
-      ['maxSchemaDepth', 1_001],
+      ['maxSchemaDepth', 501],
       ['maxSchemaSize', 100_001],
     ] as const)
       for (const bad of [0, 1.5, NaN, Infinity, over, '9'])
@@ -1128,8 +1128,8 @@ describe('reading a schema is paid for, once, by whoever has it read', () => {
     expect(await said(100_001, 0, { maxSchemaSize: 100_000 })).toMatch(
       /No run may allow more/
     )
-    expect(await said(1, 700, { maxSchemaDepth: 600 })).toMatch(
-      /maxSchemaDepth: 1000 /
+    expect(await said(1, 400, { maxSchemaDepth: 300 })).toMatch(
+      /maxSchemaDepth: 500 /
     )
   })
 
@@ -1157,7 +1157,7 @@ describe('reading a schema is paid for, once, by whoever has it read', () => {
           const r = await new AstVM({}, { coreAtoms: 'all' }).run(
             ast,
             {},
-            { fuel, maxSchemaSize: 100_000, maxSchemaDepth: 1_000 }
+            { fuel, maxSchemaSize: 100_000, maxSchemaDepth: 500 }
           )
           expect([name, call, r.error?.message]).toEqual([
             name,

@@ -30,27 +30,28 @@ const isArguments = (key: string, holder: any) =>
     ? holder.$expr !== undefined
     : key === 'args' && (holder.op === 'callLocal' || holder.op === 'Error')
 
+/** `Object.prototype` or `Array.prototype`, of any realm. What a host adds to one of its own is its business. */
+const isLanguages = (prototype: object): boolean =>
+  Object.hasOwn(prototype, 'constructor') &&
+  (Object.hasOwn(prototype, 'hasOwnProperty') || Array.isArray(prototype))
+
 /**
  * Whether anything but a method could be read from it that isn't its own. A program a host passes as an object may hold
- * a date, or an instance of a class, as data. The last prototype is skipped, and a list's last two: they are the
- * language's, of whatever realm.
+ * a date, or an instance of a class, as data. `known` has the prototypes already found to hold nothing else, so that
+ * each is read once, however many share it.
  */
-const inheritsData = (holder: object): boolean => {
-  const chain: object[] = []
-  for (
-    let above = Object.getPrototypeOf(holder);
-    above !== null;
+const inheritsData = (holder: object, known: Set<object>): boolean => {
+  let above = Object.getPrototypeOf(holder)
+  for (let i = 0; above !== null && !known.has(above); i++) {
+    if (i > MAX_CLASSES) return true
+    if (!isLanguages(above))
+      for (const key of Reflect.ownKeys(above)) {
+        const { value } = Object.getOwnPropertyDescriptor(above, key)!
+        if (typeof value !== 'function' && typeof key === 'string') return true
+      }
+    known.add(above)
     above = Object.getPrototypeOf(above)
-  ) {
-    if (chain.length > MAX_CLASSES) return true
-    chain.push(above)
   }
-  const most = chain.length - (Array.isArray(holder) ? 2 : 1)
-  for (let i = 0; i < most; i++)
-    for (const key of Reflect.ownKeys(chain[i])) {
-      const { value } = Object.getOwnPropertyDescriptor(chain[i], key)!
-      if (typeof value !== 'function' && typeof key === 'string') return true
-    }
   return false
 }
 /** How far a class may be from its first: one that extends another, and so on. */
@@ -68,6 +69,7 @@ export function admitProgram(
   const refuse = (why: string): never => {
     throw new Error(`${where}: this program ${why}`)
   }
+  const known = new Set<object>()
   let parts = 1
   let characters = 0
   const spell = (text: string) => {
@@ -108,7 +110,7 @@ export function admitProgram(
       )
     const next: object[] = []
     for (const holder of level) {
-      if (inheritsData(holder))
+      if (inheritsData(holder, known))
         refuse(
           'holds an object that inherits data: only its own fields can be a program'
         )

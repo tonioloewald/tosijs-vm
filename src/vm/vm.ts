@@ -38,6 +38,7 @@ import { isSchemaBuilder } from './schema-kit'
 import { checkSchema } from './schema-check'
 import {
   checkAstVersion,
+  checkRoot,
   astVersionOf,
   AST_VERSION_LEGACY,
 } from './ast-version'
@@ -494,10 +495,7 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
     // sandbox must not do. See src/vm/ast-version.ts.
     checkAstVersion(ast, 'AgentVM.run')
 
-    if (ast.op !== 'seq')
-      throw new Error(
-        "Root AST must be 'seq'. Ensure you're passing a transpiled agent (use ajs`...` or transpile())."
-      )
+    checkRoot(ast)
 
     // ARGUMENTS cross the same membrane as capability returns: they are host values entering
     // guest state. Without it a class instance passed as an argument arrived LIVE, and the

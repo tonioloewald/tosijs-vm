@@ -199,10 +199,19 @@ export function checkAstVersion(
   return admitProgram(ast, where, pay)
 }
 
+/** What `vm.run` starts is a whole program, and not a step of one, or the text of one. */
+export function checkRoot(ast: unknown): void {
+  if ((ast as { op?: unknown } | null | undefined)?.op !== 'seq')
+    throw new Error(
+      "Root AST must be 'seq'. Ensure you're passing a transpiled agent (use ajs`...` or transpile())."
+    )
+}
+
 /**
- * Throws if `vm.run` would refuse this program before running it: a newer format, one past a limit, or not plain data.
- * For a host that takes programs in, or has stored some.
+ * Throws if `vm.run` would refuse this program before running it: a newer format, one past a limit, or no program.
+ * For a host that takes programs in, or has stored some. Text is no program: parse JSON first.
  */
 export function checkProgram(program: unknown): void {
   checkAstVersion(program, 'checkProgram')
+  checkRoot(program)
 }

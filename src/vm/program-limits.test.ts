@@ -155,6 +155,12 @@ it('nothing but a method is read from a prototype', async () => {
     Object.create(inherited),
     program({ more: Object.create({ op: 'seq' }) }),
     program({ more: new Map() }),
+    // whose parent has no parent, so it isn't the language's
+    Object.create(Object.assign(Object.create(null), program({}))),
+    Object.create(Object.create(null, { steps: { get: () => (read++, []) } }), {
+      op: { value: 'seq', enumerable: true },
+    }),
+    program({ more: Object.setPrototypeOf([1], ['a']) }),
   ])
     await expect(vm.run(each, {})).rejects.toThrow(/inherits data/)
   expect(read).toBe(0)
@@ -176,6 +182,23 @@ it('a host can ask without running it', () => {
     expect(() => checkProgram(refused)).toThrow(why)
 })
 
+it('and is told what a run would be', async () => {
+  const text = JSON.stringify(program({}))
+  for (const bad of [
+    null,
+    undefined,
+    5,
+    {},
+    [],
+    text,
+    { $ajs: 2, op: 'return' },
+    { $ajs: 99, op: 'seq', steps: [] },
+  ]) {
+    expect(() => checkProgram(bad)).toThrow()
+    await expect(vm.run(bad as any, {})).rejects.toThrow()
+  }
+})
+
 describe(`one that is refused has paid for the look${PACE_TAG}`, () => {
   // 300 places that share a list of 300: refused, caught, and given again
   const CALLS: Record<string, string> = {
@@ -184,35 +207,44 @@ describe(`one that is refused has paid for the look${PACE_TAG}`, () => {
     storeProcedure: 'storeProcedure({ ast: given })',
     runCode: "runCode({ code: 'x', args: {} })",
   }
+  // (no program holds a date by then: it has crossed as text, which its copies pay for)
   for (const [name, call] of Object.entries(CALLS))
-    for (const shape of ['lists', 'objects'])
-      it(`${name}, of ${shape}`, async () => {
-        const part = shape === 'lists' ? Array(300).fill(0) : keyed(300)
-        const given = program({ more: Array(300).fill(part) })
-        const { ast } = transpile(`function f({ given }) {
+    for (const shape of ['lists', 'objects', 'dates'])
+      if (name !== 'storeProcedure' || shape !== 'dates')
+        it(`${name}, of ${shape}`, async () => {
+          const part =
+            shape === 'lists'
+              ? Array(300).fill(0)
+              : shape === 'dates'
+              ? Array(150).fill(new Date(0))
+              : keyed(300)
+          const given = program({
+            more: Array(shape === 'dates' ? 340 : 300).fill(part),
+          })
+          const { ast } = transpile(`function f({ given }) {
           let n = 0
           while (true) { try { const r = ${call} } catch (e) { n = n + 1 } }
           return { n }
         }`)
-        let us = Infinity
-        for (let i = 0; i < 3 && !withinPace(us, 100); i++) {
-          const t = performance.now()
-          const r = await vm.run(
-            { ...ast, inputSchema: undefined } as any,
-            { given },
-            {
-              fuel: 2_000,
-              capabilities: {
-                code: { transpile: () => given },
-                procedures: { ...createProcedureStore(), get: () => given },
-              } as any,
-            }
-          )
-          expect(r.error?.message).toBe('Out of Fuel')
-          us = Math.min(us, ((performance.now() - t) * 1000) / r.fuelUsed)
-        }
-        expect({ us, ok: withinPace(us, 100) }).toMatchObject({ ok: true })
-      })
+          let us = Infinity
+          for (let i = 0; i < 3 && !withinPace(us, 100); i++) {
+            const t = performance.now()
+            const r = await vm.run(
+              { ...ast, inputSchema: undefined } as any,
+              { given },
+              {
+                fuel: 2_000,
+                capabilities: {
+                  code: { transpile: () => given },
+                  procedures: { ...createProcedureStore(), get: () => given },
+                } as any,
+              }
+            )
+            expect(r.error?.message).toBe('Out of Fuel')
+            us = Math.min(us, ((performance.now() - t) * 1000) / r.fuelUsed)
+          }
+          expect({ us, ok: withinPace(us, 100) }).toMatchObject({ ok: true })
+        })
 })
 
 describe('a name a program writes', () => {

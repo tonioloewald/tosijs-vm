@@ -71,7 +71,7 @@ export interface RunOptions {
   maxHeapBytes?: number // Ceiling on bytes held live in guest scope (default MAX_HEAP_BYTES, 24MB). Fuel bounds work; this bounds peak memory.
   maxDepth?: number // Nested containers allowed in a value at every door: a capability's input and return, the run's arguments, result and trace (default 2,000, under what Node's serializers can handle)
   maxSchemaSize?: number // Keys and list items in one schema, everywhere a part of it is used (default 10,000; at most 100,000)
-  maxSchemaDepth?: number // Schemas inside each other (default 32; at most 1,000)
+  maxSchemaDepth?: number // Schemas inside each other (default 32; at most 500)
 }
 
 /**
@@ -116,7 +116,7 @@ export const RUN_OPTION_KINDS: {
 
 /** The most a host may allow. Without an end a schema that holds itself has none, and it is read by recursion. */
 export const MAX_SCHEMA_SIZE = 100_000
-export const MAX_SCHEMA_DEPTH = 1000
+export const MAX_SCHEMA_DEPTH = 500
 
 /**
  * A run's options as ADMITTED: every value read ONCE from the caller's object, checked, and
