@@ -2971,6 +2971,27 @@ function pushItem(
   else out.push(take(x))
 }
 
+/** That a field of a program which should hold a list does: its `length` is a claim until then. */
+function astList(list: unknown): unknown[] {
+  if (Array.isArray(list)) return list
+  throw new Error('An AST field that must hold an array does not')
+}
+
+/**
+ * What `take` makes of each item of an AST's list of arguments or properties. Nobody charges for its length, so a gap is refused where it
+ * is met: what is read is then no more than what the program holds.
+ */
+function callItems(list: unknown, take: (x: unknown) => unknown): unknown[] {
+  const out: unknown[] = []
+  const items = astList(list)
+  for (let i = 0; i < items.length; i++) {
+    if (!Object.hasOwn(items, i))
+      throw new Error('A list of arguments or properties in an AST has a gap')
+    out.push(take(ownDataValue(items, i)))
+  }
+  return out
+}
+
 /** An AST array's elements, none of them an accessor. A hole is `undefined`. */
 function ownItems(list: unknown[], take: (x: unknown) => unknown): unknown[] {
   refuseAccessors(list)
@@ -7840,6 +7861,7 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
     }
 
     case 'array':
+      astList(node.elements)
       // Before it is built: nothing else counts a value no name holds yet
       allocate(
         ctx,
@@ -7849,7 +7871,12 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
       return ownItems(node.elements, (el) => evaluateExpr(el as ExprNode, ctx))
 
     case 'object': {
-      const tables = indexNamesBytes(node.properties.map((p) => p.key))
+      const tables = indexNamesBytes(
+        callItems(
+          node.properties,
+          (p) => (p as { key: string }).key
+        ) as string[]
+      )
       allocate(
         ctx,
         objectBytes(node.properties.length) +
@@ -7870,7 +7897,7 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
       // Error() ends the evaluation, as any refusal in an expression does. It set `ctx.error` and
       // returned: the step went on, and a `return` or a callback around it lost the error (#4098).
       if (node.callee === 'Error') {
-        const args = ownItems(node.arguments, (arg) =>
+        const args = callItems(node.arguments, (arg) =>
           evaluateExpr(arg as ExprNode, ctx)
         )
         throw new AgentError(errorMessage(args[0]), 'Error')
@@ -7883,7 +7910,7 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
       if (own(builtins, node.callee)) {
         const fn = builtins[node.callee]
         if (typeof fn === 'function') {
-          const args = ownItems(node.arguments, (arg) =>
+          const args = callItems(node.arguments, (arg) =>
             evaluateExpr(arg as ExprNode, ctx)
           )
           const sig = Object.prototype.hasOwnProperty.call(
@@ -7958,7 +7985,7 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
         throw new Error(`'${method}' is not a function`)
       }
 
-      const args = ownItems(node.arguments, (arg) =>
+      const args = callItems(node.arguments, (arg) =>
         evaluateExpr(arg as ExprNode, ctx)
       )
       // I1: bound what the call will allocate from its inputs, and charge it, BEFORE calling.
@@ -9983,7 +10010,7 @@ function bindArguments(
   // garbage in JavaScript; held here for the whole call it was unbound AND uncharged (binding
   // the first parameter ends the step's in-flight bytes), so a hand-built AST could hold
   // ~256 × maxHeapBytes across recursive calls (rc.2 sixth re-review B3).
-  const resolvedArgs = ownItems(args, (arg) => resolveValue(arg, ctx)).slice(
+  const resolvedArgs = callItems(args, (arg) => resolveValue(arg, ctx)).slice(
     0,
     names.length
   )

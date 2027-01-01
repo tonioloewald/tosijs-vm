@@ -188,7 +188,7 @@ it('a list that has no room for it is left as it was', async () => {
  * A program can come as an object and not as JSON, from a worker or a browser's database, and its own lists can then
  * have gaps. The compiler writes none, so these are built by hand. Each makes `x`, for a program of either version.
  */
-describe("a gap in a program's own lists is filled as well", () => {
+describe("a gap in a program's own lists is filled as well, or refused in a call", () => {
   const gaps = (...items: unknown[]) => {
     const list: unknown[] = []
     items.forEach((x, i) => (list[i * 2 + 1] = x))
@@ -277,6 +277,11 @@ describe("a gap in a program's own lists is filled as well", () => {
           ast as any,
           {}
         )
+        // (a call has no gaps to fill: nothing has charged for how long its list says it is)
+        if (/what \w+ is given/.test(row)) {
+          expect(r.error?.message).toMatch(/list of arguments.* has a gap/)
+          return
+        }
         expect(r.error?.message).toBeUndefined()
         const { names, size, inner } = r.result as any
         expect(size).toBeGreaterThan(1)
@@ -309,12 +314,10 @@ describe('every place that could make a gap says why it does not', () => {
     'runtime.ts › clear › this.length =': 'emptied',
     'runtime.ts › defineAtom › holding.length =': 'emptied',
     'runtime.ts › digestHex › map': OURS,
-    'runtime.ts › evaluateCallable › map':
-      'the names of an object node, to price them',
     'runtime.ts › evaluateSum › map': OURS,
     'runtime.ts › fillTo › list.length =': 'filled by the next line',
     'runtime.ts › has › map': NAMES,
-    'runtime.ts › ipv6Groups › map': OURS,
+    'runtime.ts › ipv6Groups › map (2)': OURS,
     'runtime.ts › ipv6Groups › new Array': 'filled as it is made',
     'runtime.ts › namedBytes › map': NAMES,
     'runtime.ts › readArrayData › copy.length =':
@@ -324,15 +327,16 @@ describe('every place that could make a gap says why it does not', () => {
     'runtime.ts › vmSchemaMethod › map': FULL,
     'runtime.ts › written › map': NAMES,
     'schema-check.ts › EMOJI_RANGES › map': 'a table in this source',
-    'schema-check.ts › stripToSchema › delete': 'a name of an object',
-    'schema-check.ts › stripToSchema › map': FULL,
+    'schema-check.ts › stripToSchema › delete (2)': 'a name of an object',
+    'schema-check.ts › stripToSchema › map (3)': FULL,
     'schema-kit.ts › union › map': OURS,
     'vm.ts › getTools › map': NAMES,
     'vm.ts › run › map': "the trace's events",
   }
   const sitesIn = (file: string, text: string) => {
     const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true)
-    const found = new Set<string>()
+    /** How many of each, as a second one in a function needs a reason as well. */
+    const found = new Map<string, number>()
     const within = (node: ts.Node): string => {
       for (let n = node.parent; n; n = n.parent)
         if (
@@ -380,11 +384,14 @@ describe('every place that could make a gap says why it does not', () => {
         n.expression.getText() === 'Array'
       )
         what = 'new Array'
-      if (what) found.add(`${file} › ${within(n)} › ${what}`)
+      if (what) {
+        const site = `${file} › ${within(n)} › ${what}`
+        found.set(site, (found.get(site) ?? 0) + 1)
+      }
       ts.forEachChild(n, visit)
     }
     visit(source)
-    return [...found]
+    return [...found].map(([site, n]) => (n > 1 ? `${site} (${n})` : site))
   }
   const found = readdirSync(import.meta.dir)
     .filter((f) => f.endsWith('.ts') && !/\.(test|probe)\.ts$/.test(f))
@@ -403,9 +410,9 @@ describe('every place that could make a gap says why it does not', () => {
       new Array(3); Array(3); [1].map(String); a.length === 3 }`
     expect(sitesIn('x.ts', text)).toEqual([
       'x.ts › f › map',
-      'x.ts › f › a.length =',
+      'x.ts › f › a.length = (3)',
       'x.ts › f › delete',
-      'x.ts › f › new Array',
+      'x.ts › f › new Array (2)',
     ])
   })
 })

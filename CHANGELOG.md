@@ -13,6 +13,8 @@ Everything below under rc.2, which was tagged and never published, and:
   timeout could stop it. 0.1.0-rc.0 and rc.1 have this. Update.
 - **BREAKING: a list has no empty places**, which closes all of that. What a write passes over is `undefined`, and so is
   what a list from the host leaves out. So `forEach`, `map` and `Object.keys` don't skip them, as they do in JavaScript.
+- **Security: a list in a program must be one.** A program passed as an object, not as JSON, could give a call a list
+  of 60 million places with nothing in them, and one step took 0.8 GB on Node, and more on Bun. 0.1.0-rc.0 and rc.1 have this.
 - **A helper's parameters may have defaults, be left out, and be taken apart**: `function greet(name: string,
   { polite = true } = {})`. A default was accepted and ignored: the helper got `undefined`.
 - **BREAKING: `Eval` and `SafeFunction` give `undefined` for a program that ends without `return`.** They gave `{}`,
