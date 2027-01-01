@@ -195,11 +195,10 @@ function readParam(line: string, params: Record<string, string>): void {
 /** The text of a doc comment with the indent its lines share taken off. */
 function dedented(text: string): string {
   const lines = text.split('\n')
-  const indent = Math.min(
-    ...lines
-      .filter((line) => !isBlank(line))
-      .map((line) => line.length - line.trimStart().length)
-  )
+  let indent = Infinity
+  for (const line of lines)
+    if (!isBlank(line))
+      indent = Math.min(indent, line.length - line.trimStart().length)
   return lines
     .map((line) => line.slice(indent))
     .join('\n')

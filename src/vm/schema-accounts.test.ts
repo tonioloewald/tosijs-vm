@@ -144,13 +144,13 @@ describe('a run refused while its schema is read says what that took', () => {
   /** Keywords that hold nothing, read at 40 places: a great deal to read, little to hold. */
   const costly = {
     type: 'object',
-    properties: named(40, { type: 'object', ...named(4_000, undefined) }),
+    properties: named(12, { type: 'object', ...named(4_000, undefined) }),
   }
 
   it('its inputSchema: out of fuel is all of it', async () => {
-    const r = await vm.run({ ...ast, inputSchema: costly }, {}, { fuel: 20 })
+    const r = await vm.run({ ...ast, inputSchema: costly }, {}, { fuel: 10 })
     expect(r.error?.message).toBe('Out of Fuel')
-    expect(r.fuelUsed).toBe(20)
+    expect(r.fuelUsed).toBe(10)
   })
 
   it('its inputSchema: refused for what it says, after most of it was read', async () => {
@@ -161,8 +161,8 @@ describe('a run refused while its schema is read says what that took', () => {
     const r = await vm.run({ ...ast, inputSchema }, {}, { fuel: 1_000 })
     expect(r.error).toBeDefined()
     expect(r.error?.message).not.toBe('Out of Fuel')
-    // 160,000 names, 0.0005 each
-    expect(r.fuelUsed).toBeGreaterThan(80)
+    // 48,000 names, 0.0005 each
+    expect(r.fuelUsed).toBeGreaterThan(20)
   })
 
   it('and one that is read and met costs what it did', async () => {

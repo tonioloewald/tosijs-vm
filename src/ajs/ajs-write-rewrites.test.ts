@@ -250,9 +250,10 @@ describe('a suggested rewrite is bounded, whatever the source (review B2)', () =
     'for...of pattern': `function f() { const a = {}\n for (const { ${names(
       600
     )}, ...r } of ${chain(1000)}) {}\n return {} }`,
-    'a long name': `function f() { const x = {}\n const { ${'q'.repeat(
-      8000
-    )}, ...r } = x\n return {} }`,
+    'long names': `function f() { const x = {}\n const { ${Array(16)
+      .fill('q'.repeat(499))
+      .map((q, i) => q.slice(2) + i)
+      .join(', ')}, ...r } = x\n return {} }`,
   }
   for (const [label, src] of Object.entries(WORST))
     it(`${label}: ${src.length} bytes of source, a message under 1,000 characters`, () => {

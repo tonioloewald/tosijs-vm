@@ -57,6 +57,7 @@
  * second implementation reading the same ASTs makes the version load-bearing rather than
  * merely prudent.
  */
+import { admitProgram } from './program-limits'
 
 /**
  * The newest AJS AST format this build understands, and the one the TRANSPILER writes.
@@ -184,8 +185,12 @@ export function astVersionProblem(ast: unknown): string | null {
  * Boundaries are where an AST **arrives from outside**, not where nodes are evaluated. Gating
  * per-node would charge the check on every step of every run to catch something that can only
  * be wrong once, at the edge.
+ *
+ * The program's limits are asked for here too, once it is known to be one this build can read (`program-limits.ts`).
+ * Gives the number of its parts.
  */
-export function checkAstVersion(ast: unknown, where: string): void {
+export function checkAstVersion(ast: unknown, where: string): number {
   const problem = astVersionProblem(ast)
   if (problem) throw new Error(`${where}: ${problem}`)
+  return admitProgram(ast, where)
 }

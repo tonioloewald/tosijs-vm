@@ -22,6 +22,7 @@ import ts from 'typescript'
 import { readFileSync } from 'fs'
 import { join } from 'path'
 import { AgentVM } from './vm'
+import { runFilledLater } from './filled-later.probe'
 import { CORE_ATOM_INPUTS } from './core-atom-inputs'
 import { createProcedureStore } from './procedure-store'
 import { coreAtoms } from './runtime'
@@ -124,7 +125,8 @@ async function timedAt(
 ): Promise<number> {
   const { steps, caps } = build(d)
   const t = performance.now()
-  await vm.run(
+  await runFilledLater(
+    vm,
     { $ajs: 2, op: 'seq', steps } as any,
     {
       d,
@@ -171,6 +173,18 @@ const timed = async (
 const LIMIT_MS = 0 // `timed` returns 0 unless the run grows with the path count
 
 describe('a shared-reference value in any AST slot is never expanded', () => {
+  it('by the door either: it stops at the limit', async () => {
+    const t = performance.now()
+    await expect(
+      new AgentVM().run(
+        { $ajs: 2, op: 'seq', steps: [{ op: 'evaluate', value: D }] } as any,
+        {}
+      )
+    ).rejects.toThrow(/more than 50000 parts/)
+    // 2^23 paths take seconds; measured: 2 ms
+    expect(performance.now() - t).toBeLessThan(500)
+  })
+
   it('every ExprNode field (parsed from the type)', async () => {
     const fields = exprNodeFields()
     expect(fields.length).toBeGreaterThan(20) // apparatus

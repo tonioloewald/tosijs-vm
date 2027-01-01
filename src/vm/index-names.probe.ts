@@ -244,7 +244,10 @@ export const NAME_DOORS: Record<string, Door> = {
   }),
   // hand-built: the compiler cannot declare a variable named by a number
   'variables and constants': (xs) => ({
-    ast: v1(...xs.map((key) => ({ op: 'constSet', key, value: 1 }))),
+    // (a program holds 50,000 parts)
+    ast: v1(
+      ...xs.slice(0, 12_000).map((key) => ({ op: 'constSet', key, value: 1 }))
+    ),
     args: {},
   }),
   'traced variables': (xs) => ({

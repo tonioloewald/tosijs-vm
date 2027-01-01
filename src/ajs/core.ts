@@ -1,4 +1,5 @@
 /** The compiler: `transpile` turns a program into what the VM runs. */
+import { admitProgram } from '../vm/program-limits'
 import { sourceBytesOver, unknownOption } from '../vm/admission'
 import type { SeqNode } from '../builder'
 import {
@@ -117,6 +118,20 @@ function compiledWhole(
       line: caller.loc?.start.line ?? 1,
       column: caller.loc?.start.column ?? 0,
     })
+  // what the VM would refuse is said where it was written
+  try {
+    admitProgram(ast, 'transpile')
+  } catch (e) {
+    throw new TranspileError(
+      (e as Error).message,
+      {
+        line: entry.loc?.start.line ?? 1,
+        column: entry.loc?.start.column ?? 0,
+      },
+      source,
+      options.filename
+    )
+  }
   return { ast: ast as SeqNode, signature, warnings }
 }
 

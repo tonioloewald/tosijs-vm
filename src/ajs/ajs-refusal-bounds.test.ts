@@ -32,7 +32,8 @@ const upTo = (n: number, piece: string) =>
 /** Long things, each as an expression of about `n` characters, and as a name where it can be one. */
 const EXPRESSIONS: Record<string, (n: number) => string> = {
   short: () => 'o',
-  'a long name': (n) => 'k'.repeat(n),
+  // (a name of more is refused where it is read)
+  'a long name': (n) => 'k'.repeat(Math.min(n, 500)),
   'a long chain': (n) => `o${upTo(n, '.a')}`,
   'a chain of long names': (n) => `o${upTo(n, '.' + 'k'.repeat(50))}`,
   'a computed chain': (n) => `o${upTo(n, '[o]')}`,
@@ -46,16 +47,19 @@ const EXPRESSIONS: Record<string, (n: number) => string> = {
 }
 const NAMES: Record<string, (n: number) => string> = {
   short: () => 'q',
-  long: (n) => 'k'.repeat(n),
+  long: (n) => 'k'.repeat(Math.min(n, 500)),
 }
 const PATTERNS: Record<string, (n: number) => string> = {
   wide: (n) =>
     `{ ${Array.from({ length: n / 6 }, (_, i) => 'p' + i).join(', ')} }`,
   'a wide list': (n) =>
     `[${Array.from({ length: n / 6 }, (_, i) => 'p' + i).join(', ')}]`,
-  'of long names': (n) => `{ ${'k'.repeat(n / 2)}: ${'j'.repeat(n / 2)} }`,
+  'of long names': (n) =>
+    `{ ${'k'.repeat(Math.min(n / 2, 500))}: ${'j'.repeat(
+      Math.min(n / 2, 500)
+    )} }`,
   deep: () => `{ ${'a: { '.repeat(60)}b${' }'.repeat(60)} }`,
-  'with a rest': (n) => `{ ${'k'.repeat(n)}, ...rest }`,
+  'with a rest': (n) => `{ ${'k'.repeat(Math.min(n, 500))}, ...rest }`,
   'with a default': (n) => `{ a = '${'x'.repeat(n)}' }`,
 }
 
@@ -70,6 +74,7 @@ E.a ??= E
 E.a++
 delete E
 delete E.a
+Math.max(${'o, '.repeat(33)})
 void E
 throw E
 throw new Error(E)

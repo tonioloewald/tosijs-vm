@@ -515,7 +515,7 @@ describe('the heap ledger sees in-place mutation', () => {
     const ast = {
       op: 'seq',
       steps: [
-        { op: 'varSet', key: 'big', value: new Array(300_000).fill(1) },
+        { op: 'varSet', key: 'big', value: new Array(49_000).fill(1) },
         { op: 'varSet', key: 'i', value: 0 },
         {
           op: 'while',

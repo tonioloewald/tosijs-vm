@@ -47,6 +47,7 @@ import {
   admissionCases,
   admissions,
   DOOR_NAMES,
+  TOO_BIG,
   doorCases,
   doors,
   hugeRows,
@@ -720,7 +721,7 @@ for (const [engine, timeSteps, throughDoors, admitting, oneCall] of ENGINES) {
       }
       expect(slow).toEqual([])
       // apparatus: every door was asked every case, and each both answered and ran out
-      expect(rows.length).toBe(DOOR_NAMES.length * doorCases().length)
+      expect(rows.length).toBe(DOOR_NAMES.length * doorCases().length - TOO_BIG)
       for (const door of DOOR_NAMES) {
         const own = rows.filter((r) => r.name.startsWith(`${door}: `))
         expect(
@@ -1378,7 +1379,7 @@ describe('a schema given as a tosijs-schema builder is the schema it holds', () 
   })
 
   it("a sub-agent's program cannot hold one at all, and is refused", async () => {
-    // It is copied as data, and a builder is not data: never run with a schema nobody read.
+    // It is data, and a builder is not: never run with a schema nobody read.
     for (const key of ['inputSchema', 'outputSchema']) {
       const calling = JSON.parse(
         JSON.stringify(
@@ -1392,7 +1393,9 @@ describe('a schema given as a tosijs-schema builder is the schema it holds', () 
       step.agentId = { ...agent, inputSchema: undefined, [key]: contract }
       calling.inputSchema = undefined
       for (const v of [1, 'x'])
-        expect(await seen(calling, { v })).toMatch(/only data can be copied/)
+        await expect(seen(calling, { v })).rejects.toThrow(
+          /only data can be a program/
+        )
     }
   })
 

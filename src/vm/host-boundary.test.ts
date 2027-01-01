@@ -426,7 +426,7 @@ describe('a program nested deeper than the host stack', () => {
       const vm = new AgentVM({}, { coreAtoms: 'all' })
       const out = []
       for (const wrap of [(s) => ({ op: 'seq', steps: [s] }), (s) => ({ op: 'if', condition: { $expr: 'literal', value: true }, then: [s] })])
-        out.push((await vm.run(nest(3000, wrap), {}, { fuel: 1e6 })).error?.message ?? 'ran')
+        out.push((await vm.run(nest(490, wrap), {}, { fuel: 1e6 })).error?.message ?? 'ran')
       console.log(JSON.stringify(out))`
     for (const command of ['node', process.execPath]) {
       const proc = Bun.spawn(
@@ -443,7 +443,7 @@ describe('a program nested deeper than the host stack', () => {
     }
   }, 60_000)
 
-  // The copy of it was made by recursion, and Node's stack ended at about 1,300 blocks.
+  // (490 blocks are about as many as a program may have.)
   it('and so does one an agent builds and gives to agentRun', async () => {
     const dist = new URL('../../dist/ast.js', import.meta.url).pathname
     if (!(await Bun.file(dist).exists())) {
@@ -453,7 +453,7 @@ describe('a program nested deeper than the host stack', () => {
     const { ast } = transpile(`function f(kind: string) {
       let p = { op: 'return', value: { $expr: 'object', properties: [] } }
       let i = 0
-      while (i < 2500) {
+      while (i < 490) {
         i++
         p = kind == 'if'
           ? { op: 'if', condition: { $expr: 'literal', value: true }, then: [p] }

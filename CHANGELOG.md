@@ -2,6 +2,16 @@
 
 # Changelog
 
+## [Unreleased]
+
+- **BREAKING: a program has a size limit**, checked once before it runs: 50,000 parts, 1,048,576 characters, 1,000
+  levels, 32 arguments to a call and 512 characters in a name. Of 998 real programs the largest was 5 KB, 20 levels
+  deep. Past a limit `vm.run` throws, and the compiler says where. A stored program past one no longer runs. See
+  [How big a program may be](https://github.com/tonioloewald/tosijs-vm/blob/main/docs/vm-budgets.md#how-big-a-program-may-be).
+- **BREAKING: a program passed as an object, and not as JSON, is refused if one of its lists has an empty place.**
+- A program started by `agentRun` or `runCode`, or stored, costs 0.0004 fuel for each of its parts: about 0.04 for an
+  ordinary one.
+
 ## [0.1.0-rc.3]
 
 Everything below under rc.2, which was tagged and never published, and:

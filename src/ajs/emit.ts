@@ -4,6 +4,7 @@
  * Converts parsed JavaScript into Agent99's JSON AST format.
  */
 
+import { addAll } from './add-all'
 import { contractOf, type AtomContract } from './atom-contract'
 import { CORE_ATOM_INPUTS } from '../vm/core-atom-inputs'
 import {
@@ -41,6 +42,7 @@ import { AWAIT, parse } from './parse'
 import { isName, isNamePart } from './tokens'
 import type { Contracts } from './types-of'
 import { AST_VERSION, AST_VERSION_KEY } from '../vm/ast-version'
+import { MAX_ARGUMENTS } from '../vm/program-limits'
 import { GUEST_METHODS } from '../vm/guest-methods'
 import type { BaseNode } from '../builder'
 import type { ExprNode } from '../vm/runtime'
@@ -225,8 +227,8 @@ export function transformFunction(
     })
   }
 
-  steps.push(...hoisted)
-  steps.push(...bodySteps)
+  addAll(steps, hoisted)
+  addAll(steps, bodySteps)
   // An entry that falls off the end returns `{}`, as a bare `return` does (#4102, decided
   // 2026-11-14). It used to give `result: undefined` with no error, against the rule that an
   // agent returns an object. Unreachable when an earlier `return` runs; a declared result
@@ -293,7 +295,7 @@ export function transformBlock(
     const transformed = transformStatement(stmt, ctx)
     if (transformed) {
       if (Array.isArray(transformed)) {
-        steps.push(...transformed)
+        addAll(steps, transformed)
       } else {
         steps.push(transformed)
       }
@@ -693,8 +695,9 @@ function transformVarAsAssignment(
     // `var x` with no initialiser keeps the value it has: nothing to emit.
     if (!declarator.init) continue
     const name = (declarator.id as Identifier).name
-    steps.push(
-      ...[
+    addAll(
+      steps,
+      [
         transformAssignment(
           {
             type: 'AssignmentExpression',
@@ -1735,7 +1738,7 @@ function checkedHelperReturn(
   const inner = { ...ctx, returnCheck: undefined }
   const guardSteps = transformStatement(guard.body[0] as Statement, inner)
   if (guardSteps)
-    steps.push(...(Array.isArray(guardSteps) ? guardSteps : [guardSteps]))
+    addAll(steps, Array.isArray(guardSteps) ? guardSteps : [guardSteps])
   steps.push({
     op: 'return',
     value: { $expr: 'ident', name: RESULT },
@@ -2138,7 +2141,7 @@ function transformCallExpression(
           ctx.filename
         )
     })
-    const argExprs = expr.arguments.map((arg) =>
+    const argExprs = argumentsOf(expr, ctx).map((arg) =>
       expressionToValue(arg as Expression, ctx)
     )
     // (one with a default, or a `?`, may be left out at the end)
@@ -2927,35 +2930,43 @@ function desugarSpread(
   flush()
 
   // `Object.assign({}, …)` / `[].concat(…)` — the empty first receiver keeps both
-  // non-mutating, so a spread source is never written through.
-  const receiver: any = isObject
+  // non-mutating, so a spread source is never written through. A call takes only so many arguments, so a long
+  // one is several: each is given what the one before made.
+  let made: any = isObject
     ? { type: 'ObjectExpression', properties: [], ...loc }
     : { type: 'ArrayExpression', elements: [], ...loc }
-  const callee: any = isObject
-    ? {
+  const most = isObject ? MAX_ARGUMENTS - 1 : MAX_ARGUMENTS
+  for (let i = 0; i < args.length; i += most) {
+    const some = args.slice(i, i + most)
+    made = {
+      type: 'CallExpression',
+      callee: {
         type: 'MemberExpression',
-        object: id('Object'),
-        property: id('assign'),
+        object: isObject ? id('Object') : made,
+        property: id(isObject ? 'assign' : 'concat'),
         computed: false,
         optional: false,
         ...loc,
-      }
-    : {
-        type: 'MemberExpression',
-        object: receiver,
-        property: id('concat'),
-        computed: false,
-        optional: false,
-        ...loc,
-      }
+      },
+      arguments: isObject ? [made, ...some] : some,
+      optional: false,
+      ...loc,
+    }
+  }
+  return made as Expression
+}
 
-  return {
-    type: 'CallExpression',
-    callee,
-    arguments: isObject ? [receiver, ...args] : args,
-    optional: false,
-    ...loc,
-  } as unknown as Expression
+/** A call's arguments, if they are no more than one may have. */
+function argumentsOf(call: CallExpression, ctx: TransformContext) {
+  if (call.arguments.length > MAX_ARGUMENTS)
+    throw new TranspileError(
+      `A call takes at most ${MAX_ARGUMENTS} arguments, and this one has ${call.arguments.length}: ` +
+        'put them in a list, or make it several calls',
+      getLocation(call),
+      ctx.source,
+      ctx.filename
+    )
+  return call.arguments
 }
 
 /** Does this literal contain a spread that has to be desugared? */
@@ -3219,7 +3230,7 @@ function expressionToExprNode(
           $expr: 'methodCall',
           object: expressionToExprNode(member.object as Expression, ctx),
           method,
-          arguments: call.arguments.map((arg) =>
+          arguments: argumentsOf(call, ctx).map((arg) =>
             expressionToExprNode(arg as Expression, ctx)
           ),
           ...(isOptional && { optional: true }),
@@ -3274,7 +3285,7 @@ function expressionToExprNode(
         return {
           $expr: 'call',
           callee: funcName,
-          arguments: call.arguments.map((arg) =>
+          arguments: argumentsOf(call, ctx).map((arg) =>
             expressionToExprNode(arg as Expression, ctx)
           ),
         }
@@ -3756,7 +3767,7 @@ function extractCallArguments(
 
   // Otherwise, use positional args
   return {
-    args: expr.arguments.map((arg) =>
+    args: argumentsOf(expr, ctx).map((arg) =>
       expressionToValue(arg as Expression, ctx)
     ),
   }

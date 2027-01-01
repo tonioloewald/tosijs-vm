@@ -103,6 +103,8 @@ describe('structure: the producer set is enumerable, so a third cannot be missed
    * reason it is not a producer of documents.
    */
   const EXEMPT: Record<string, string> = {
+    'vm/filled-later.probe.ts':
+      "test apparatus: a caller's program, with its own version, its steps put in later",
     'vm/index-names.probe.ts':
       'test apparatus: hand-built version 1 programs, which carry no version, for doors only those have',
     'vm/runtime.ts':

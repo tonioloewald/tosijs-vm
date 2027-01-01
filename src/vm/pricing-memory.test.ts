@@ -187,7 +187,7 @@ describe('what a price costs to work out', () => {
       ],
     })
     const many = Object.fromEntries(
-      Array.from({ length: 60 }, (_, i) => ['o' + i, wide(2_000, `n${i}_`)])
+      Array.from({ length: 30 }, (_, i) => ['o' + i, wide(4_000, `n${i}_`)])
     )
     // (hand-built: a program is stored as this, and need not come from the compiler)
     const listedBy = async (
@@ -223,7 +223,7 @@ describe('what a price costs to work out', () => {
       return all.listed - nothing.listed
     }
     const o = wide(20_000)
-    expect(await listedBy(assign(Array(2_000).fill('o')), { o })).toBeLessThan(
+    expect(await listedBy(assign(Array(30).fill('o')), { o })).toBeLessThan(
       5 * 20_000
     )
     // each paid for before the next: 50 fuel is 16,666 keys, of the 120,000 they have

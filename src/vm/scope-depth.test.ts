@@ -6,7 +6,8 @@
  * 0.6 ms per fuel at 8 KB of nesting. Now each forwards straight to the context that owns it.
  * Made fast, the steps stopped yielding, and a descent through 600 nested blocks overflowed
  * Node's stack (the old slowness had hidden it); an await every STACK_BREAK_EVERY levels now
- * unwinds the chain. The compiler takes 100 levels at most, so the rest are put in by hand.
+ * unwinds the chain. The compiler takes 100 levels at most, so the rest are put in by hand, up to what
+ * a program may have: 1,000 levels, and a block is two.
  */
 import { describe, it, expect } from 'bun:test'
 import { transpile } from '../ajs/core'
@@ -38,17 +39,17 @@ const msPerFuel = async (d: number) => {
 }
 
 describe('scope depth', () => {
-  it('a step costs the same at depth 2000 as at depth 50', async () => {
+  it('a step costs the same at depth 490 as at depth 50', async () => {
     await msPerFuel(50) // warm
     const shallow = await msPerFuel(50)
-    const deep = await msPerFuel(2000)
+    const deep = await msPerFuel(490)
     // measured: equal within noise; on 0.14.4 the deep run was ~25 times slower per fuel
     expect(deep).toBeLessThan(Math.max(shallow * 4, 0.05))
   })
 
-  it('3900 nested blocks in a loop neither overflow the host stack nor are refused', async () => {
+  it('490 nested blocks in a loop neither overflow the host stack nor are refused', async () => {
     const r = await new AgentVM().run(
-      nested(3900),
+      nested(490),
       { x: 1 },
       { fuel: 3000, timeoutMs: 60_000 }
     )

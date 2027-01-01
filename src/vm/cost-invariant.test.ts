@@ -23,6 +23,7 @@
  */
 import { describe, it, expect } from 'bun:test'
 import { transpile } from '../index'
+import { runFilledLater } from './filled-later.probe'
 import { AgentVM } from './vm'
 
 const VM = new AgentVM()
@@ -474,8 +475,9 @@ describe('heap ceiling: peak live state is bounded', () => {
     for (let i = 0; i < 50; i++)
       steps.push({ op: 'varSet', key: 'buf', value: 'x'.repeat(200_000) })
     steps.push({ op: 'return', value: {} })
-    const res = await VM.run(
-      { op: 'seq', steps } as any,
+    const res = await runFilledLater(
+      VM,
+      { op: 'seq', steps },
       {},
       { fuel: 10_000_000 }
     )
@@ -533,8 +535,8 @@ describe('the §1 sweep, verified rather than assumed', () => {
   for (const method of ['concat', 'slice', 'join', 'toReversed', 'toSorted']) {
     it(`${method} charges in proportion to size`, async () => {
       const small = await withMethod(method, 1_000)
-      const large = await withMethod(method, 100_000)
-      // 100x the data must cost far more than a constant. Flat cost here would be the
+      const large = await withMethod(method, 40_000)
+      // 40x the data must cost far more than a constant. Flat cost here would be the
       // same bypass class as the jsonStringify one that shipped in 0.12.0.
       expect(
         large / small,
@@ -790,7 +792,8 @@ describe('re-walking what is already accounted', () => {
     // gets measured normally.
     const big = () =>
       new Array(300_000).fill('yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy')
-    const r = await new AgentVM().run(
+    const r = await runFilledLater(
+      new AgentVM(),
       {
         op: 'seq',
         helpers: {

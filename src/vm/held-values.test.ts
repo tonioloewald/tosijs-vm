@@ -56,9 +56,10 @@ async function refusedUnlessThereIsRoom(
   atoms: Record<string, any> = {}
 ) {
   const vm = new AgentVM(atoms, { coreAtoms: 'all' })
+  const { tooLittle = MB, ...more } = opts
   const at = (maxHeapBytes: number) =>
-    vm.run(ast, {}, { fuel: 1e6, maxHeapBytes, ...opts })
-  expect(String((await at(MB)).error?.message)).toMatch(HEAP)
+    vm.run(ast, {}, { fuel: 1e6, maxHeapBytes, ...more })
+  expect(String((await at(tooLittle as number)).error?.message)).toMatch(HEAP)
   expect((await at(room)).error).toBeUndefined()
 }
 
@@ -320,16 +321,17 @@ describe('what a host hands over', () => {
 describe('built before anything holds it', () => {
   it('a list written in one expression, many times over', async () => {
     // hand-built: the parts of an AST may be shared
-    const list = { $expr: 'array', elements: Array(20_000).fill(lit(0)) }
+    const list = { $expr: 'array', elements: Array(1_000).fill(lit(0)) }
     await refusedUnlessThereIsRoom(
       seq(
         {
           op: 'evaluate',
-          value: { $expr: 'array', elements: Array(20).fill(list) },
+          value: { $expr: 'array', elements: Array(16).fill(list) },
         },
         { op: 'return', value: { $expr: 'object', properties: [] } }
       ),
-      64 * MB
+      64 * MB,
+      { tooLittle: 100_000 }
     )
   })
 
@@ -399,12 +401,12 @@ describe('a failed step', () => {
         return 1
       },
     })
-    const r = await new AgentVM().run(
+    const run = new AgentVM().run(
       { op: 'seq', steps: [{ op: 'varSet', key: 'x', value: list }] } as any,
       {}
     )
+    await expect(run).rejects.toThrow(/accessor/)
     expect(ran).toBe(false)
-    expect(r.error).toBeDefined()
   })
 })
 
@@ -639,13 +641,13 @@ function f() {
         {},
         { fuel: 1e6, maxHeapBytes }
       )
-    // twenty lists, each holding the one before twice: a million, if it were a tree
+    // twelve lists, each holding the one before twice: 4,096, if it were a tree, of 16 bytes and more
     const shared = await run(
       `let part = []
   let i = 0
-  while (i < 20) { part = [part, part]
+  while (i < 12) { part = [part, part]
     i = i + 1 }`,
-      MB
+      60_000
     )
     expect(shared.error?.message).toBeUndefined()
     // beside the text itself, one more for the copy

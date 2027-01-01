@@ -81,7 +81,7 @@ describe('a callback parameter AJS does not pass', () => {
   })
 
   it('the message is bounded, whatever the source', () => {
-    const long = 'k'.repeat(3000)
+    const long = 'k'.repeat(500)
     for (const p of [`x, i, ${long}`, `{ ...${long} }`])
       try {
         compile(`const r = xs.map((${p}) => 1)\n return { r }`)

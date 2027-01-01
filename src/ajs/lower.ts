@@ -13,6 +13,7 @@
  *   throw new Error(m), new Set(xs)         Error(m), Set(xs)
  *   const RATE = 2 before the functions     in each function that reads it
  */
+import { addAll } from './add-all'
 
 type Node = any
 
@@ -533,16 +534,19 @@ function lowered(functions: Node[], constants: Node[]): number {
         const told = first
         // what was read before one that changes something is read before it still
         const last = first[first.length - 1] ?? -1
-        told.push(...second.filter((i) => i < last))
+        addAll(
+          told,
+          second.filter((i) => i < last)
+        )
         second = second.filter((i) => i > last)
         first = []
         if (second.length && own.some((each) => mayChange(each, 'others'))) {
-          told.push(...second)
+          addAll(told, second)
           second = []
         }
         if (reads.size)
           for (const name of assignedIn(own)) {
-            told.push(...(reads.get(name) ?? []))
+            addAll(told, reads.get(name) ?? [])
             reads.delete(name)
           }
         for (const i of told.sort((a, b) => a - b)) {
@@ -695,10 +699,12 @@ function lowered(functions: Node[], constants: Node[]): number {
             } else group.push(each)
           close()
           return value(
-            own(node, 'Object', 'assign', [
-              at(node, { type: 'ObjectExpression', properties: [] }),
-              ...parts,
-            ]),
+            at(node, {
+              type: 'ObjectExpression',
+              properties: parts.map((part) =>
+                at(part, { type: 'SpreadElement', argument: part })
+              ),
+            }),
             before,
             false,
             held
@@ -1286,7 +1292,7 @@ function lowered(functions: Node[], constants: Node[]): number {
       const reads: Node[] = []
       if (!unpack(param, id(param, name), 'let', reads)) return param
       // read as it starts, and not where a name is used: the body may change the item
-      opening.push(...reads)
+      addAll(opening, reads)
       return id(param, name)
     })
     if (body.type === 'BlockStatement') {
@@ -1346,12 +1352,14 @@ function lowered(functions: Node[], constants: Node[]): number {
             }
             // (`init` is lowered, and not to be again)
             if (unpack(each.id, source, node.kind, reads)) {
-              out.push(...own, ...reads.flatMap(statement))
+              addAll(out, own)
+              addAll(out, reads.flatMap(statement))
               continue
             }
           }
           if (source !== init) own.pop()
-          out.push(...own, {
+          addAll(out, own)
+          out.push({
             ...node,
             declarations: [{ ...each, init }],
           })

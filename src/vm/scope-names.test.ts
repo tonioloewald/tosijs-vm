@@ -191,15 +191,20 @@ describe("a trace's copies of the steps count against the heap ceiling", () => {
   })
 
   it('many steps with many fields are refused', async () => {
-    const steps = Array.from({ length: 40 }, () => ({
+    const steps = Array.from({ length: 10 }, () => ({
       op: 'varSet',
       key: 'x',
       value: 1,
       ...many(4000),
     }))
-    const r = await run(looped(steps, 1), { trace: true })
+    const r = await run(looped(steps, 1), {
+      trace: true,
+      maxHeapBytes: 1 << 18,
+    })
     expect(String(r.error?.message)).toMatch(HEAP)
-    expect((await run(looped(steps, 1))).error).toBeUndefined()
+    expect(
+      (await run(looped(steps, 1), { maxHeapBytes: 1 << 18 })).error
+    ).toBeUndefined()
   })
 
   // hand-built: transpile() gives each block a scope of its own

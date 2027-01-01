@@ -4,6 +4,7 @@
  * They compile here, in the host, and hand the VM what the compiler wrote: the VM takes no source.
  */
 
+import { addAll } from './add-all'
 import { AgentVM, type AgentVMOptions } from '../vm/vm'
 import { ATOM_CAPABILITY } from '../vm/atom-capabilities'
 import {
@@ -305,7 +306,7 @@ function parseSnippet(whole: string): { source: string; parsed: Parsed } {
   const { imports, rest: code } = withoutImports(whole)
   const made = parseStatements(code)
   const { source, parsed } = made
-  parsed.imports.push(...movedBy(source.indexOf('\n') + 1, imports))
+  addAll(parsed.imports, movedBy(source.indexOf('\n') + 1, imports))
   return made
 }
 function parseStatements(code: string): { source: string; parsed: Parsed } {
@@ -678,7 +679,7 @@ export async function SafeFunction(options: SafeFunctionOptions): Promise<
   const { imports, rest } = withoutImports(body)
   const source = `${head}${rest}\n}`
   const parsed = parse(source)
-  parsed.imports.push(...movedBy(head.length, imports))
+  addAll(parsed.imports, movedBy(head.length, imports))
   const [fn, more] = parsed.ast.body as any[]
   if (more || fn.end !== source.length)
     throw parsed.errorAt(source.length, "Unexpected '}'")

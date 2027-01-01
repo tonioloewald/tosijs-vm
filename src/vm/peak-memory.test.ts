@@ -54,12 +54,12 @@ const ROWS: Record<string, [source: string, text: string, times: number]> = {
     `'"' + '\\\\"'.repeat(1.7e6 * share)`,
     5,
   ],
-  'Object.assign from one object, two hundred times': [
+  'Object.assign from one object, thirty times': [
     `function f({ times }) {
       const pairs = times.map((i) => [i, i])
       const from = Object.fromEntries(pairs)
       try { Object.assign({}, ${'from, '.repeat(
-        200
+        30
       )} {}) } catch (e) { return { refused: 1 } }
       return { refused: 0 }
     }`,

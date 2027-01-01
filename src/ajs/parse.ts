@@ -10,6 +10,7 @@
  * - It reads each token once and never tries a second reading (`tokens.ts`), and it is as deep as
  *   `MAX_DEPTH` at most.
  */
+import { addAll } from './add-all'
 import type { Program } from 'acorn'
 import { checkScopes } from './scopes'
 import { SyntaxError } from './types'
@@ -457,7 +458,8 @@ export function parse(
         declaration.start
       )
     types.set(declaration.name, declaration)
-    written.push(declaration.type, ...declaration.extends)
+    written.push(declaration.type)
+    addAll(written, declaration.extends)
   }
 
   /** `type A = …` or `interface A { … }`: leaves nothing in the tree. */
@@ -963,7 +965,7 @@ export function parse(
 
   const takeTypeArguments = () => {
     take()
-    written.push(...typeArguments())
+    addAll(written, typeArguments())
   }
 
   const postfix = (): any => {

@@ -23,6 +23,7 @@ import { transpile } from '../ajs/core'
 import { AgentVM, defineAtom } from './ast'
 import { createProcedureStore, type ProcedureStore } from './procedure-store'
 import { PACE_TAG, withinPace } from './pace-verdict.probe'
+import { runFilledLater } from './filled-later.probe'
 
 /** What a unit of fuel may buy, in microseconds of the host. */
 const US_PER_FUEL = 100
@@ -122,7 +123,8 @@ describe('a host atom cannot change a guest Set: it receives a copy (0.14.5, M1)
 
 describe('what a run costs is what fuel says (R1)', () => {
   it(`fresh wrappers over one large array cost what fuel says${PACE_TAG}`, async () => {
-    const big = Array.from({ length: 300_000 }, (_, i) => i)
+    // as big as a program may be
+    const big = Array.from({ length: 49_000 }, (_, i) => i)
     // The best of three: a busy machine is not the price. A run that freezes the array is slow
     // every time. It was held to 1.5 s, which GitHub's runner took once with nothing wrong.
     let usPerFuel = Infinity
@@ -169,7 +171,7 @@ describe('what a run costs is what fuel says (R1)', () => {
           steps: [
             { op: 'return', value: { ok: { $expr: 'literal', value: 1 } } },
           ],
-          pad: '0'.repeat(50_000).split(''),
+          pad: '0'.repeat(49_000).split(''),
         }
         returned.push(ast)
         return ast
@@ -194,7 +196,7 @@ describe('what a run costs is what fuel says (R1)', () => {
     for (const ast of returned) expect(Object.isFrozen(ast.pad)).toBe(false)
   })
 
-  it('running a stored procedure again walks nothing', async () => {
+  it('running a stored procedure again only looks at how big it is', async () => {
     const procedures = createProcedureStore()
     const token = await procedures.put(
       {
@@ -222,8 +224,8 @@ describe('what a run costs is what fuel says (R1)', () => {
       ).fuelUsed
     const one = await fuelFor(1)
     const five = await fuelFor(5)
-    // Four more agentRun calls cost a few fuel, not 4 × 20 more for a walk.
-    expect(five - one).toBeLessThan(40)
+    // Each is looked at twice where it comes in, at 0.0004 a part of its 40,000, and by nothing else.
+    expect(five - one).toBeLessThan(4 * 2 * 40_100 * 0.0004 + 8)
   })
 })
 
@@ -246,14 +248,16 @@ describe('a v1 literal is copied, and the copy is paid for (re-review 3)', () =>
 
   it('the charge grows with what is copied', async () => {
     const small = (
-      await new AgentVM({}, { coreAtoms: 'all' }).run(
+      await runFilledLater(
+        new AgentVM({}, { coreAtoms: 'all' }),
         v1(1),
         {},
         { fuel: 100_000 }
       )
     ).fuelUsed
     const large = (
-      await new AgentVM({}, { coreAtoms: 'all' }).run(
+      await runFilledLater(
+        new AgentVM({}, { coreAtoms: 'all' }),
         v1(100_000),
         {},
         { fuel: 100_000 }
@@ -261,7 +265,8 @@ describe('a v1 literal is copied, and the copy is paid for (re-review 3)', () =>
     ).fuelUsed
     // Measured: about 0.3 and 140 (16 bytes a container, 8 a slot, as the heap counts them).
     expect(large - small).toBeGreaterThan(100)
-    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
+    const r = await runFilledLater(
+      new AgentVM({}, { coreAtoms: 'all' }),
       v1(100_000),
       {},
       { fuel: 5 }
@@ -317,13 +322,14 @@ describe('every copy of AST data is charged as it is built (re-review 4)', () =>
         {},
         { fuel: 100_000, maxHeapBytes: 4 * 1024 * 1024 }
       )
-      expect(String(r.error?.message)).toMatch(/Heap limit exceeded/)
+      expect(String(r.error?.message)).toMatch(/more than 50000 parts/)
       // Measured: under 20 ms. Uncharged, 2^21 leaves were built first: seconds and GBs.
       expect(performance.now() - t).toBeLessThan(2000)
     })
 
   it('a 1.1M-number v1 literal is copied, not refused (b)', async () => {
-    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
+    const r = await runFilledLater(
+      new AgentVM({}, { coreAtoms: 'all' }),
       {
         op: 'seq',
         steps: [
@@ -356,7 +362,8 @@ describe('every copy of AST data is charged as it is built (re-review 4)', () =>
 
   it('literals that share one large array are each charged, and refused at the ceiling (c)', async () => {
     const shared = Array.from({ length: 100_000 }, () => [])
-    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
+    const r = await runFilledLater(
+      new AgentVM({}, { coreAtoms: 'all' }),
       {
         op: 'seq',
         steps: Array.from({ length: 60 }, (_, i) => ({
@@ -377,7 +384,8 @@ describe('every copy of AST data is charged as it is built (re-review 4)', () =>
     // 3M references to one []: the printers' units counted it as ~30 MB, under the 64 MB
     // default, so it was copied (1.4 GB of RSS) and refused only at the bind.
     const empty: unknown[] = []
-    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
+    const r = await runFilledLater(
+      new AgentVM({}, { coreAtoms: 'all' }),
       {
         op: 'seq',
         steps: [
@@ -401,7 +409,8 @@ describe('every copy of AST data is charged as it is built (re-review 4)', () =>
   it('evaluating a bare array costs fuel that grows with it (d)', async () => {
     const fuel = async (n: number) =>
       (
-        await new AgentVM({}, { coreAtoms: 'all' }).run(
+        await runFilledLater(
+          new AgentVM({}, { coreAtoms: 'all' }),
           {
             $ajs: 2,
             op: 'seq',

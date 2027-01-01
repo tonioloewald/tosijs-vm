@@ -63,6 +63,7 @@ import {
   astVersionOf,
   AST_VERSION_LEGACY,
 } from './ast-version'
+import { MAX_ARGUMENTS, MAX_NAME } from './program-limits'
 import { FORBIDDEN_KEYS_SET } from '../forbidden-keys'
 
 /**
@@ -2078,7 +2079,7 @@ export function quoted(x: unknown): string {
  * string), and interpolated into a message, the same (0.14.4 security review). The message
  * names the type only, never the value.
  */
-function astName(x: unknown, what: string): string {
+function astName(x: unknown, what: string, most = MAX_NAME): string {
   if (typeof x !== 'string')
     throw new AgentError(
       `${what} must be a string, got ${
@@ -2086,14 +2087,20 @@ function astName(x: unknown, what: string): string {
       }`,
       'expr'
     )
+  if (x.length > most)
+    throw new AgentError(
+      `${what} is ${x.length} characters long, and ${most} is the most`,
+      'expr'
+    )
   return x
 }
 
 /**
- * Throws if the property name is forbidden for security reasons, or is not a string.
+ * Throws if the property name is forbidden for security reasons, or is not a string, or is longer than `most`:
+ * a key is data and may be long, and a name the program gives a variable may not.
  */
-function assertSafeProperty(prop: string): void {
-  astName(prop, 'A name or key')
+function assertSafeProperty(prop: string, most = Infinity): void {
+  astName(prop, 'A name or key', most)
   if (FORBIDDEN_PROPERTIES.has(prop)) {
     throw new Error(`Security Error: Access to '${prop}' is forbidden`)
   }
@@ -2752,7 +2759,7 @@ export function setGuestKey(
 ): void {
   // A string or a number: an object key was converted (`['__proto__']` became `__proto__`).
   if (typeof key !== 'string' && typeof key !== 'number')
-    astName(key, 'An object key')
+    astName(key, 'An object key', Infinity)
   if (key === '__proto__') refuseProtoKey()
   obj[key] = value
 }
@@ -2977,23 +2984,11 @@ function astList(list: unknown): unknown[] {
   throw new Error('An AST field that must hold an array does not')
 }
 
-/**
- * What `take` makes of each item of an AST's list of arguments or properties. Nobody charges for its length, so a gap is refused where it
- * is met: what is read is then no more than what the program holds.
- */
-const WHOLE_LISTS = new WeakSet<object>()
+/** What `take` makes of each argument of a call. (`checkAstVersion` has refused a program with more, or with a gap.) */
 function callItems(list: unknown, take: (x: unknown) => unknown): unknown[] {
-  const out: unknown[] = []
-  const items = astList(list)
-  // (looked at each time, 50,000 arguments in a loop took three times as long; a few are as quick to look at)
-  if (items.length > 16 && WHOLE_LISTS.has(items)) return items.map(take)
-  for (let i = 0; i < items.length; i++) {
-    if (!Object.hasOwn(items, i))
-      throw new Error('A list of arguments or properties in an AST has a gap')
-    out.push(take(ownDataValue(items, i)))
-  }
-  if (items.length > 16) WHOLE_LISTS.add(items)
-  return out
+  if (astList(list).length > MAX_ARGUMENTS)
+    throw new Error(`A call takes at most ${MAX_ARGUMENTS} arguments`)
+  return (list as unknown[]).map(take)
 }
 
 /** An AST array's elements, none of them an accessor. A hole is `undefined`. */
@@ -6202,6 +6197,12 @@ function stepFuel(ctx: RuntimeContext, op: string): Charge {
   }
 }
 
+const ADMIT_PART_STEPS = 20
+/** A program started inside a run is looked at in the run's time: about 25 ns a part. */
+function payToAdmit(ctx: RuntimeContext, parts: number, op: string): void {
+  stepFuel(ctx, op)(parts * ADMIT_PART_STEPS)
+}
+
 /** The VM-implemented string methods (`string-methods.ts`), metered against this run. */
 function vmStringMethod(
   ctx: RuntimeContext,
@@ -7412,7 +7413,7 @@ function setStateVar(
   op: string,
   opts?: { alias?: boolean; owner?: Record<string, any> }
 ): boolean {
-  assertSafeProperty(key)
+  assertSafeProperty(key, MAX_NAME)
   // `owner`: the scope object that holds the binding (`varAssign`), charged to ITS ledger.
   const target = opts?.owner ?? ctx.state
   // THE const rule, at the one place every scope write passes: a write may not land on a
@@ -7875,12 +7876,7 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
       return ownItems(node.elements, (el) => evaluateExpr(el as ExprNode, ctx))
 
     case 'object': {
-      const tables = indexNamesBytes(
-        callItems(
-          node.properties,
-          (p) => (p as { key: string }).key
-        ) as string[]
-      )
+      const tables = indexNamesBytes(node.properties.map((p) => p.key))
       allocate(
         ctx,
         objectBytes(node.properties.length) +
@@ -7962,7 +7958,7 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
         return SHORT_CIRCUIT
 
       const method = node.method
-      assertSafeProperty(method)
+      assertSafeProperty(method, MAX_NAME)
 
       // Defense in depth: only standard built-in methods may be invoked. See
       // SAFE_METHOD_NAMES — this rejects call/apply/bind and any non-standard
@@ -9216,7 +9212,7 @@ export function defineAtom<I extends Record<string, any>, O = any>(
         // 4. Result - always set if step.result is specified (even for undefined values), unless
         // the step failed: what a failed step returns is not a result.
         if (step.result && !ctx.error) {
-          assertSafeProperty(step.result) // an atom result bound to __proto__/constructor would corrupt the scope
+          assertSafeProperty(step.result, MAX_NAME) // an atom result bound to __proto__/constructor would corrupt the scope
           if (step.resultConst && own(ctx.state, step.result)) {
             throw new Error(
               `Cannot redeclare variable '${quoted(step.result)}' as const`
@@ -9822,7 +9818,7 @@ export const varSet = defineAtom(
   s.object({ key: s.string, value: s.any }),
   undefined,
   async ({ key, value }, ctx) => {
-    assertSafeProperty(key) // a variable named __proto__/constructor would mutate the scope object's prototype
+    assertSafeProperty(key, MAX_NAME) // a variable named __proto__/constructor would mutate the scope object's prototype
     const v = resolveValue(value, ctx)
     if (!setStateVar(ctx, key, v, 'varSet')) return undefined
   },
@@ -9857,7 +9853,7 @@ export const varAssign = defineAtom(
   s.object({ key: s.string, value: s.any }),
   undefined,
   async ({ key, value }, ctx) => {
-    assertSafeProperty(key)
+    assertSafeProperty(key, MAX_NAME)
     const owner = ownerOf(ctx, key) // the const check is setStateVar's, on this same owner
     const v = resolveValue(value, ctx)
     if (!setStateVar(ctx, key, v, 'varAssign', { owner })) return undefined
@@ -9870,7 +9866,7 @@ export const constSet = defineAtom(
   s.object({ key: s.string, value: s.any }),
   undefined,
   async ({ key, value }, ctx) => {
-    assertSafeProperty(key)
+    assertSafeProperty(key, MAX_NAME)
     // Redeclaration is an error in the SAME scope only. `key in ctx.state` walked the scope
     // chain, so any OUTER binding — an imported argument included — made a block-level
     // `const` impossible: `Eval` code declaring `const total` failed whenever the caller
@@ -10751,7 +10747,7 @@ export const pick = defineAtom(
     // every place it stood in, and charged nothing for that.
     if (Array.isArray(resolvedKeys))
       for (const k of resolvedKeys)
-        if (typeof k !== 'string') astName(k, "pick's key")
+        if (typeof k !== 'string') astName(k, "pick's key", Infinity)
     // `pick` builds one property per key: bounded by the KEY LIST, charged before (I1).
     allowPriced(
       ctx,
@@ -10776,7 +10772,7 @@ export const pick = defineAtom(
           setGuestKey(res, k, guestMember(resolvedObj, k))
           continue
         }
-        astName(k, "pick's key")
+        astName(k, "pick's key", Infinity)
         const d = Object.getOwnPropertyDescriptor(resolvedObj ?? {}, k)
         if (d && 'value' in d && typeof d.value !== 'function')
           setGuestKey(res, k, d.value)
@@ -11909,7 +11905,8 @@ export const agentRun = defineAtom(
         // Already gated inside resolveProcedureToken — repeated so the rule stays mechanical:
         // EVERY execution of a non-literal AST is immediately preceded by the gate on it.
         // `ast-version-boundaries.test.ts` checks exactly that, and cannot see through calls.
-        checkAstVersion(ast, 'agentRun')
+        // (twice: it was looked at when it was resolved, too)
+        payToAdmit(ctx, 2 * checkAstVersion(ast, 'agentRun'), 'agentRun')
         childCtx.astVersion = astVersionOf(ast) ?? AST_VERSION_LEGACY
         // ITS helpers, not the caller's: the spread handed a sub-agent the caller's local
         // functions, so a call by name ran the caller's body, or missed its own.
@@ -11966,7 +11963,7 @@ export const agentRun = defineAtom(
         // The INLINE route — guest-supplied, no capability required. The first fix for the
         // 0.14.0 review's M3 gated only the token route and missed this one, which was the
         // review's own repro (0.14.0 re-review, M-1).
-        checkAstVersion(resolvedId, 'agentRun')
+        payToAdmit(ctx, checkAstVersion(resolvedId, 'agentRun'), 'agentRun')
         childCtx.astVersion = astVersionOf(resolvedId) ?? AST_VERSION_LEGACY
         childCtx.helpers = (resolvedId as any).helpers // its own (see above)
         // (one written in a version 1 step is the host's, and not a value; any other is a copy, in flight)
@@ -12196,7 +12193,7 @@ export const runCode = defineAtom(
     // Version BEFORE shape, as in AgentVM.run: a newer format should report its version, not
     // "must be a seq node". And the host's transpiler may be a different tjs-lang than this
     // VM — producer/interpreter version skew is exactly what the field exists to refuse.
-    checkAstVersion(ast, 'runCode')
+    payToAdmit(ctx, checkAstVersion(ast, 'runCode'), 'runCode')
     if (ast.op !== 'seq') {
       throw new Error('Transpiled code must be a seq node')
     }
@@ -12853,7 +12850,11 @@ export const storeProcedure = defineAtom(
     // than only at execution is the point — storing an AST this build cannot run defers the
     // failure to whoever resolves the token later, which is someone who did not write it and
     // has no context for the error. Fail at the door instead.
-    checkAstVersion(resolvedAst, 'storeProcedure')
+    payToAdmit(
+      ctx,
+      checkAstVersion(resolvedAst, 'storeProcedure'),
+      'storeProcedure'
+    )
     // The guest's own limits: each may only LOWER the store's ceiling (until 0.14.4 the guest's
     // maxSize WAS the limit, and its ttl was kept as given).
     const ttlMs = procedureLimit('ttl', resolveValue(ttl, ctx))

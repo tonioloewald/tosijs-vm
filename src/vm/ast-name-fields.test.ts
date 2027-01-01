@@ -73,7 +73,7 @@ const program = (child: string) =>
   transpile(`function f() {
   let d = ['xxxxxxxx']
   let i = 0
-  while (i < 24) { d = [d, d]; i = i + 1 }
+  while (i < 13) { d = [d, d]; i = i + 1 }
   const child = ${child}
   const r = agentRun({ agentId: child, input: {} })
   return { r }
@@ -89,7 +89,7 @@ describe('every name field of a guest-built AST takes only a string', () => {
         { fuel: 1000, maxHeapBytes: 4 * 1024 * 1024 }
       )
       expect(String(r.error?.message)).toMatch(why)
-      // Measured: a few ms. Converted, 2^24 paths: seconds and GBs.
+      // (13 levels is as many as a program may hold: dag-slots.test.ts has deeper ones put in later)
       expect(performance.now() - t).toBeLessThan(1000)
     })
 })

@@ -186,9 +186,9 @@ it('a list that has no room for it is left as it was', async () => {
 
 /**
  * A program can come as an object and not as JSON, from a worker or a browser's database, and its own lists can then
- * have gaps. The compiler writes none, so these are built by hand. Each makes `x`, for a program of either version.
+ * have gaps. The compiler writes none, so these are built by hand, and no program that has one runs.
  */
-describe("a gap in a program's own lists is filled as well, or refused in a call", () => {
+describe('a program with a gap in one of its own lists is refused', () => {
   const gaps = (...items: unknown[]) => {
     const list: unknown[] = []
     items.forEach((x, i) => (list[i * 2 + 1] = x))
@@ -229,65 +229,13 @@ describe("a gap in a program's own lists is filled as well, or refused in a call
       { op: 'push', list: 'x', item: gaps(num(1)) },
     ],
   }
-  const ident = { $expr: 'ident', name: 'x' }
-  const names = (of: unknown) => ({
-    $expr: 'member',
-    object: {
-      $expr: 'methodCall',
-      object: { $expr: 'ident', name: 'Object' },
-      method: 'keys',
-      arguments: [of],
-    },
-    property: 'length',
-  })
-  const END = [
-    { op: 'varSet', key: 'names', value: names(ident) },
-    {
-      op: 'varSet',
-      key: 'inner',
-      value: {
-        $expr: 'conditional',
-        test: call({ $expr: 'ident', name: 'Array' }, 'isArray', [
-          { $expr: 'member', object: ident, property: '0' },
-        ]),
-        consequent: names({ $expr: 'member', object: ident, property: '0' }),
-        alternate: num(2),
-      },
-    },
-    {
-      op: 'varSet',
-      key: 'size',
-      value: { $expr: 'member', object: ident, property: 'length' },
-    },
-    {
-      op: 'return',
-      schema: {
-        type: 'object',
-        properties: { names: {}, size: {}, inner: {} },
-      },
-    },
-  ]
   for (const version of [1, 2])
-    for (const [row, steps] of Object.entries(ROWS)) {
-      // (version 2 refuses a list as a literal)
-      if (version === 2 && row === 'a literal') continue
+    for (const [row, steps] of Object.entries(ROWS))
       it(`${row}, in version ${version}`, async () => {
-        const ast = { $ajs: version, op: 'seq', steps: [...steps, ...END] }
-        const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
-          ast as any,
-          {}
-        )
-        // (a call has no gaps to fill: nothing has charged for how long its list says it is)
-        if (/what \w+ is given/.test(row)) {
-          expect(r.error?.message).toMatch(/list of arguments.* has a gap/)
-          return
-        }
-        expect(r.error?.message).toBeUndefined()
-        const { names, size, inner } = r.result as any
-        expect(size).toBeGreaterThan(1)
-        expect({ names, inner }).toEqual({ names: size, inner: 2 })
+        const ast: any = { $ajs: version, op: 'seq', steps }
+        const run = new AgentVM({}, { coreAtoms: 'all' }).run(ast, {})
+        await expect(run).rejects.toThrow(/a list with an empty place/)
       })
-    }
 })
 
 /**
@@ -311,7 +259,10 @@ describe('every place that could make a gap says why it does not', () => {
     'runtime.ts › admitIoInputSchema › map':
       "a host's schema, when it defines an atom",
     'runtime.ts › bindAll › delete': 'a name of a scope',
-    'runtime.ts › callItems › map': 'a list that was seen to have none',
+    'runtime.ts › callItems › map':
+      'a program, which was refused if it had one',
+    'runtime.ts › evaluateCallable › map':
+      'the names of an object node, to price them',
     'runtime.ts › clear › this.length =': 'emptied',
     'runtime.ts › defineAtom › holding.length =': 'emptied',
     'runtime.ts › digestHex › map': OURS,

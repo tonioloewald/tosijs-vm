@@ -176,6 +176,11 @@ const PRICES: Record<string, Row> = {
     args: (n) => ({ a: upTo(n) }),
     count: (n) => n * STEP,
   },
+  'runtime.ts › ADMIT_PART_STEPS': {
+    body: "const r = agentRun({ agentId: { $ajs: 2, op: 'seq', steps: [], more: a }, input: {} }); return { n: 1 }",
+    args: (n) => ({ a: upTo(n) }),
+    count: (n) => n * STEP,
+  },
   'runtime.ts › SORT_ITEM_STEPS': {
     body: 'const y = a.toSorted((v, w) => v - w); return { n: 1 }',
     args: (n) => ({ a: upTo(n) }),
@@ -474,6 +479,11 @@ const NOT_PRICES: Record<string, string> = {
   'string-methods.ts › UNICODE_TEXT_MAX': 'a limit',
   'string-methods.ts › MARK_RUN_MAX': 'a limit',
   'vm.ts › MIN_DEFAULT_RUN_TIMEOUT_MS': 'a time',
+  'program-limits.ts › MAX_ARGUMENTS': 'a limit',
+  'program-limits.ts › MAX_NAME': 'a limit',
+  'program-limits.ts › MAX_PROGRAM_CHARACTERS': 'a limit',
+  'program-limits.ts › MAX_PROGRAM_DEPTH': 'a limit',
+  'program-limits.ts › MAX_PROGRAM_PARTS': 'a limit',
   'vm.ts › DEFAULT_ARGS_MAX_BYTES': 'a limit',
   'vm.ts › MAX_VALIDATION_PATHS': 'a limit',
   'vm.ts › MAX_VALIDATION_STEPS': 'a limit',

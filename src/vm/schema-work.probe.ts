@@ -11,6 +11,7 @@
  * Every row REPEATS its kind of work, so that what is measured is that work and not the row's
  * one-off setup, and is read several times, the quickest kept.
  */
+import { admitProgram } from './program-limits'
 import { ownPeak } from './own-peak.probe'
 import { checkSchema, stripToSchema, type Work } from './schema-check'
 import { AgentVM } from './ast'
@@ -768,14 +769,14 @@ export function doorCases(): Array<{
             items: {
               type: 'object',
               anyOf: [
-                ...times(200, () => ({ required: [flat('r'.repeat(16_000))] })),
+                ...times(60, () => ({ required: [flat('r'.repeat(16_000))] })),
                 {},
               ],
             },
           },
         },
       },
-      value: { t: times(250, () => ({ a: 1 })) },
+      value: { t: times(800, () => ({ a: 1 })) },
     },
     {
       name: 'numbers far apart in size',
@@ -810,13 +811,25 @@ export function doorCases(): Array<{
   ]
 }
 
-/** Every case through every door, the quickest of three readings. */
+/** Three schemas are more than a program may hold (`program-limits.ts`): they come as arguments alone. */
+const isTooBig = (ast: unknown): boolean => {
+  try {
+    admitProgram(ast, 'here')
+    return false
+  } catch {
+    return true
+  }
+}
+export const TOO_BIG = 3 * 3
+
+/** Every case through every door a program can bring it to, the quickest of three readings. */
 export async function doors(fuel: number): Promise<Reading[]> {
   const out: Reading[] = []
   const vm = new AgentVM({}, { coreAtoms: 'all' })
   for (const c of doorCases())
     for (const [door, make] of Object.entries(DOORS)) {
       const { ast, args } = make(c.schema, c.value)
+      if (isTooBig(ast)) continue
       let ms = Infinity
       let r: any
       for (let i = 0; i < 3; i++) {

@@ -130,7 +130,7 @@ describe('delete and void', () => {
   })
 
   it('the message is bounded, whatever the source', () => {
-    const long = 'k'.repeat(3000)
+    const long = 'k'.repeat(500)
     for (const s of [
       `delete o.${long}`,
       `delete o['${long}']`,

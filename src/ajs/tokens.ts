@@ -6,6 +6,7 @@
  * takes is in proportion to its length whatever it says.
  */
 
+import { MAX_NAME } from '../vm/program-limits'
 import { NAME_LATER_HEX, NAME_START_HEX } from './identifier-ranges'
 
 export type TokenKind =
@@ -383,6 +384,14 @@ export function tokenize(source: string): Tokens {
         if (!next || !isNamePart(next)) break
         end += next.length
       }
+      // (a few characters are left for the number the compiler may put after one)
+      if (end - i > MAX_NAME - 12)
+        throw new TokenError(
+          `This name is ${end - i} characters long, and ${
+            MAX_NAME - 12
+          } is the most`,
+          i
+        )
       push('name', i, end)
       continue
     }

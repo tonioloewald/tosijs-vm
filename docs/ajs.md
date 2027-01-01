@@ -111,6 +111,11 @@ const { result } = await Eval({
 - `transpile` and `SafeFunction` take `libraries` too. An error in one names the library and its own line.
 - Libraries are the host's, and `maxSourceBytes` doesn't count them: give only source you trust.
 
+## How big it can be
+
+A call takes at most 32 arguments, a name has at most 500 characters, and a chain of `+` at most about 990 terms. The
+rest is in [How big a program may be](vm-budgets.md#how-big-a-program-may-be).
+
 ## What differs from TypeScript
 
 - **What a `catch` gives is the error's message**, a string. `e.message` is that too; it has no `stack`. Put in an

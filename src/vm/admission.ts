@@ -197,7 +197,7 @@ export function unknownOption(
     o && o !== Object.prototype && ++depth <= 64;
     o = Object.getPrototypeOf(o)
   )
-    names.push(...Object.keys(o))
+    for (const name of Object.keys(o)) names.push(name)
   const key = names.find((n) => !known.includes(n))
   if (key === undefined) return undefined
   const name = key.slice(0, 64)

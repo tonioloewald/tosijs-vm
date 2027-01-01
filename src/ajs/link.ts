@@ -12,6 +12,7 @@
  * - A place in a library is a line `LINES` times the file's number further on, so what comes after this step reports
  *   an error as in one file, and `placed` says which file it is in.
  */
+import { addAll } from './add-all'
 import { namedArrows } from './source'
 import { TranspileError } from './types'
 import { parse, type Parsed, type TypeNode } from './parse'
@@ -337,7 +338,7 @@ export function link(
     ;(node.type === 'FunctionDeclaration' ? functions : constants).push(item)
     readValues(file, [node], item.uses)
     const own = annotationsIn(node)
-    written.push(...own)
+    addAll(written, own)
     readTypes(file, own, item.uses)
   }
 
@@ -477,7 +478,7 @@ function childrenOf(node: Node): Node[] {
   for (const key in node) {
     if (SKIPPED.has(key)) continue
     const child = node[key]
-    if (Array.isArray(child)) out.push(...child.filter(isNode))
+    if (Array.isArray(child)) addAll(out, child.filter(isNode))
     else if (isNode(child)) out.push(child)
   }
   return out
@@ -506,7 +507,7 @@ function annotationsIn(root: Node): TypeNode[] {
     const node = stack.pop()
     if (node.typeAnnotation) out.push(node.typeAnnotation)
     if (node.returnType) out.push(node.returnType)
-    stack.push(...childrenOf(node))
+    addAll(stack, childrenOf(node))
   }
   return out
 }
@@ -527,12 +528,15 @@ function eachType(
     seen.add(type)
     if (type.kind === 'name') {
       tell(type)
-      stack.push(...type.args)
+      addAll(stack, type.args)
     } else if (type.kind === 'array') stack.push(type.of)
     else if (type.kind === 'union' || type.kind === 'intersection')
-      stack.push(...type.of)
+      addAll(stack, type.of)
     else if (type.kind === 'object') {
-      stack.push(...type.members.map((each) => each.type))
+      addAll(
+        stack,
+        type.members.map((each) => each.type)
+      )
       if (type.index) stack.push(type.index)
     }
   }
@@ -588,7 +592,7 @@ function freeIn(nodes: Node[], tell: (id: Node, parent?: Node) => void): void {
     while (stack.length) {
       const n = stack.pop()
       if (n.type === 'VariableDeclaration' && n.kind === 'var')
-        out.push(...namesOf(n.declarations.map((d: Node) => d.id)))
+        addAll(out, namesOf(n.declarations.map((d: Node) => d.id)))
       for (const each of childrenOf(n)) if (!isFunction(each)) stack.push(each)
     }
     return out

@@ -54,6 +54,30 @@ Every option is set per run, in the third argument to `vm.run`.
 | `quotaUsed` | a fresh counter per run | **The counter `quotas` counts against.** A quota counts calls within one run, so an agent that can start a nested run gets a fresh allowance there. To hold a cap across nested runs, pass the same `quotaUsed` object to each. It is trusted host state: never build it from anything a guest can write. |
 | `costOverrides` | each atom's own `cost` | **The fuel price of an atom** (`{ httpFetch: 5 }`). |
 
+### How big a program may be
+
+These are fixed. They are far past what people write: of 998 programs in our documentation and tests, the largest was
+5 KB and 20 levels deep, with at most 3 arguments to a call. They are checked once, before the program runs, wherever it
+comes in: `vm.run`, `agentRun`, `runCode`, `storeProcedure` and a stored procedure's token.
+
+| Limit | |
+|---|---|
+| Parts: every object, list, text and number in the program | 50,000 |
+| Characters, in its texts and keys together | 1,048,576 |
+| Levels of objects and lists inside each other | 1,000 |
+| Arguments to one call | 32 |
+| Characters in the name of a variable, a function or a method | 512 |
+
+- `a + b + c…` is as deep as it is long, and so is `else if`, two levels at a time: about 990 terms, or 490 branches.
+  Use `reduce`, `join` or a lookup in an object.
+- A list written in the program may have as many items as the program has parts. Data belongs in an argument, which has
+  `argsMaxBytes`.
+- A key is data, not a name, so it may be longer.
+- A program is data: one that has a list with an empty place, an accessor or a cycle is refused.
+- The compiler says all of this where you wrote it. It allows a name 500 characters, and keeps 12 for the number it may
+  put after one.
+- A program started inside a run pays for the check: 0.0004 fuel a part.
+
 `maxSourceBytes` belongs to the parser, not the run. `Eval` and `SafeFunction` apply it at 8KB
 by default (as do the `runCode` and `transpileCode` atoms, through the run option); `transpile` applies it only when you pass it
 (`transpile(source, { maxSourceBytes })`), so set it wherever the source comes from someone else.
