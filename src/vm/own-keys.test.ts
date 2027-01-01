@@ -106,6 +106,10 @@ const ALLOWED: Record<string, { n: number; why: string }> = {
   'src/vm/vm.ts › AgentVM › Object.values': { n: 2, why: HOST },
   'src/vm/vm.ts › targetAtoms › Object.values': { n: 1, why: HOST },
   'src/vm/vm.ts › run › Object.values': { n: 2, why: OURS },
+  'src/vm/program-limits.ts › inheritsData › Reflect.ownKeys': {
+    n: 1,
+    why: "the fields of a prototype: a host's class, since nothing a program makes or is given has one",
+  },
   'src/vm/schema-check.ts › ownKeys › Object.getOwnPropertyNames': {
     n: 1,
     why: 'a list: its keys are its indexes, one after another, and `length`',

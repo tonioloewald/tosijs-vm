@@ -432,6 +432,8 @@ const PRICES: Record<string, Row> = {
 const NOT_PRICES: Record<string, string> = {
   'runtime.ts › WIDE_KEYS': 'a limit',
   'admission.ts › MAX_TIMER_MS': 'a limit',
+  'admission.ts › MAX_SCHEMA_SIZE': 'a limit',
+  'admission.ts › MAX_SCHEMA_DEPTH': 'a limit',
   'admission.ts › DEFAULT_MAX_SOURCE_BYTES': 'a limit',
   'ast-version.ts › AST_VERSION': 'a version',
   'ast-version.ts › BUILDER_AST_VERSION': 'a version',
@@ -479,6 +481,7 @@ const NOT_PRICES: Record<string, string> = {
   'string-methods.ts › UNICODE_TEXT_MAX': 'a limit',
   'string-methods.ts › MARK_RUN_MAX': 'a limit',
   'vm.ts › MIN_DEFAULT_RUN_TIMEOUT_MS': 'a time',
+  'program-limits.ts › MAX_CLASSES': 'a limit',
   'program-limits.ts › MAX_ARGUMENTS': 'a limit',
   'program-limits.ts › MAX_NAME': 'a limit',
   'program-limits.ts › MAX_PROGRAM_CHARACTERS': 'a limit',

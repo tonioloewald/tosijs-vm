@@ -470,6 +470,20 @@ describe('maxDepth: how deep a value may nest at every door (owner, 2026-12-08: 
     const ok: any = await Eval({ code, context: { d: deep } })
     expect(ok?.error).toBeUndefined()
   })
+
+  it('and the schema limits', async () => {
+    const { Eval, SafeFunction } = await import('../ajs/eval')
+    for (const option of ['maxSchemaSize', 'maxSchemaDepth']) {
+      const code =
+        "return Schema.isValid({}, { type: 'object', properties: { a: { type: 'array', items: { type: 'string' } } } })"
+      const limit = { [option]: 1 }
+      const viaEval: any = await Eval({ code, ...limit })
+      expect(String(viaEval.error?.message)).toContain(`${option}: 2`)
+      const fn = await SafeFunction({ body: code, params: [], ...limit })
+      expect(String((await fn()).error?.message)).toContain(`${option}: 2`)
+    }
+  })
+
   it('an invalid maxDepth is refused before the run', async () => {
     for (const maxDepth of [-1, 'x', NaN, 0, 1.5]) {
       const r = await new AgentVM({}, { coreAtoms: 'all' }).run(

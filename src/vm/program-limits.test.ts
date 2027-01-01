@@ -10,9 +10,12 @@
 import { describe, it, expect } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { transpile } from '../ajs/core'
 import { AgentVM } from './vm'
+import { checkProgram } from './ast-version'
+import { PACE_TAG, withinPace } from './pace-verdict.probe'
 import { createProcedureStore } from './procedure-store'
 import {
   admitProgram,
@@ -32,6 +35,8 @@ const program = (more: object, ...steps: unknown[]): any => ({
   steps: [...steps, END],
   ...more,
 })
+const keyed = (n: number) =>
+  Object.fromEntries(Array.from({ length: n }, (_, i) => ['k' + i, 0]))
 const deep = (levels: number): unknown => {
   let value: unknown = []
   for (let i = 1; i < levels; i++) value = [value]
@@ -136,6 +141,80 @@ it('one that holds itself is refused, and an accessor is refused and not run', a
   expect(read).toBe(0)
 })
 
+it('nothing but a method is read from a prototype', async () => {
+  let read = 0
+  const list: unknown[] = []
+  Object.defineProperty(list, 0, { enumerable: true, get: () => ++read })
+  const inherited = program({}, { op: 'varSet', key: 'x', value: list })
+  class Steps extends Array {}
+  class Point {
+    x = 1
+    norm() {}
+  }
+  for (const each of [
+    Object.create(inherited),
+    program({ more: Object.create({ op: 'seq' }) }),
+    program({ more: new Map() }),
+  ])
+    await expect(vm.run(each, {})).rejects.toThrow(/inherits data/)
+  expect(read).toBe(0)
+  // made with no prototype, or in another realm
+  const other = runInNewContext(`(${JSON.stringify(program({}))})`)
+  for (const each of [
+    Object.assign(Object.create(null), program({})),
+    other,
+    program({ more: new Date() }),
+    program({ more: new Point() }),
+    program({ more: Steps.from([1]) }),
+  ])
+    checkProgram(each)
+})
+
+it('a host can ask without running it', () => {
+  checkProgram(program({}))
+  for (const [, refused, why] of Object.values(LIMITS))
+    expect(() => checkProgram(refused)).toThrow(why)
+})
+
+describe(`one that is refused has paid for the look${PACE_TAG}`, () => {
+  // 300 places that share a list of 300: refused, caught, and given again
+  const CALLS: Record<string, string> = {
+    agentRun: 'agentRun({ agentId: given, input: {} })',
+    'agentRun, by a token': "agentRun({ agentId: 'proc_x', input: {} })",
+    storeProcedure: 'storeProcedure({ ast: given })',
+    runCode: "runCode({ code: 'x', args: {} })",
+  }
+  for (const [name, call] of Object.entries(CALLS))
+    for (const shape of ['lists', 'objects'])
+      it(`${name}, of ${shape}`, async () => {
+        const part = shape === 'lists' ? Array(300).fill(0) : keyed(300)
+        const given = program({ more: Array(300).fill(part) })
+        const { ast } = transpile(`function f({ given }) {
+          let n = 0
+          while (true) { try { const r = ${call} } catch (e) { n = n + 1 } }
+          return { n }
+        }`)
+        let us = Infinity
+        for (let i = 0; i < 3 && !withinPace(us, 100); i++) {
+          const t = performance.now()
+          const r = await vm.run(
+            { ...ast, inputSchema: undefined } as any,
+            { given },
+            {
+              fuel: 2_000,
+              capabilities: {
+                code: { transpile: () => given },
+                procedures: { ...createProcedureStore(), get: () => given },
+              } as any,
+            }
+          )
+          expect(r.error?.message).toBe('Out of Fuel')
+          us = Math.min(us, ((performance.now() - t) * 1000) / r.fuelUsed)
+        }
+        expect({ us, ok: withinPace(us, 100) }).toMatchObject({ ok: true })
+      })
+})
+
 describe('a name a program writes', () => {
   const ident = (name: string) => ({ $expr: 'ident', name })
   const NAMES: Record<string, (name: string) => unknown[]> = {
@@ -160,6 +239,31 @@ describe('a name a program writes', () => {
         /513 characters long, and 512 is the most/
       )
     })
+  it('a method: one too long is refused for its length, and not looked up', async () => {
+    const at = async (method: string) =>
+      (
+        await vm.run(
+          program(
+            {},
+            {
+              op: 'varSet',
+              key: 'x',
+              value: {
+                $expr: 'methodCall',
+                object: { $expr: 'literal', value: 'a' },
+                method,
+                arguments: [],
+              },
+            }
+          ),
+          {}
+        )
+      ).error?.message
+    expect(await at('n'.repeat(MAX_NAME + 1))).toMatch(
+      /513 characters long, and 512 is the most/
+    )
+    expect(await at('n'.repeat(MAX_NAME))).not.toMatch(/characters long/)
+  })
   it('a key is data, and may be longer', async () => {
     const key = 'https://example.com/' + 'k'.repeat(2000)
     const { ast } = transpile(

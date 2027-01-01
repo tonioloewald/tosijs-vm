@@ -799,7 +799,7 @@ describe('reading a schema is paid for, once, by whoever has it read', () => {
   ): Promise<number> => {
     const ast = { ...transpile(source).ast, inputSchema: undefined, ...more }
     const r = await new AstVM({}, { coreAtoms: 'all' }).run(ast as any, args, {
-      maxSchemaSize: 1e6,
+      maxSchemaSize: 1e5,
       fuel: 10_000,
       capabilities: { llm: { predict: async () => 'x' } } as any,
     })
@@ -1007,7 +1007,7 @@ describe('reading a schema is paid for, once, by whoever has it read', () => {
       expect(said.length).toBeLessThan(400)
       if (more) expect(await run(over, more)).toBe('ok')
       // and a host may ask for less
-      expect(await run(fits, { maxSchemaSize: 0 })).toMatch(/maxSchemaSize/)
+      expect(await run(fits, { maxSchemaSize: 1 })).toMatch(/maxSchemaSize/)
     }
   })
 
@@ -1097,10 +1097,76 @@ describe('reading a schema is paid for, once, by whoever has it read', () => {
         ])
     }
     // one that means nothing is refused, and is not "no limit"
-    for (const bad of [0, 1.5, NaN, Infinity, 1_001, '9'])
-      expect(await run(ast, { a: [] }, { maxSchemaDepth: bad })).toMatch(
-        /Invalid run option maxSchemaDepth/
+    for (const [option, over] of [
+      ['maxSchemaDepth', 1_001],
+      ['maxSchemaSize', 100_001],
+    ] as const)
+      for (const bad of [0, 1.5, NaN, Infinity, over, '9'])
+        expect(await run(ast, { a: [] }, { [option]: bad })).toMatch(
+          new RegExp(`Invalid run option ${option}`)
+        )
+  })
+
+  it('what the error suggests may be done, and where nothing may it says so', async () => {
+    const { ast } = transpile(
+      'function f({ sc }) { const r = Schema.isValid(1, sc)\n return { r } }'
+    )
+    const program: any = { ...ast, inputSchema: undefined }
+    const said = async (n: number, deep: number, options: object) => {
+      let sc: Json = { enum: Array(n).fill(1) }
+      for (let i = 0; i < deep; i++) sc = { items: sc }
+      const r = await new AstVM({}, { coreAtoms: 'all' }).run(
+        program,
+        { sc },
+        { fuel: 1e5, ...options }
       )
+      return r.error?.message
+    }
+    expect(await said(70_000, 0, { maxSchemaSize: 60_000 })).toMatch(
+      /maxSchemaSize: 100000 /
+    )
+    expect(await said(100_001, 0, { maxSchemaSize: 100_000 })).toMatch(
+      /No run may allow more/
+    )
+    expect(await said(1, 700, { maxSchemaDepth: 600 })).toMatch(
+      /maxSchemaDepth: 1000 /
+    )
+  })
+
+  it('one that holds itself ends at once, whatever the run allows', async () => {
+    const SCHEMAS: Record<string, string> = {
+      'an object': 'const a = {}\n a.x = a',
+      'a list': 'const a = []\n a.push(a)',
+      'a wide object':
+        'const a = {}\n for (let i = 0; i < 300; i++) { a[`k${i}`] = a }',
+      'a wide list':
+        'const a = []\n for (let i = 0; i < 300; i++) { a.push(a) }',
+    }
+    for (const [name, make] of Object.entries(SCHEMAS))
+      for (const call of [
+        'Schema.isValid(1, a)',
+        'Schema.union([a, a])',
+        'Schema.array(a)',
+        'filter(1, a)',
+      ])
+        for (const fuel of [200, 1e6, Infinity]) {
+          const { ast } = transpile(
+            `function f() { ${make}\n const r = ${call}\n return { n: 1 } }`
+          )
+          const t = performance.now()
+          const r = await new AstVM({}, { coreAtoms: 'all' }).run(
+            ast,
+            {},
+            { fuel, maxSchemaSize: 100_000, maxSchemaDepth: 1_000 }
+          )
+          expect([name, call, r.error?.message]).toEqual([
+            name,
+            call,
+            expect.stringMatching(/schema|Out of Fuel|cycl/i),
+          ])
+          // measured: under 15 ms
+          expect(performance.now() - t).toBeLessThan(1_000)
+        }
   })
 
   it('every call in the VM that reads one says who pays', () => {

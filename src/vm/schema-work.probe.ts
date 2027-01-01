@@ -917,7 +917,7 @@ export function admissionCases(): Array<{
     },
     {
       name: 'a union of one such schema, many times',
-      body: 'n = Schema.union(sc).anyOf.length',
+      body: caught('n = Schema.union(sc).anyOf.length'),
       sc: Object.values(at(200, sharedSchema())),
     },
     {
@@ -974,7 +974,7 @@ export async function admissions(fuel: number): Promise<Reading[]> {
   const cases = admissionCases().flatMap((c) => [
     { ...c, limits: {} },
     // as a host may allow: what it costs is then all that stops it
-    { ...c, name: `${c.name}, allowed`, limits: { maxSchemaSize: 1e9 } },
+    { ...c, name: `${c.name}, allowed`, limits: { maxSchemaSize: 1e5 } },
   ])
   for (const { name, before = '', body, sc, limits } of cases) {
     const ast = {

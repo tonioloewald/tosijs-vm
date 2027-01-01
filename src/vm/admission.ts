@@ -70,7 +70,7 @@ export interface RunOptions {
   maxSourceBytes?: number // Ceiling on SOURCE passed as a string (default DEFAULT_MAX_SOURCE_BYTES; 0/Infinity disable — trusted source only). For guest-built source (runCode/transpileCode) it can only LOWER the cap — see guestSourceCap
   maxHeapBytes?: number // Ceiling on bytes held live in guest scope (default MAX_HEAP_BYTES, 24MB). Fuel bounds work; this bounds peak memory.
   maxDepth?: number // Nested containers allowed in a value at every door: a capability's input and return, the run's arguments, result and trace (default 2,000, under what Node's serializers can handle)
-  maxSchemaSize?: number // Keys and list items in one schema, everywhere a part of it is used (default 10,000)
+  maxSchemaSize?: number // Keys and list items in one schema, everywhere a part of it is used (default 10,000; at most 100,000)
   maxSchemaDepth?: number // Schemas inside each other (default 32; at most 1,000)
 }
 
@@ -113,6 +113,10 @@ export const RUN_OPTION_KINDS: {
   signal: 'opaque',
   context: 'opaque',
 }
+
+/** The most a host may allow. Without an end a schema that holds itself has none, and it is read by recursion. */
+export const MAX_SCHEMA_SIZE = 100_000
+export const MAX_SCHEMA_DEPTH = 1000
 
 /**
  * A run's options as ADMITTED: every value read ONCE from the caller's object, checked, and
@@ -253,14 +257,19 @@ export function admitRunOptions(
         return `Invalid run option maxDepth: ${describe(
           v
         )} — it must be a whole number of levels, at least 1 (or Infinity)`
-      // (a schema is read by recursion)
+      const most =
+        name === 'maxSchemaSize'
+          ? MAX_SCHEMA_SIZE
+          : name === 'maxSchemaDepth'
+          ? MAX_SCHEMA_DEPTH
+          : undefined
       if (
-        name === 'maxSchemaDepth' &&
-        !(Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 1000)
+        most !== undefined &&
+        !(Number.isInteger(v) && (v as number) >= 1 && (v as number) <= most)
       )
-        return `Invalid run option maxSchemaDepth: ${describe(
+        return `Invalid run option ${name}: ${describe(
           v
-        )} — it must be a whole number of levels, from 1 to 1,000`
+        )} — it must be a whole number, from 1 to ${most}`
       out[name] = v
       continue
     }

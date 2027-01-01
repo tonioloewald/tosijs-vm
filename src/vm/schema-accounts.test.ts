@@ -22,7 +22,7 @@ const returning = (more: Json): any => ({
 })
 
 /** As a host sets it for schemas this large: these rows are about what reading them costs. */
-const maxSchemaSize = 1e6
+const maxSchemaSize = 1e5
 
 describe('a version 1 return pays for the names it reads', () => {
   const fuelFor = async (n: number, filter: boolean) => {

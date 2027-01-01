@@ -6,9 +6,11 @@
 
 - **BREAKING: a program has a size limit**, checked once before it runs: 50,000 parts, 1,048,576 characters, 1,000
   levels, 32 arguments to a call and 512 characters in a name. Of 998 real programs the largest was 5 KB, 20 levels
-  deep. Past a limit `vm.run` throws, and the compiler says where. A stored program past one no longer runs. See
+  deep. Past a limit `vm.run` throws, and the compiler says where. A stored program past one no longer runs:
+  `checkProgram(program)`, which is new, says so without running it. See
   [How big a program may be](https://github.com/tonioloewald/tosijs-vm/blob/main/docs/vm-budgets.md#how-big-a-program-may-be).
-- **BREAKING: a program passed as an object, and not as JSON, is refused if one of its lists has an empty place.**
+- **BREAKING: a program passed as an object, and not as JSON, is refused if one of its lists has an empty place, or if
+  an object in it inherits anything but methods.**
 - **BREAKING: a schema may nest 32 deep, not 64, and every key in it counts towards the 10,000 it may have**, one set to
   `undefined` too. The run options `maxSchemaDepth` and `maxSchemaSize` set other limits, and the error names them.
   `Eval` and `SafeFunction` take both.

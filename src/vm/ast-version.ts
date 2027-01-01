@@ -189,8 +189,20 @@ export function astVersionProblem(ast: unknown): string | null {
  * The program's limits are asked for here too, once it is known to be one this build can read (`program-limits.ts`).
  * Gives the number of its parts.
  */
-export function checkAstVersion(ast: unknown, where: string): number {
+export function checkAstVersion(
+  ast: unknown,
+  where: string,
+  pay?: (parts: number) => void
+): number {
   const problem = astVersionProblem(ast)
   if (problem) throw new Error(`${where}: ${problem}`)
-  return admitProgram(ast, where)
+  return admitProgram(ast, where, pay)
+}
+
+/**
+ * Throws if `vm.run` would refuse this program before running it: a newer format, one past a limit, or not plain data.
+ * For a host that takes programs in, or has stored some.
+ */
+export function checkProgram(program: unknown): void {
+  checkAstVersion(program, 'checkProgram')
 }

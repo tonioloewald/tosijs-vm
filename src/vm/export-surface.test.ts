@@ -41,6 +41,7 @@ const PUBLIC = {
     'admitTools',
     'allocate',
     'atomsOfCapability',
+    'checkProgram',
     'coreAtoms',
     'createChildScope',
     'createProcedureStore',
@@ -155,7 +156,7 @@ describe("the VM's public surface", () => {
 
   it('the list is the size it was reviewed at', () => {
     // 161 before there was a list (tjs-lang). A number, so that growth is seen as growth.
-    expect(PUBLIC.values.length + PUBLIC.types.length).toBe(58)
+    expect(PUBLIC.values.length + PUBLIC.types.length).toBe(59)
     expect([...PUBLIC.values].sort()).toEqual(PUBLIC.values)
     expect([...PUBLIC.types].sort()).toEqual(PUBLIC.types)
   })

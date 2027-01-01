@@ -64,6 +64,7 @@ import {
   AST_VERSION_LEGACY,
 } from './ast-version'
 import { MAX_ARGUMENTS, MAX_NAME } from './program-limits'
+import { MAX_SCHEMA_DEPTH, MAX_SCHEMA_SIZE } from './admission'
 import { FORBIDDEN_KEYS_SET } from '../forbidden-keys'
 
 /**
@@ -739,7 +740,9 @@ export async function resolveProcedureToken(
   token: string,
   op: string,
   /** the call's signal when a run makes it (agentRun); none from vm.run, before any run */
-  call?: CapabilityCall
+  call?: CapabilityCall,
+  /** told of its parts as they are looked at, when a run pays for that */
+  pay?: (parts: number) => void
 ): Promise<any> {
   // A token is a short id ('proc_' and a UUID from createProcedureStore). A guest's string of
   // any length used to reach the host's store as a key (an 8 MB key, 20 times, for 1634 fuel).
@@ -755,7 +758,7 @@ export async function resolveProcedureToken(
   // BOUNDARY: a stored AST re-enters the system here, so the version gate applies. This is
   // how `agentRun` receives an AST — it resolves a token and hands the result to `seq`,
   // never passing through `AgentVM.run()`. See checkAstVersion in ./ast-version.
-  checkAstVersion(ast, 'resolveProcedureToken')
+  checkAstVersion(ast, 'resolveProcedureToken', pay)
   // Neither frozen nor walked: nothing the VM gives an agent is a reference into an AST
   // (astData, resolveValue), so no run can change it, whatever the store returns.
   return ast
@@ -5202,18 +5205,23 @@ export const DEFAULT_MAX_SCHEMA_DEPTH = 32
 const refuseLarge = (pay: SchemaReader, op: string): never =>
   refuseSize(
     `more than ${pay.maxSize} keys and items`,
-    `maxSchemaSize: ${2 * pay.maxSize}`,
+    pay.maxSize < MAX_SCHEMA_SIZE &&
+      `maxSchemaSize: ${Math.min(2 * pay.maxSize, MAX_SCHEMA_SIZE)}`,
     op
   )
 const refuseDeep = (pay: SchemaReader, op: string): never =>
   refuseSize(
     `schemas nested more than ${pay.maxDepth} deep`,
-    `maxSchemaDepth: ${2 * pay.maxDepth}`,
+    pay.maxDepth < MAX_SCHEMA_DEPTH &&
+      `maxSchemaDepth: ${Math.min(2 * pay.maxDepth, MAX_SCHEMA_DEPTH)}`,
     op
   )
-function refuseSize(what: string, option: string, op: string): never {
+function refuseSize(what: string, option: string | false, op: string): never {
   throw new AgentError(
-    `This schema has ${what}. To allow more, the host sets a run option, such as vm.run(program, args, { ${option} }). ` +
+    `This schema has ${what}. ` +
+      (option
+        ? `To allow more, the host sets a run option, such as vm.run(program, args, { ${option} }). `
+        : 'No run may allow more. ') +
       'Something very large or complex is better checked by a capability of your own.',
     op
   )
@@ -6114,24 +6122,29 @@ function admittedSchema(x: unknown, op: string, pay: SchemaReader): any {
 }
 
 /**
- * Refuses a schema, or an example of one, that has too many keys and items, having read few more than it may have.
- * Only that is paid for here: one that passes pays when it is read to be used.
+ * Refuses a schema, or an example of one, that is too large or too deep, before anything is measured or built from it.
+ * It is paid for as it is read, since it may hold itself. One that passes gets that back: it pays when it is read to be
+ * used.
  */
-function refuseLargeSchema(x: unknown, pay: SchemaReader, op: string): void {
-  const left = [x]
+function refuseLargeSchema(x: unknown, ctx: RuntimeContext, op: string): void {
+  const before = ctx.fuel?.current
+  const pay = schemaReader(ctx.fuel, op, ctx)
+  // a schema inside another is two holders down, as in `properties: { a: … }`
+  const deepest = 2 * pay.maxDepth + 4
   let size = 0
-  while (left.length > 0) {
-    const each = left.pop()
-    if (each === null || typeof each !== 'object') continue
+  const look = (each: unknown, depth: number): void => {
+    if (each === null || typeof each !== 'object') return
+    if (depth > deepest) refuseDeep(pay, op)
     const keys = Array.isArray(each) ? undefined : Object.keys(each)
     const more = keys ? keys.length : (each as unknown[]).length
-    if ((size += more) > pay.maxSize) {
-      pay.read(keys ? size : size - more)
-      refuseLarge(pay, op)
-    }
-    if (keys) for (const k of keys) left.push(ownDataValue(each, k))
-    else for (const item of each as unknown[]) left.push(item)
+    if (keys) pay.read(more)
+    if ((size += more) > pay.maxSize) refuseLarge(pay, op)
+    if (!keys) pay.read(more)
+    if (keys) for (const k of keys) look(ownDataValue(each, k), depth + 1)
+    else for (const item of each as unknown[]) look(item, depth + 1)
   }
+  look(x, 0)
+  if (ctx.fuel && before !== undefined) ctx.fuel.current = before
 }
 
 /** The guest Schema namespace's methods: arguments admitted, results plain JSON built only from
@@ -6142,9 +6155,8 @@ function vmSchemaMethod(
   args: any[]
 ): unknown {
   const op = `Schema.${method}`
+  refuseLargeSchema(method === 'isValid' ? args[1] : args, ctx, op)
   const pay = schemaReader(ctx.fuel, op, ctx) // one for the call, however many schemas it is given
-  // before anything is measured or built from it
-  refuseLargeSchema(method === 'isValid' ? args[1] : args, pay, op)
   // Per method (fourteenth/fifteenth re-review M1): a constructor's result mirrors its
   // arguments' tree (a copy, plus the wrapping keywords); `isValid` allocates only the admitted
   // copy of its SCHEMA — charging 32× its data refused ordinary 2MB payloads.
@@ -6265,8 +6277,9 @@ function stepFuel(ctx: RuntimeContext, op: string): Charge {
 
 const ADMIT_PART_STEPS = 20
 /** A program started inside a run is looked at in the run's time: about 25 ns a part. */
-function payToAdmit(ctx: RuntimeContext, parts: number, op: string): void {
-  stepFuel(ctx, op)(parts * ADMIT_PART_STEPS)
+function payToAdmit(ctx: RuntimeContext, op: string): (parts: number) => void {
+  const pay = stepFuel(ctx, op)
+  return (parts) => pay(parts * ADMIT_PART_STEPS)
 }
 
 /** The VM-implemented string methods (`string-methods.ts`), metered against this run. */
@@ -11939,7 +11952,8 @@ export const agentRun = defineAtom(
         ctx.capabilities,
         resolvedId,
         'agentRun',
-        { signal: ctx.signal }
+        { signal: ctx.signal },
+        payToAdmit(ctx, 'agentRun')
       )
 
       // Execute the AST using the seq atom (recursive execution)
@@ -11971,8 +11985,7 @@ export const agentRun = defineAtom(
         // Already gated inside resolveProcedureToken — repeated so the rule stays mechanical:
         // EVERY execution of a non-literal AST is immediately preceded by the gate on it.
         // `ast-version-boundaries.test.ts` checks exactly that, and cannot see through calls.
-        // (twice: it was looked at when it was resolved, too)
-        payToAdmit(ctx, 2 * checkAstVersion(ast, 'agentRun'), 'agentRun')
+        checkAstVersion(ast, 'agentRun', payToAdmit(ctx, 'agentRun'))
         childCtx.astVersion = astVersionOf(ast) ?? AST_VERSION_LEGACY
         // ITS helpers, not the caller's: the spread handed a sub-agent the caller's local
         // functions, so a call by name ran the caller's body, or missed its own.
@@ -12029,7 +12042,7 @@ export const agentRun = defineAtom(
         // The INLINE route — guest-supplied, no capability required. The first fix for the
         // 0.14.0 review's M3 gated only the token route and missed this one, which was the
         // review's own repro (0.14.0 re-review, M-1).
-        payToAdmit(ctx, checkAstVersion(resolvedId, 'agentRun'), 'agentRun')
+        checkAstVersion(resolvedId, 'agentRun', payToAdmit(ctx, 'agentRun'))
         childCtx.astVersion = astVersionOf(resolvedId) ?? AST_VERSION_LEGACY
         childCtx.helpers = (resolvedId as any).helpers // its own (see above)
         // (one written in a version 1 step is the host's, and not a value; any other is a copy, in flight)
@@ -12259,7 +12272,7 @@ export const runCode = defineAtom(
     // Version BEFORE shape, as in AgentVM.run: a newer format should report its version, not
     // "must be a seq node". And the host's transpiler may be a different tjs-lang than this
     // VM — producer/interpreter version skew is exactly what the field exists to refuse.
-    payToAdmit(ctx, checkAstVersion(ast, 'runCode'), 'runCode')
+    checkAstVersion(ast, 'runCode', payToAdmit(ctx, 'runCode'))
     if (ast.op !== 'seq') {
       throw new Error('Transpiled code must be a seq node')
     }
@@ -12916,10 +12929,10 @@ export const storeProcedure = defineAtom(
     // than only at execution is the point — storing an AST this build cannot run defers the
     // failure to whoever resolves the token later, which is someone who did not write it and
     // has no context for the error. Fail at the door instead.
-    payToAdmit(
-      ctx,
-      checkAstVersion(resolvedAst, 'storeProcedure'),
-      'storeProcedure'
+    checkAstVersion(
+      resolvedAst,
+      'storeProcedure',
+      payToAdmit(ctx, 'storeProcedure')
     )
     // The guest's own limits: each may only LOWER the store's ceiling (until 0.14.4 the guest's
     // maxSize WAS the limit, and its ttl was kept as given).

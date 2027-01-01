@@ -23,6 +23,7 @@
 export { AgentVM, DEFAULT_ARGS_MAX_BYTES, ARG_BYTES_PER_FUEL } from './vm'
 export type { AgentVMOptions } from './vm'
 export type { RunOptions } from './admission'
+export { checkProgram } from './ast-version'
 export {
   AgentError,
   isAgentError,

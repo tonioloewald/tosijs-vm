@@ -30,8 +30,41 @@ const isArguments = (key: string, holder: any) =>
     ? holder.$expr !== undefined
     : key === 'args' && (holder.op === 'callLocal' || holder.op === 'Error')
 
-/** Refuse a program past a limit, or one that isn't plain data. Gives the number of its parts, for what a look costs. */
-export function admitProgram(program: unknown, where: string): number {
+/**
+ * Whether anything but a method could be read from it that isn't its own. A program a host passes as an object may hold
+ * a date, or an instance of a class, as data. The last prototype is skipped, and a list's last two: they are the
+ * language's, of whatever realm.
+ */
+const inheritsData = (holder: object): boolean => {
+  const chain: object[] = []
+  for (
+    let above = Object.getPrototypeOf(holder);
+    above !== null;
+    above = Object.getPrototypeOf(above)
+  ) {
+    if (chain.length > MAX_CLASSES) return true
+    chain.push(above)
+  }
+  const most = chain.length - (Array.isArray(holder) ? 2 : 1)
+  for (let i = 0; i < most; i++)
+    for (const key of Reflect.ownKeys(chain[i])) {
+      const { value } = Object.getOwnPropertyDescriptor(chain[i], key)!
+      if (typeof value !== 'function' && typeof key === 'string') return true
+    }
+  return false
+}
+/** How far a class may be from its first: one that extends another, and so on. */
+const MAX_CLASSES = 10
+
+/**
+ * Refuse a program past a limit, or one that isn't plain data. Gives the number of its parts. `pay` is told of them as
+ * they are read, so that one that is refused has paid too.
+ */
+export function admitProgram(
+  program: unknown,
+  where: string,
+  pay?: (parts: number) => void
+): number {
   const refuse = (why: string): never => {
     throw new Error(`${where}: this program ${why}`)
   }
@@ -42,10 +75,12 @@ export function admitProgram(program: unknown, where: string): number {
     if (characters > MAX_PROGRAM_CHARACTERS)
       refuse(`has more than ${MAX_PROGRAM_CHARACTERS} characters of text`)
   }
-  const count = (more: number) => {
+  /** `listed`: they have been, and cost that much whatever comes of it */
+  const count = (more: number, listed: boolean) => {
     parts += more
-    if (parts > MAX_PROGRAM_PARTS)
-      refuse(`has more than ${MAX_PROGRAM_PARTS} parts`)
+    const isOver = parts > MAX_PROGRAM_PARTS
+    if (listed || !isOver) pay?.(more)
+    if (isOver) refuse(`has more than ${MAX_PROGRAM_PARTS} parts`)
   }
   let level: object[] = []
   const take = (holder: object, key: string | number, next: object[]) => {
@@ -69,18 +104,22 @@ export function admitProgram(program: unknown, where: string): number {
   for (let depth = 1; level.length > 0; depth++) {
     if (depth > MAX_PROGRAM_DEPTH)
       refuse(
-        `is more than ${MAX_PROGRAM_DEPTH} levels deep, or holds itself. A long chain of + or else if is as deep as it is long`
+        `is more than ${MAX_PROGRAM_DEPTH} levels deep, or holds itself. A long chain of + or else if is as deep as it is long, and its schemas count`
       )
     const next: object[] = []
     for (const holder of level) {
+      if (inheritsData(holder))
+        refuse(
+          'holds an object that inherits data: only its own fields can be a program'
+        )
       if (Array.isArray(holder)) {
         // its length is counted before any of it is read
-        count(holder.length)
+        count(holder.length, false)
         for (let i = 0; i < holder.length; i++) take(holder, i, next)
         continue
       }
       const keys = Object.keys(holder)
-      count(keys.length)
+      count(keys.length, true)
       for (const key of keys) {
         spell(key)
         take(holder, key, next)
