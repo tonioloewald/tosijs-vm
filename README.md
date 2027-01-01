@@ -29,7 +29,8 @@ const { result, error, fuelUsed } = await Eval({
 ```
 
 The program is [a subset of TypeScript](https://vm.tosijs.net/ajs/). What it takes is checked before it runs,
-and what it returns before you see it.
+and what it returns before you see it. It can `import` from
+[libraries you give it](https://vm.tosijs.net/ajs/#libraries).
 
 To compile once and run often, or to run somewhere that holds no parser, take the two steps apart:
 

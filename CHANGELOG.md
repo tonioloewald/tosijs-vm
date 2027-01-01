@@ -2,7 +2,7 @@
 
 # Changelog
 
-## [Unreleased]
+## [0.1.0-rc.2]
 
 - **Libraries: `import { withVat } from 'money'`.** `Eval`, `SafeFunction` and `transpile` take
   `libraries: { money: '…source…' }`. What the program uses is copied into it when it is compiled, so the stored format
