@@ -22,6 +22,7 @@
  * needs a charge (`allocate`, `stepFuel` or `chargeForText` in runtime.ts), not an exemption.
  */
 import { describe, it, expect } from 'bun:test'
+import { transpile } from '../index'
 import { AgentVM } from './vm'
 
 const VM = new AgentVM()
@@ -653,6 +654,27 @@ describe('re-walking what is already accounted', () => {
     expect(r.error?.message ?? 'ok').toBe('ok')
     return (r as any).fuelUsed as number
   }
+
+  it('a write to a list by index costs the same however long the list is', async () => {
+    const fuel = async (n: number) => {
+      const { ast } = transpile(
+        `function f() { const xs = Array.from({ length: ${n} }); for (let i = 0; i < 100; i++) { xs[i] = i } return { n: xs.length } }`
+      )
+      const r = await new AgentVM().run(ast, {}, { fuel: 1e6 })
+      expect(r.result).toEqual({ n })
+      // (the list itself is paid for)
+      return r.fuelUsed
+    }
+    const alone = async (n: number) => {
+      const { ast } = transpile(
+        `function f() { const xs = Array.from({ length: ${n} }); return { n: xs.length } }`
+      )
+      return (await new AgentVM().run(ast, {}, { fuel: 1e6 })).fuelUsed
+    }
+    const short = (await fuel(100)) - (await alone(100))
+    const long = (await fuel(20000)) - (await alone(20000))
+    expect(long).toBeLessThan(short * 1.2)
+  })
 
   it('reduce with a growing accumulator costs LINEAR fuel', async () => {
     const a = await reduceFuel(1000)

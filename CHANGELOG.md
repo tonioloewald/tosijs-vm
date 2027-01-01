@@ -11,6 +11,8 @@
   one.
 - **A helper can be given by name as a callback**: `items.map(total)`, `xs.sort(byPrice)`. A helper that takes two
   parameters gets the index too, as in JavaScript.
+- **`xs[i] = v` costs the same however long the list is.** It cost as much as the whole list, so setting 1,000 items
+  took 8,400 fuel. It takes about 600 now.
 - `flatMap` with an index takes a callback that is only a call to a helper. It was refused.
 
 ## [0.1.0-rc.1]

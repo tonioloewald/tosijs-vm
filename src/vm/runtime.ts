@@ -3896,6 +3896,12 @@ const KEYS_ALL: WorkFn = (_r, a, pay) => {
   }
   return 0
 }
+/**
+ * What `Object.assign` looks at. Not at a list it writes into: an index needs no search, and the slots it gains
+ * are charged by `chargeAssign`. `xs[i] = v` cost as much as the whole list.
+ */
+const intoArgs = (a: unknown[]): unknown[] =>
+  Array.isArray(a[0]) ? a.slice(1) : a
 /** Scans (or moves) its receiver's elements. */
 const SCAN_R = (r: unknown): number => lengthOf(r)
 
@@ -4572,8 +4578,8 @@ const SIGS: Record<string, Record<string, Sig>> = {
     assign: {
       args: ['objOrArr'],
       rest: 'objOrArr',
-      bound: (_r, a, _ctx, part) => mergedBytes(a, part) + 64,
-      work: KEYS_ALL,
+      bound: (_r, a, _ctx, part) => mergedBytes(intoArgs(a), part) + 64,
+      work: (r, a, pay) => KEYS_ALL(r, intoArgs(a), pay),
     },
     fromEntries: {
       args: ['entries'],
