@@ -6,11 +6,13 @@
 
 Everything below under rc.2, which was tagged and never published, and:
 
-- **Security: the memory limit held too little on Node.** Writing one item far past the end of a long list
-  (`xs[xs.length + 1100] = 1`) made the engine keep the whole list as a table: a program given 8,000 fuel or more could
-  hold 164 MB under the 24 MB limit. Adding one value to a list that is mostly empty with `concat` did the same
-  (102 MB). The first could also hold up the host for 30 seconds on the default fuel, where no timeout could stop it.
-  0.1.0-rc.0 and rc.1 have both. Update.
+- **Security: the memory limit held too little on Node.** An engine may keep a list with many empty places as a table,
+  at several times the memory. A program could make such lists by writing far past a list's end
+  (`xs[xs.length + 1100] = 1`), or with `push` or `concat` on a list that was mostly empty. Given 8,000 fuel or more, it
+  could hold 164 MB under the 24 MB limit. It could also hold up the host for 30 seconds on the default fuel, where no
+  timeout could stop it. 0.1.0-rc.0 and rc.1 have this. Update.
+- **BREAKING: a list has no empty places**, which closes all of that. What a write passes over is `undefined`, and so is
+  what a list from the host leaves out. So `forEach`, `map` and `Object.keys` don't skip them, as they do in JavaScript.
 - **A helper's parameters may have defaults, be left out, and be taken apart**: `function greet(name: string,
   { polite = true } = {})`. A default was accepted and ignored: the helper got `undefined`.
 - **BREAKING: `Eval` and `SafeFunction` give `undefined` for a program that ends without `return`.** They gave `{}`,

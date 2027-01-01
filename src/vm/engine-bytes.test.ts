@@ -276,8 +276,9 @@ beforeAll(async () => {
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
 /**
- * A list just under half full is what V8 is readiest to make a table of, at 36 bytes an item and more. So each method
- * that gives a list, or changes the one it has, is asked for what it leaves of one; the rest only read.
+ * A list just under half full was what V8 was readiest to make a table of, at 36 bytes an item and more, until no
+ * list had an empty slot (`list-writes.test.ts`). Each method that gives a list, or changes the one it has, is asked
+ * for what it leaves of one; the rest only read.
  */
 const HALF_FULL = 'const s = []\n s[2999] = null\n s.fill(null, 0, 1400)\n'
 const ON_HALF_FULL: Record<string, string> = {
@@ -306,6 +307,13 @@ for (const [method, body] of Object.entries(ON_HALF_FULL))
 Object.assign(KINDS, {
   'a list a twelfth full, and concat':
     'const s = []\n s[2999] = null\n s.fill(null, 0, 250)\n const o = s.concat(null)',
+  // and one that had been given its room first, in each place of a concat
+  'a list a fortieth full, pushed to, and a concat': `const s = []\n s[2999] = null\n s.fill(null, 0, 60)\n s.push(null)\n const b = []\n b[2849] = null\n b.fill(null)\n const o = s.concat(b)`,
+  'a concat with a list a fortieth full, pushed to': `const s = []\n s[2999] = null\n s.fill(null, 0, 60)\n s.push(null)\n const b = []\n b[2849] = null\n b.fill(null)\n const o = b.concat(s)`,
+  'a list written at steps of 1,000, and a concat':
+    'const s = []\n for (const j of [1, 2, 3, 4, 5, 6]) { s[j * 1000] = null }\n const o = s.concat(s.slice(0, 2900), null)',
+  'a list written at steps of 500':
+    'const o = []\n for (const j of [1, 2, 3, 4, 5, 6]) { o[j * 500] = null }',
   'a list just under half full, spread': `${HALF_FULL} const o = [...s, i]`,
   'a list just under half full, and Object.assign': `${HALF_FULL} const o = Object.assign([], s, { '4100': i })`,
 })

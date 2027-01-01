@@ -118,6 +118,9 @@ const { result } = await Eval({
 - **`==` converts nothing**: it is `===`.
 - **A `sort` comparison gives a number**: `(a, b) => a - b`, and not `a > b`. Without a comparison, `sort()` sorts as
   text, as JavaScript's does: 10 comes before 9.
+- A list has no empty places: after `const xs = []; xs[3] = 1`, `xs[0]` to `xs[2]` are there and are `undefined`, so
+  `forEach` and `map` visit them, and `Object.keys(xs)` names them. JavaScript skips them. A list you pass in is filled
+  the same way.
 - **No operators on bits**, such as `&` and `<<`.
 - **No regular expressions.** Use string methods, or the atoms of `tosijs-vm/pattern`.
 - **A function is not a value.** Write a callback where it is used, or give a function of its own by name:

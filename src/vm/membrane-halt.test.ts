@@ -810,11 +810,12 @@ describe('the membrane builds its copy: checked = forwarded (cumulative review 1
     expect(({} as any).polluted).toBeUndefined()
   })
 
-  it('sparse arrays keep their holes, and key order is preserved', () => {
+  it('a hole is undefined in the copy, and key order is preserved', () => {
     const arr = [1, , 3] // eslint-disable-line no-sparse-arrays
     const r = crossed({ z: 1, a: 2, arr })
     expect(Object.keys(r.value)).toEqual(['z', 'a', 'arr'])
-    expect(1 in r.value.arr).toBe(false)
+    expect(1 in r.value.arr).toBe(true)
+    expect(r.value.arr[1]).toBeUndefined()
     expect(r.value.arr.length).toBe(3)
   })
 })

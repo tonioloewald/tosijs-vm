@@ -1768,7 +1768,7 @@ function overBudget(
 
 /**
  * An array's own data, read against the running budget and abandoned the moment it blows, and
- * COPIED from what was read: elements and holes by index, plus any non-index own property (as
+ * COPIED from what was read: elements by index, plus any non-index own property (as
  * `structuredClone` kept them), each queued with the slot its copy goes into.
  *
  * Two scans, because the two failure modes want opposite strategies:
@@ -1782,7 +1782,7 @@ function overBudget(
  *    index would be a billion iterations: the naive fix for the dense DoS is a new sparse one.
  *
  * Read DESCRIPTORS, never `v[i]`: an indexed accessor is host code. A hole costs 8 (a slot) and
- * stays a hole in the copy.
+ * is `undefined` in the copy.
  */
 /**
  * Why a key and its value would poison a host's naive merge, or undefined: an own `__proto__`
@@ -1896,7 +1896,10 @@ function readArrayData(
     if (meter.over(bytes + pushed * 8))
       return overBudget(meter, bytes + pushed * 8)
     const d = Object.getOwnPropertyDescriptor(v, i)
-    if (!d) continue // a hole: it stays a hole, and carries nothing
+    if (!d) {
+      copy[i] = undefined // a hole: no list in the VM has one (`fillTo`)
+      continue
+    }
     if (d.get || d.set) {
       return {
         ok: false,
@@ -2952,7 +2955,7 @@ function refuseAccessors(list: unknown[]): void {
 }
 
 /**
- * Put what `take` makes of `list[i]` at the end of `out`. A hole stays a hole.
+ * Put what `take` makes of `list[i]` at the end of `out`. A hole is `undefined` there (`fillTo`).
  *
  * Pushed, not written into a list of a set length: Node copies a list that ever had a gap with a deeper
  * recursion, and a result at the default `maxDepth` could not be cloned.
@@ -2964,11 +2967,11 @@ function pushItem(
   take: (x: unknown) => unknown
 ): void {
   const x = list[i]
-  if (x === undefined && !Object.hasOwn(list, i)) out.length++
+  if (x === undefined && !Object.hasOwn(list, i)) out.push(undefined)
   else out.push(take(x))
 }
 
-/** An AST array's elements, none of them an accessor. A hole stays a hole. */
+/** An AST array's elements, none of them an accessor. A hole is `undefined`. */
 function ownItems(list: unknown[], take: (x: unknown) => unknown): unknown[] {
   refuseAccessors(list)
   const out: unknown[] = []
@@ -3460,18 +3463,6 @@ export const DATE_METHODS: Record<
 })
 
 /**
- * `concat`, with lists alone. Given anything else, V8 makes a table of the result where more than half of it is holes,
- * at up to 36 bytes an item where the VM counts 8. `chargeAssign` keeps the other way to one.
- * (`list-writes.test.ts` asks the engine about every method there is.)
- */
-function concatLists(this: unknown[], ...items: unknown[]): unknown[] {
-  return Array.prototype.concat.apply(
-    this,
-    items.map((x) => (Array.isArray(x) ? x : [x]))
-  )
-}
-
-/**
  * The function a method call runs: the INTRINSIC for the receiver's kind, never a property the
  * guest owns (`{ hasOwnProperty: f }.hasOwnProperty(x)` dispatched to the guest's property —
  * rc.2 fifteenth re-review B1). Sets and Dates are data; their methods are the VM's.
@@ -3484,8 +3475,7 @@ export function intrinsicMethod(obj: any, method: string): unknown {
   if (typeof obj === 'number') return (Number.prototype as any)[method]
   if (typeof obj === 'boolean') return (Boolean.prototype as any)[method]
   if (isGuestSet(obj)) return SET_METHODS[method]
-  if (Array.isArray(obj))
-    return method === 'concat' ? concatLists : (Array.prototype as any)[method]
+  if (Array.isArray(obj)) return (Array.prototype as any)[method]
   if (isGuestDate(obj)) return DATE_METHODS[method]
   if (NAMESPACE_OBJECTS.has(obj)) return obj[method]
   if (obj instanceof Date) return (Date.prototype as any)[method]
@@ -6752,11 +6742,26 @@ function chargeAssign(ctx: RuntimeContext, args: object[]): boolean {
     growth + steps,
     growth
   )
-  // The length first: written 1,024 places past the room it has, V8 keeps a whole list as a table, at 60 bytes an
-  // item, and goes back to a list at the next write. (Not for a write near its end: Bun copies the list each time.)
-  if (fits && length - (target as unknown[]).length > 1000)
-    (target as unknown[]).length = length
+  if (fits && Array.isArray(target)) fillTo(target, length)
   return fits
+}
+
+/**
+ * Give a list that is about to be written past its end the items up to there, as `undefined`.
+ *
+ * No list the VM holds has an empty slot: this is where a program would make one, and the membrane fills a host's.
+ * V8 may keep a list with many of them as a table, at up to 60 bytes an item where the VM counts 8, and turn one into
+ * the other at a write, a `push` or a `concat`, which no price for one step covers.
+ */
+function fillTo(list: unknown[], length: number): void {
+  const end = list.length
+  // (one more is where the write itself puts it)
+  if (length - end < 2) return
+  // (Bun copies a list whose length is set, which is paid for where much is added)
+  if (length - end > end / 4) {
+    list.length = length
+    list.fill(undefined, end)
+  } else while (list.length < length) list.push(undefined)
 }
 
 /** Re-stamp the receiver's binding AFTER an insertion, so a later re-bind of the same reference
@@ -10433,14 +10438,10 @@ interface Sorting {
   to: unknown[]
 }
 
-/** The items to sort, and how many are undefined, which go last and are never compared; a hole goes after them. */
+/** The items to sort, and how many are undefined, which go last and are never compared. */
 function toSort(list: unknown[]): [Sorting, number] {
-  const from: unknown[] = []
-  let undefineds = 0
-  for (let i = 0; i < list.length; i++)
-    if (list[i] !== undefined) from.push(list[i])
-    else if (Object.hasOwn(list, i)) undefineds++
-  return [{ from, to: [] }, undefineds]
+  const from = list.filter((x) => x !== undefined)
+  return [{ from, to: [] }, list.length - from.length]
 }
 
 /** Put the sorted items back in `list`, or in a list of their own. */
@@ -10448,16 +10449,12 @@ function sortedInto(
   list: unknown[],
   count: number,
   sorted: unknown[],
-  undefineds: number,
   copy: boolean | undefined
 ): unknown[] {
   const out = copy ? sorted : list
   if (!copy) for (let i = 0; i < sorted.length; i++) out[i] = sorted[i]
   const end = sorted.length
-  // (a copy has no holes: they are undefined there)
-  const filled = copy ? count - end : undefineds
-  for (let i = 0; i < filled; i++) out[end + i] = undefined
-  for (let i = end + filled; i < Math.min(count, out.length); i++) delete out[i]
+  for (let i = end; i < count; i++) out[i] = undefined
   return out
 }
 
@@ -10566,7 +10563,7 @@ export const sort = defineAtom(
         !chargeHeap(ctx, back * SLOT_BYTES, 'sort', [], back * SLOT_BYTES)
       )
         return undefined
-      const sorted = sortedInto(list, count, held.from, undefineds, copy)
+      const sorted = sortedInto(list, count, held.from, copy)
       if (!copy) restampReceiver(ctx, items)
       return sorted
     } finally {

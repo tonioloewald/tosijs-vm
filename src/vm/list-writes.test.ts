@@ -1,10 +1,10 @@
 /**
- * A list that is written far past its end stays a list.
+ * No list the VM holds has an empty slot: each item up to its length is there, and is `undefined` if nothing else.
  *
- * V8 keeps a list whose items stand far apart as a table, at 60 bytes an item where the VM counts 8, and turns the
- * whole of a long one into that when one item is written 1,024 places past the room it has. Then it turns it back at
- * the next write. So `Object.assign`, the one way a program writes past an end, sets the length first
- * (`chargeAssign`).
+ * V8 may keep a list with many empty slots as a table, at up to 60 bytes an item where the VM counts 8, and turn the
+ * one into the other at a write past its end, a `push` or a `concat`. Three reviews each found another way to it, for
+ * a program to hold four times its limit or to stop the host for half a minute. With no such list there is no way.
+ * `fillTo` in the runtime fills what a program's write passes over, and the membrane what a host's list leaves out.
  *
  * The rows are paced in both engines. What such a list holds is measured by `engine-bytes.test.ts`.
  */
@@ -12,7 +12,7 @@ import { describe, expect, it } from 'bun:test'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { transpile } from '../ajs/core'
-import { AgentVM } from './ast'
+import { AgentVM, defineAtom } from './ast'
 import { PACE_TAG, withinPace } from './pace-verdict.probe'
 
 const CEILING_US = 100
@@ -28,11 +28,30 @@ const ROWS: Record<string, string> = {
   const far = {}
   while (i < n) { far[300000 + i * 2200 + 1100] = i; far[300000 + i * 2200 + 2] = i; i++ }
   Object.assign(x, far)`,
-  'a push after each, onto a list that is mostly holes': `const x = []
+  'a push after each, onto a list that was given its length first': `const x = []
   x[299999] = 0
   x.fill(1, 0, 25000)
   let i = 0
   while (i < n) { x.push(i); x[299000 - i] = i; i++ }`,
+  'an item at the end, a pop, and one inside': `const x = []
+  x[393211] = 0
+  x.fill(1, 0, 25000)
+  let i = 0
+  while (i < n) { x[x.length] = i; x.pop(); x[30000 + i] = 0; i++ }`,
+  'a push, a pop, and one inside': `const x = []
+  x[393211] = 0
+  x.fill(1, 0, 25000)
+  let i = 0
+  while (i < n) { x.push(i); x.pop(); x[30000 + i] = 0; i++ }`,
+  'one pop after another': `const x = []
+  x[999999] = 0
+  x.fill(1, 0, 70000)
+  let i = 0
+  while (i < n) { x.pop(); x.pop(); x.pop(); x.pop(); i++ }`,
+  'an item at the end of a long list': `const x = []
+  x[999999] = 0
+  let i = 0
+  while (i < n) { x[x.length] = i; i++ }`,
 }
 const programs = Object.fromEntries(
   Object.entries(ROWS).map(([row, body]) => [
@@ -96,17 +115,59 @@ describe(`a write past a list's end keeps to the pace of fuel${PACE_TAG}`, () =>
   )
 })
 
-it('the list is what JavaScript would have', async () => {
-  const body = `const x = [1, 2]
-    x[2000] = 3
-    Object.assign(x, { 5: 4 }, { 3000: 5 }, x)
-    x[0] = 9
-    return { n: x.length, keys: Object.keys(x), x: x.filter((v) => v) }`
-  const { result } = await new AgentVM().run(
-    transpile(`function f() { ${body} }`).ast,
-    {}
+/** What a program makes, seen by the host as the VM holds it: `look` gets the list, before it crosses out. */
+async function held(body: string, args: object = { given: [] }) {
+  const look = defineAtom(
+    'look',
+    { type: 'object', properties: {} } as any,
+    { type: 'object', properties: {} } as any,
+    async () => ({ 2: 'from an atom', length: 3 }),
+    { docs: 'a host atom' }
   )
-  expect(result).toEqual(new Function(body)())
+  const { ast } = transpile(`function f({ given }) { ${body} }`)
+  return new AgentVM({ look }).run(ast, args)
+}
+const keysOf = (v: unknown[]) => Object.keys(v).length
+
+describe('a list has every item up to its length', () => {
+  const sparse = (n: number) => {
+    const list: unknown[] = []
+    list[n] = { a: 1 }
+    return list
+  }
+  for (const [row, body] of Object.entries({
+    'written by index': 'const x = [1]\n x[9] = 2\n const y = x',
+    'written far away': 'const x = [1]\n x[5000] = 2\n const y = x',
+    'by Object.assign': "const y = Object.assign([], { '7': 1, '3': 2 })",
+    'by Object.assign, far away':
+      "const y = Object.assign([1], { '7000': 1, '3': 2 })",
+    "a host's": 'const y = given',
+    "a host's, copied": 'const y = given.slice(1)',
+    "a host's, assigned": 'const y = Object.assign([], given)',
+    'an empty place in a literal': 'const y = [1, , 3, ,]',
+  }))
+    for (const n of [5, 4000])
+      it(`${row} (${n})`, async () => {
+        // the number of names is taken inside too, where no membrane has filled it
+        const r = await held(
+          `${body}\n return { y, n: Object.keys(y).length }`,
+          { given: sparse(n) }
+        )
+        expect(r.error).toBeUndefined()
+        const { y, n: inside } = r.result as any
+        expect(y.length).toBeGreaterThan(2)
+        expect([inside, keysOf(y)]).toEqual([y.length, y.length])
+      })
+  it('with what JavaScript has in the places that were written', async () => {
+    const body = `const x = [1, 2]
+      x[2000] = 3
+      Object.assign(x, { 5: 4 }, { 3000: 5 }, x)
+      x[0] = 9
+      return { n: x.length, x: x.filter((v) => v), at: x.indexOf(5), gap: x[1000] === undefined }`
+    const r = await held(body)
+    expect(r.error?.message).toBeUndefined()
+    expect(r.result).toEqual(new Function(body)())
+  })
 })
 it('a list that has no room for it is left as it was', async () => {
   const { ast } = transpile(`function f() {

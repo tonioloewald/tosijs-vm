@@ -136,7 +136,15 @@ function body(seed: number) {
         const l = name('[]')
         lines.push(`${l}[${1000 + r.int(3000)}] = null`)
         lines.push(`${l}.fill(null, 0, ${r.int(1500)})`)
-        return name(`${l}.concat(${v()})`)
+        if (r.chance(0.5)) lines.push(`${l}.push(${v()})`)
+        if (r.chance(0.5)) lines.push(`${l}[${l}.length + 1] = ${v()}`)
+        return name(
+          r.pick([
+            `${l}.concat(${v()})`,
+            `${l}.concat(nums, nums)`,
+            `nums.concat(${l})`,
+          ])
+        )
       },
       () => `(${text()}).split('${r.pick(['', '-', ',', 'x'])}')`,
       () => `Set([${Array.from({ length: many() }, v).join(', ')}])`,

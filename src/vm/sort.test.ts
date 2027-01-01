@@ -39,13 +39,12 @@ describe('sort with a comparison', () => {
     }
   })
 
-  it('undefined goes last and is never compared, and a hole after that', async () => {
+  it('undefined goes last and is never compared, nor what fills a gap', async () => {
     const body = `const l = [3, undefined, 1]; Object.assign(l, { 5: 2 })
       const ys = l.toSorted((a, b) => a - b); l.sort((a, b) => a - b)
       return { l: l.map((x) => x === undefined ? 'u' : x), ys: ys.map((x) => x === undefined ? 'u' : x), n: l.length, keys: Object.keys(l) }`
     const r = await run(inBody(body))
-    const l: any[] = [3, undefined, 1]
-    Object.assign(l, { 5: 2 })
+    const l: any[] = [3, undefined, 1, undefined, undefined, 2]
     l.sort((a, b) => a - b)
     expect(r.error).toBeUndefined()
     expect((r.result as any).ys).toEqual([1, 2, 3, 'u', 'u', 'u'])

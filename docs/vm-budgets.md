@@ -312,6 +312,11 @@ The VM keeps a running estimate of live memory and checks it at every gated allo
 **What it does not count:** garbage. A value no root reaches and no running step holds belongs to
 the JavaScript collector. The promise is about peak *reachable* memory.
 
+**No list has an empty slot.** V8 may keep a list with many of them as a table, at up to 60 bytes an item where the VM
+counts 8, and turn the one into the other at a write, a `push` or a `concat`. So a write past a list's end fills what it
+passes over with `undefined` (`fillTo`), and the membrane does the same for a host's list. New code that writes into a
+program's list by index must do so too, or write in order. `list-writes.test.ts` holds it.
+
 ### Leave headroom
 
 `maxHeapBytes` bounds an **estimate**. JavaScript can't ask the engine what a value takes, so the VM counts
