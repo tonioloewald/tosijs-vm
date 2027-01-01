@@ -1,6 +1,6 @@
 {
   "name": "tosijs-vm",
-  "version": "0.1.0-rc.2",
+  "version": "0.1.0-rc.3",
   "description": "Runs a program you didn't write: metered, confined to what you hand it, with its inputs and result checked.",
   "type": "module",
   "exports": {
