@@ -6094,8 +6094,11 @@ export function stepsPaidFrom(
   }
 }
 
-/** Steps it takes to read one node or key of a schema, in order to admit it. */
-export const SCHEMA_READ_STEPS = 2
+/**
+ * Steps it takes to read one node or key of a schema, in order to admit it: 46 ns on Node where it has 9,000 keys, and
+ * a step pays for 25. (At 2 it was within the limit by a tenth, and a busy machine was enough to cross it.)
+ */
+export const SCHEMA_READ_STEPS = 3
 
 /**
  * A guest's schema (or, with `example`, an example) admitted, and the check of `data` against it paid

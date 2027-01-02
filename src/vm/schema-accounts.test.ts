@@ -9,6 +9,7 @@
  * schema on its `return`.
  */
 import { describe, it, expect } from 'bun:test'
+import { SCHEMA_READ_STEPS, SCHEMA_STEP_FUEL } from './runtime'
 import { AgentVM, defineAtom } from './ast'
 import { transpile } from '../ajs/core'
 
@@ -352,7 +353,7 @@ describe('the declared result', () => {
       a: { anyOf: [...Array(10).fill(named(n, undefined)), {}] },
     },
   })
-  const PAID = 10 * 3_000 * 0.0005
+  const PAID = 10 * 3_000 * SCHEMA_READ_STEPS * SCHEMA_STEP_FUEL
   const rise = async (more: Json, xs: unknown, error?: RegExp) =>
     (await fuel(reading(4_000, more), xs, error)) -
     (await fuel(reading(1_000, more), xs, error))

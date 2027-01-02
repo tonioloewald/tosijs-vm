@@ -13,6 +13,7 @@
 - **BREAKING: a condition in the fluent builder means what it means in source.** `.if('u.profile?.email', …)` works: `?.`
   was refused. `===` is `===` and not `==`, `==` binds looser than `<`, and a path in `vars`
   (`{ count: 'counter.value' }`) is used. What it doesn't take is an error: it passed over characters it didn't know.
+- Reading a schema costs 0.00075 fuel for each key and item, and not 0.0005. Node took nearly all the time that paid for.
 
 ## [0.1.1]
 
