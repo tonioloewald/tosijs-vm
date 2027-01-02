@@ -2,7 +2,7 @@
 
 # Changelog
 
-## [0.1.1]
+## [Unreleased]
 
 - **BREAKING: a key has at most 256 characters**: of an object, a store, `cache` or `memoize`, in what a program makes,
   what you give it and what a capability returns. It was 16,383 for a store, and had no limit in an object. A longer one
@@ -13,6 +13,9 @@
 - **BREAKING: a condition in the fluent builder means what it means in source.** `.if('u.profile?.email', …)` works: `?.`
   was refused. `===` is `===` and not `==`, `==` binds looser than `<`, and a path in `vars`
   (`{ count: 'counter.value' }`) is used. What it doesn't take is an error: it passed over characters it didn't know.
+
+## [0.1.1]
+
 - **The types are found under TypeScript's older `moduleResolution: node10`**, which is what `module: commonjs` has
   unless told otherwise. It reads no `exports`, and found none for any entry.
 - **An object with number-like names (`{ '200': 12 }`) costs more fuel**: a third more for the table an engine keeps of
