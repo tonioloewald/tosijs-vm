@@ -177,7 +177,7 @@ const MEASURE = `(async ({ AgentVM, defineAtom, transpile, schema, ast }) => {
     'lists nested deep': (n) => list(4, () => nest(n / 4, (v) => [v], [])),
     'objects nested deep': (n) => list(4, () => nest(n / 4, (v) => ({ a: v }), {})),
     'dates': (n) => list(n, (i) => new Date(i)),
-    // the engine keeps a table for these names, which costs a sixteenth of other bytes (TABLE_FUEL)
+    // the engine keeps a table for these names, which costs a twelfth of other bytes (TABLE_FUEL)
     'objects of four names like 1000': (n) => list(n / 10, (i) => ({ 1000: i, 1001: i, 1002: i, 1003: i })),
     'objects of two names like 200': (n) => list(n / 4, (i) => ({ 200: i, 404: i })),
     'objects of one name like 7': (n) => list(n, (i) => ({ [i % 10]: i })),

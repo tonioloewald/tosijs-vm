@@ -383,7 +383,7 @@ fix it. When you choose a ceiling:
 **An object keyed by a small number can be large.** Engines keep number-like names as a list, with room for
 every number up to the largest: on Node `{ '1000': x }` takes 12 KB, and counts for that. One object with a
 thousand ids is fine. A thousand objects with one each are not: write `{ id: 1000, value: x }`. The list
-counts against `maxHeapBytes`, not against `argsMaxBytes` or `membraneMaxBytes`, and costs a sixteenth of the fuel
+counts against `maxHeapBytes`, not against `argsMaxBytes` or `membraneMaxBytes`, and costs a twelfth of the fuel
 of other bytes.
 
 ## What this means for your atoms

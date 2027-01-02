@@ -96,10 +96,11 @@ export function indexTableBytes(indexes: number[]): number {
 
 /**
  * What such a table costs in fuel, beside other bytes: an engine only fills it with one value. It is a
- * sixteenth: with that, 400 objects of four such names cross at 97 µs a unit on Node, where they cost
- * nothing before 0.14.16 and took 406. As memory it counts whole.
+ * twelfth: with that, 400 objects of four such names cross at 53 to 86 µs a unit on Node, where they cost
+ * nothing before 0.14.16 and took 406. At a sixteenth, as in 0.1.0, they took 66 to 106, and the limit is
+ * 100. As memory it counts whole.
  */
-export const TABLE_FUEL = 1 / 16
+export const TABLE_FUEL = 1 / 12
 
 /** A price, and how much of it is these tables. */
 export interface TablePart {

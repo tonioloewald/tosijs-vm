@@ -6,6 +6,9 @@
 
 - **The types are found under TypeScript's older `moduleResolution: node10`**, which is what `module: commonjs` has
   unless told otherwise. It reads no `exports`, and found none for any entry.
+- **An object with number-like names (`{ '200': 12 }`) costs more fuel**: a third more for the table an engine keeps of
+  those names, where a program makes one and where it crosses to or from the host. Crossing took up to 106 µs a unit of
+  fuel on Node, and the limit we hold the VM to is 100.
 
 ## [0.1.0]
 
