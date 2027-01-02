@@ -37,6 +37,10 @@ const keyed = <T>(n: number, f: (i: number) => T): Record<string, T> =>
 /** A string with no slack: built, not joined from shared parts. */
 const flat = (s: string): string => JSON.parse(JSON.stringify(s))
 
+/** A value no run takes as an argument: its keys are longer than `maxKeyLength` may be. */
+const UNHASHED_NAMES =
+  'required, a name too long for V8 to hash, among others as long'
+
 /**
  * @param n how many of the thing one value or schema holds
  * @param reps how many schema nodes or values meet it
@@ -59,6 +63,11 @@ export function workRows(n: number, reps: number): Row[] {
   )
   // as long as each of those, and none of them
   const unhashed = flat('n'.repeat(16_400) + 'none')
+  // the same, as long as a run may allow a key to be
+  const longKeyed = Object.fromEntries(
+    times(Math.min(n, 300), (i) => ['n'.repeat(15_990) + (1000 + i), 1])
+  )
+  const alike = flat('n'.repeat(15_990) + 'none')
   const text = (s: Json): Json => ({
     anyOf: times(reps, () => ({ type: 'string', ...s })),
   })
@@ -450,7 +459,7 @@ export function workRows(n: number, reps: number): Row[] {
       { anyOf: times(reps, () => ({ required: [absent] })) },
     ],
     [
-      'required, a name too long for V8 to hash, among others as long',
+      UNHASHED_NAMES,
       'check',
       longNamed,
       { anyOf: times(reps, () => ({ required: [unhashed] })) },
@@ -460,6 +469,12 @@ export function workRows(n: number, reps: number): Row[] {
       'check',
       { a: 1 },
       { anyOf: times(reps, () => ({ required: [unhashed] })) },
+    ],
+    [
+      'required, as long a name as a key may be, among others as long',
+      'check',
+      longKeyed,
+      { anyOf: times(reps, () => ({ required: [alike] })) },
     ],
     [
       'strip: refused, naming a long key',
@@ -793,11 +808,13 @@ export function doorCases(): Array<{
       },
       value: { t: times(500, () => 1.7e308) },
     },
-    ...workRows(400, 8).map(([name, , value, schema]) => ({
-      name: `wide: ${name}`,
-      schema: { type: 'object', properties: { w: schema } },
-      value: { w: value },
-    })),
+    ...workRows(400, 8)
+      .filter(([name]) => name !== UNHASHED_NAMES)
+      .map(([name, , value, schema]) => ({
+        name: `wide: ${name}`,
+        schema: { type: 'object', properties: { w: schema } },
+        value: { w: value },
+      })),
     ...(
       [
         [15, 3, 2000],
@@ -838,6 +855,7 @@ export async function doors(fuel: number): Promise<Reading[]> {
           fuel,
           timeoutMs: 60_000,
           argsMaxBytes: 1 << 30,
+          maxKeyLength: 16_000,
         })
         ms = Math.min(ms, performance.now() - t)
         if (ms * 1000 < fuel * 100) break
@@ -882,7 +900,7 @@ export function admissionCases(): Array<{
   for (let i = 0; i < 20; i++)
     deep = {
       type: 'object',
-      properties: { ['p'.repeat(20_000) + i]: deep },
+      properties: { ['p'.repeat(15_900) + i]: deep },
     }
   return [
     {
@@ -998,6 +1016,7 @@ export async function admissions(fuel: number): Promise<Reading[]> {
           fuel,
           timeoutMs: 60_000,
           argsMaxBytes: 1 << 30,
+          maxKeyLength: 16_000,
           capabilities: MODEL,
           ...limits,
         }

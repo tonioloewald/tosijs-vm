@@ -109,7 +109,7 @@ describe('a value a step moves still counts', () => {
           const r = await vm.run(
             ast,
             { n, nums, t, many },
-            { fuel: 1e6, maxHeapBytes: limit }
+            { fuel: 1e6, maxHeapBytes: limit, maxConsoleLength: 100_000 }
           )
           expect(r.error?.message).toStartWith('Heap limit exceeded')
           return pushed

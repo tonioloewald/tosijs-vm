@@ -4,6 +4,12 @@
 
 ## [0.1.1]
 
+- **BREAKING: a key has at most 256 characters**: of an object, a store, `cache` or `memoize`, in what a program makes,
+  what you give it and what a capability returns. It was 16,383 for a store, and had no limit in an object. A longer one
+  ends the run, and the error says how to allow it: the run option `maxKeyLength` goes up to 16,000. To look something
+  up by a long text, use its hash as the key.
+- **BREAKING: what `console.log` and `console.warn` report is cut at 512 characters**, and says so. The run option
+  `maxConsoleLength` goes up to 100,000. `Eval` and `SafeFunction` take both options.
 - **The types are found under TypeScript's older `moduleResolution: node10`**, which is what `module: commonjs` has
   unless told otherwise. It reads no `exports`, and found none for any entry.
 - **An object with number-like names (`{ '200': 12 }`) costs more fuel**: a third more for the table an engine keeps of

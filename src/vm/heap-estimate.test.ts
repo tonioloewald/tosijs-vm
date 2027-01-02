@@ -187,7 +187,8 @@ async function growth(source: string, traced: boolean, op?: string) {
   const r = await vm.run(
     ast,
     { nums, many, nulls, mixed },
-    { fuel: 1e7, trace: traced }
+    // (a message that is cut is one text, which a trace's entry names twice)
+    { fuel: 1e7, trace: traced, maxConsoleLength: 100_000 }
   )
   expect(r.error?.message).toBeUndefined()
   return {

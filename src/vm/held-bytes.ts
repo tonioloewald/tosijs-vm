@@ -230,6 +230,11 @@ export const slotsHeld = (list: unknown[]): number =>
  * sequence, and a step is a pair of those.
  */
 export class NameSequences {
+  /** `refuse` is called with a name longer than `longest`, and throws. */
+  constructor(
+    readonly longest = Infinity,
+    readonly refuse: (name: string) => void = () => {}
+  ) {}
   private names = new NameMap<number>()
   /** for each name, by its number: the sequence it first followed, and the one it made of that */
   private after: number[] = []

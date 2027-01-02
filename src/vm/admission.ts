@@ -72,6 +72,8 @@ export interface RunOptions {
   maxDepth?: number // Nested containers allowed in a value at every door: a capability's input and return, the run's arguments, result and trace (default 2,000, under what Node's serializers can handle)
   maxSchemaSize?: number // Keys and list items in one schema, everywhere a part of it is used (default 10,000; at most 100,000)
   maxSchemaDepth?: number // Schemas inside each other (default 32; at most 500)
+  maxKeyLength?: number // Characters in a key: an object's, a store's, a cache's (default 256; at most 16,000)
+  maxConsoleLength?: number // Characters of a console message that are kept (default 512; at most 100,000)
 }
 
 /**
@@ -104,6 +106,8 @@ export const RUN_OPTION_KINDS: {
   maxDepth: 'budget',
   maxSchemaSize: 'budget',
   maxSchemaDepth: 'budget',
+  maxKeyLength: 'budget',
+  maxConsoleLength: 'budget',
   costOverrides: 'budgetTable',
   timeoutOverrides: 'budgetTable',
   quotas: 'budgetTable',
@@ -117,6 +121,23 @@ export const RUN_OPTION_KINDS: {
 /** The most a host may allow. Without an end a schema that holds itself has none, and it is read by recursion. */
 export const MAX_SCHEMA_SIZE = 100_000
 export const MAX_SCHEMA_DEPTH = 500
+/** Under what V8 hashes by its length alone (`V8_HASHED_LENGTH`), with room for a prefix of a store's. */
+export const MAX_KEY_LENGTH = 16_000
+export const MAX_CONSOLE_LENGTH = 100_000
+
+/** The most a whole-number option may be, or undefined for an option with no such end. */
+function mostOf(option: string): number | undefined {
+  switch (option) {
+    case 'maxSchemaSize':
+      return MAX_SCHEMA_SIZE
+    case 'maxSchemaDepth':
+      return MAX_SCHEMA_DEPTH
+    case 'maxKeyLength':
+      return MAX_KEY_LENGTH
+    case 'maxConsoleLength':
+      return MAX_CONSOLE_LENGTH
+  }
+}
 
 /**
  * A run's options as ADMITTED: every value read ONCE from the caller's object, checked, and
@@ -138,6 +159,8 @@ export interface AdmittedRunOptions {
   readonly maxDepth?: number
   readonly maxSchemaSize?: number
   readonly maxSchemaDepth?: number
+  readonly maxKeyLength?: number
+  readonly maxConsoleLength?: number
   readonly costOverrides?: Readonly<Record<string, CostOverride>>
   readonly timeoutOverrides?: Readonly<Record<string, TimeoutOverride>>
   readonly quotas?: Readonly<Record<string, number>>
@@ -257,12 +280,7 @@ export function admitRunOptions(
         return `Invalid run option maxDepth: ${describe(
           v
         )} — it must be a whole number of levels, at least 1 (or Infinity)`
-      const most =
-        name === 'maxSchemaSize'
-          ? MAX_SCHEMA_SIZE
-          : name === 'maxSchemaDepth'
-          ? MAX_SCHEMA_DEPTH
-          : undefined
+      const most = mostOf(name)
       if (
         most !== undefined &&
         !(Number.isInteger(v) && (v as number) >= 1 && (v as number) <= most)

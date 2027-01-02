@@ -527,7 +527,8 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
       admitted.maxDepth ?? DEFAULT_MAX_DEPTH,
       true, // a host's string may be cut from a longer one: guest state holds a copy
       Infinity,
-      (tables) => tables <= (admitted.maxHeapBytes ?? MAX_HEAP_BYTES)
+      (tables) => tables <= (admitted.maxHeapBytes ?? MAX_HEAP_BYTES),
+      admitted.maxKeyLength
     )
     if (!crossed.ok) {
       // When the FUEL was the binding limit, the run could not pay to admit its arguments:
@@ -773,6 +774,8 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
       maxDepth: admitted.maxDepth ?? DEFAULT_MAX_DEPTH,
       maxSchemaSize: admitted.maxSchemaSize,
       maxSchemaDepth: admitted.maxSchemaDepth,
+      maxKeyLength: admitted.maxKeyLength,
+      maxConsoleLength: admitted.maxConsoleLength,
       warnings, // Shared warnings array
       helpers: (ast as any).helpers, // Local helper bodies, called by name via callLocal
     }

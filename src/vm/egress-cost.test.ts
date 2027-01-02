@@ -464,16 +464,22 @@ describe('cache keys cross the membrane like any other input (cumulative review 
         steps: [
           {
             op: 'cache',
-            key: 'x'.repeat(200_000),
+            key: 'x'.repeat(15_000),
             steps: [{ op: 'return', value: 1 }],
             result: 'got',
           },
         ],
       } as any,
       {},
-      { fuel: 1e5, membraneMaxBytes: 100_000, capabilities: { store } }
+      {
+        fuel: 1e5,
+        membraneMaxBytes: 10_000,
+        // or that would refuse it first
+        maxKeyLength: 16_000,
+        capabilities: { store },
+      }
     )
-    expect(r.error).toBeDefined()
+    expect(r.error?.message).toMatch(/membrane budget/)
     expect(gets).toBe(0)
   })
 

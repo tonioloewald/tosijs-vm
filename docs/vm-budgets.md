@@ -51,6 +51,8 @@ Every option is set per run, in the third argument to `vm.run`.
 | `maxDepth` | 2,000 (a whole number of at least 1, or Infinity) | **How deep one value may nest**, in nested containers, at every door: a capability's input and return, the run's arguments, result and trace (0.14.5). At the exits (a capability's input, the result, the trace) a shared subtree counts at every depth it appears. The default stays under what Node 22's serializers can follow (`JSON.stringify` ~6,844 levels, `structuredClone` ~2,889). |
 | `maxSchemaSize` | 10,000 (a whole number, at most 100,000) | **How large one schema may be**, in keys and list items, counted again wherever a part of it is used again: a program's `inputSchema` and `outputSchema`, and what it gives `filter`, `Schema` and a model. A form of 2,000 fields fits. Raise it if yours is larger. |
 | `maxSchemaDepth` | 32 (a whole number, at most 500) | **How deep schemas may nest** in each other. |
+| `maxKeyLength` | 256 characters (a whole number, at most 16,000) | **How long a key may be**: of an object, a store, `cache` or `memoize`, and the name of a collection. A longer one ends the run, and the error names this option. In what a capability returns, it is an error the program may catch. A long text belongs in a value, or use its hash as the key: `hash({ value: text })`. |
+| `maxConsoleLength` | 512 characters (a whole number, at most 100,000) | **How much of a console message is kept.** What `console.log` and `console.warn` report is cut there, and says so: a long message doesn't stop a program. One that isn't text is measured as JSON. `console.error` is not cut by this: it throws, and its message may have 8,192 characters. |
 | `argsMaxBytes` | 4MB | **The run's arguments**, copied in before the run starts. Fuel also bounds them: one unit of fuel pays for 8,000 bytes. |
 | `quotas` | none | **Calls per atom** (`{ llmPredict: 3 }`), for work outside the VM that fuel cannot see. An atom not listed is unlimited. |
 | `quotaUsed` | a fresh counter per run | **The counter `quotas` counts against.** A quota counts calls within one run, so an agent that can start a nested run gets a fresh allowance there. To hold a cap across nested runs, pass the same `quotaUsed` object to each. It is trusted host state: never build it from anything a guest can write. |
@@ -74,7 +76,7 @@ comes in: `vm.run`, `agentRun`, `runCode`, `storeProcedure` and a stored procedu
   Use `reduce`, `join` or a lookup in an object.
 - A list written in the program may have as many items as the program has parts. Data belongs in an argument, which has
   `argsMaxBytes`.
-- A key is data, not a name, so it may be longer.
+- A key is data, not a name: `maxKeyLength` is its limit, and a run may raise it.
 - A program is data. One that has a list with an empty place, an accessor or a cycle is refused, and so is one with
   an object that inherits anything but methods.
 - Its `inputSchema` and `outputSchema` are part of it, and count here as well as towards `maxSchemaSize`.
@@ -315,9 +317,10 @@ The VM keeps a running estimate of live memory and checks it at every gated allo
   else held, 170 blocks inside each other reach 1 MB.
 - **A sub-agent's input.** `agentRun` and `runCode` hand the program they start a copy of its input's
   keys, which is counted while that program runs.
-- **A trace, and warnings.** The text of each `console.warn` is counted. With `trace: true`, each event is
-  counted, and what `console.log` and `console.warn` were given, and so is one copy of each step's fields,
-  which that step's events share. While a step runs, so is the list of names it started with.
+- **A trace, and warnings.** The text of each `console.warn` is counted, as far as it is kept
+  (`maxConsoleLength`). With `trace: true`, each event is counted, and what `console.log` and `console.warn`
+  were given, and so is one copy of each step's fields, which that step's events share. While a step runs, so
+  is the list of names it started with.
 - **In-flight values.** Each executing step has an allocation frame for the intermediates it
   builds, which no variable holds yet. The frame is released when the step ends, or cleared when
   the step binds its result. The result is then counted as bound, and counting it in flight as

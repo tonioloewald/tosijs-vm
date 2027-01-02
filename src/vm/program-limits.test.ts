@@ -35,6 +35,14 @@ const program = (more: object, ...steps: unknown[]): any => ({
   steps: [...steps, END],
   ...more,
 })
+/** Keys of 200 characters, `n` in all. */
+const longKeys = (n: number) =>
+  Object.fromEntries(
+    Array.from({ length: Math.ceil(n / 200) }, (_, i) => [
+      String(i).padEnd(Math.min(200, n - 200 * i), 'x'),
+      1,
+    ])
+  )
 const keyed = (n: number) =>
   Object.fromEntries(Array.from({ length: n }, (_, i) => ['k' + i, 0]))
 const deep = (levels: number): unknown => {
@@ -72,9 +80,9 @@ const LIMITS: Record<string, [allowed: any, refused: any, why: RegExp]> = {
     program({ more: 'x'.repeat(MAX_PROGRAM_CHARACTERS) }),
     /more than 1048576 characters/,
   ],
-  'text, in a key': [
-    program({ ['x'.repeat(MAX_PROGRAM_CHARACTERS - 100)]: 1 }),
-    program({ ['x'.repeat(MAX_PROGRAM_CHARACTERS)]: 1 }),
+  'text, in keys': [
+    program({ more: longKeys(MAX_PROGRAM_CHARACTERS - 100) }),
+    program({ more: longKeys(MAX_PROGRAM_CHARACTERS) }),
     /more than 1048576 characters/,
   ],
   depth: [
@@ -296,12 +304,16 @@ describe('a name a program writes', () => {
     )
     expect(await at('n'.repeat(MAX_NAME))).not.toMatch(/characters long/)
   })
-  it('a key is data, and may be longer', async () => {
+  it('a key is data, and may be longer if the run allows it', async () => {
     const key = 'https://example.com/' + 'k'.repeat(2000)
     const { ast } = transpile(
       'function f({ key }) { const o = {}\n o[key] = 1\n return { n: o[key] } }'
     )
-    expect((await vm.run(ast, { key })).result).toEqual({ n: 1 })
+    expect((await vm.run(ast, { key }, { maxKeyLength: 2100 })).result).toEqual(
+      {
+        n: 1,
+      }
+    )
   })
 })
 

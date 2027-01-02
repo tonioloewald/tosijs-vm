@@ -35,14 +35,17 @@ describe("a run's own holders count against its heap ceiling", () => {
   })
 
   it('warnings', async () => {
-    const r = await run(`function f() {
+    const r = await run(
+      `function f() {
   let i = 0
   while (i < 200) {
     consoleWarn({ message: 'x'.repeat(50000) + i })
     i = i + 1
   }
   return { i }
-}`)
+}`,
+      { maxConsoleLength: 100_000 }
+    )
     expect(String(r.error?.message)).toMatch(/Heap limit exceeded/)
   })
 

@@ -459,6 +459,10 @@ const HOST_SITES: Record<string, { n: number; why: string }> = {
     n: 1,
     why: 'a request body leaving the VM: measured and charged at the egress door before it is written',
   },
+  'src/vm/runtime.ts › spell › JSON.stringify': {
+    n: 1,
+    why: 'a text or a name in a console message: cut to the most a message may have before it is written',
+  },
   'src/vm/runtime.ts › unshareString › JSON.stringify': {
     n: 1,
     why: 'one string through a JSON round trip, to copy it: linear, and charged as the allocation it is (derived-strings.test.ts)',

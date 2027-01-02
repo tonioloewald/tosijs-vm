@@ -253,6 +253,7 @@ const COUNTS: Record<string, number> = {
   'required, a long name that is absent': 996,
   'required, a name too long for V8 to hash, among others as long': 128316,
   'required, a name too long for V8 to hash, others as long elsewhere': 12426,
+  'required, as long a name as a key may be, among others as long': 12090,
   'strip: refused, naming a long key': 3920,
   'strip: names V8 hashes by their length alone': 38038,
   'multipleOf, sizes far apart': 529,

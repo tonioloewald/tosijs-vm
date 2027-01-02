@@ -211,12 +211,13 @@ describe('what the run keeps', () => {
           // a key no name holds: only the memo keeps it
           {
             op: 'memoize',
-            key: plus(lit('k'.repeat(16_000)), id('i')),
+            key: plus(lit('k'.repeat(15_900)), id('i')),
             steps: [],
           }
         )
       ),
-      64 * MB
+      64 * MB,
+      { maxKeyLength: 16_000 }
     ))
 
   it('what a traced step returned, though no name holds it', () =>

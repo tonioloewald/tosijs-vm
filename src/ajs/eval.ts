@@ -418,6 +418,10 @@ export interface EvalOptions {
   maxSchemaSize?: number
   /** Schemas inside each other (`vm.run`'s `maxSchemaDepth`; default 32) */
   maxSchemaDepth?: number
+  /** Characters in a key (`vm.run`'s `maxKeyLength`; default 256) */
+  maxKeyLength?: number
+  /** Characters of a console message that are kept (`vm.run`'s `maxConsoleLength`; default 512) */
+  maxConsoleLength?: number
   /** The most a program may hold at once, in bytes (`vm.run`'s `maxHeapBytes`; default 24 MB). */
   maxHeapBytes?: number
   /** Capabilities to inject (fetch, console, etc.) */
@@ -457,6 +461,8 @@ const SHARED_OPTIONS = {
   maxDepth: true,
   maxSchemaSize: true,
   maxSchemaDepth: true,
+  maxKeyLength: true,
+  maxConsoleLength: true,
   maxHeapBytes: true,
   capabilities: true,
   coreAtoms: true,
@@ -515,6 +521,8 @@ export async function Eval(options: EvalOptions): Promise<{
     maxDepth,
     maxSchemaSize,
     maxSchemaDepth,
+    maxKeyLength,
+    maxConsoleLength,
     maxHeapBytes,
     capabilities = {},
     maxSourceBytes = DEFAULT_MAX_SOURCE_BYTES,
@@ -580,6 +588,8 @@ export async function Eval(options: EvalOptions): Promise<{
       maxDepth,
       maxSchemaSize,
       maxSchemaDepth,
+      maxKeyLength,
+      maxConsoleLength,
       maxHeapBytes,
       capabilities: granted,
       argsMaxBytes,
@@ -629,6 +639,10 @@ export interface SafeFunctionOptions {
   maxSchemaSize?: number
   /** Schemas inside each other (`vm.run`'s `maxSchemaDepth`; default 32) */
   maxSchemaDepth?: number
+  /** Characters in a key (`vm.run`'s `maxKeyLength`; default 256) */
+  maxKeyLength?: number
+  /** Characters of a console message that are kept (`vm.run`'s `maxConsoleLength`; default 512) */
+  maxConsoleLength?: number
   /** The most a program may hold at once, in bytes (`vm.run`'s `maxHeapBytes`; default 24 MB). */
   maxHeapBytes?: number
   /** Capabilities to inject (fetch, console, etc.) */
@@ -675,6 +689,8 @@ export async function SafeFunction(options: SafeFunctionOptions): Promise<
     maxDepth,
     maxSchemaSize,
     maxSchemaDepth,
+    maxKeyLength,
+    maxConsoleLength,
     maxHeapBytes,
     capabilities = {},
     maxSourceBytes = DEFAULT_MAX_SOURCE_BYTES,
@@ -731,6 +747,8 @@ export async function SafeFunction(options: SafeFunctionOptions): Promise<
         maxDepth,
         maxSchemaSize,
         maxSchemaDepth,
+        maxKeyLength,
+        maxConsoleLength,
         maxHeapBytes,
         capabilities: granted,
         argsMaxBytes,

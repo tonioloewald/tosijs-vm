@@ -21,9 +21,12 @@ import { transpile } from '../ajs/core'
 import { AgentVM } from './vm'
 import { s as schema } from 'tosijs-schema'
 import { GuestKeySet, V8_HASHED_LENGTH, guestKeyWork } from './guest-key-map'
+import { MAX_KEY_LENGTH } from './admission'
 import { JsonMeasure, JSON_TOO_DEEP, defineAtom, storeOf } from './runtime'
 
 const L = V8_HASHED_LENGTH
+/** The most a run may allow a key, which is under that. */
+const MOST = MAX_KEY_LENGTH
 const base = 'k'.repeat(L + 600)
 
 describe('GuestKeySet behaves as a Set, losslessly', () => {
@@ -97,8 +100,10 @@ describe('GuestKeySet behaves as a Set, losslessly', () => {
   })
 })
 
-describe('a NAME past V8 hashing length ends the run where it enters (re-review 8)', () => {
-  const longKey = `'n'.repeat(${L + 1})`
+describe('a NAME past what an engine hashes ends the run where it enters, whatever the run allows (re-review 8)', () => {
+  it('the most a run may allow is under it, with a prefix', () =>
+    expect(MOST + 'cache:'.length).toBeLessThan(L))
+  const longKey = `'n'.repeat(${MOST + 1})`
   const run = (body: string, capabilities: any = {}) =>
     new AgentVM({}, { coreAtoms: 'all' }).run(
       transpile(`function f() {
@@ -106,7 +111,7 @@ describe('a NAME past V8 hashing length ends the run where it enters (re-review 
   return { ok: 1 }
 }`).ast,
       {},
-      { fuel: 1e5, capabilities }
+      { fuel: 1e5, capabilities, maxKeyLength: MOST }
     )
   const hostStore = () => {
     const seen: string[] = []
@@ -132,21 +137,23 @@ describe('a NAME past V8 hashing length ends the run where it enters (re-review 
         `try { ${body} } catch (e) { return { caught: 1 } }`,
         { store }
       )
-      expect(String(r.error?.message)).toMatch(/a key is a name/)
-      expect(seen.filter((k) => k.length > L)).toEqual([])
+      expect(String(r.error?.message)).toMatch(
+        /16001 characters, and 16000 is the most/
+      )
+      expect(seen.filter((k) => k.length > MOST)).toEqual([])
     })
-  it('a name at exactly V8 hashing length is a name', async () => {
+  it('a name at exactly the most is a name', async () => {
     const { seen, store } = hostStore()
-    const r = await run(`storeSet({ key: 'n'.repeat(${L}), value: 1 })`, {
+    const r = await run(`storeSet({ key: 'n'.repeat(${MOST}), value: 1 })`, {
       store,
     })
     expect(r.error?.message).toBeUndefined()
-    expect(seen[0].length).toBe(L)
+    expect(seen[0].length).toBe(MOST)
   })
 
   // v1-only data atoms, hand-built (the transpiler emits methodCall for these in v2)
   it('omit and template (v1 ASTs): a long key or placeholder name', async () => {
-    const long = 'n'.repeat(L + 1)
+    const long = 'n'.repeat(MOST + 1)
     for (const step of [
       { op: 'omit', obj: { a: 1 }, keys: [long], result: 'x' },
       { op: 'template', tmpl: `{{${long}}}`, vars: {}, result: 'x' },
@@ -154,11 +161,11 @@ describe('a NAME past V8 hashing length ends the run where it enters (re-review 
       const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
         { op: 'seq', steps: [step] } as any,
         {},
-        { fuel: 1e5 }
+        { fuel: 1e5, maxKeyLength: MOST }
       )
       expect([step.op, String(r.error?.message)]).toEqual([
         step.op,
-        expect.stringMatching(/a key is a name/),
+        expect.stringMatching(/16001 characters, and 16000 is the most/),
       ])
     }
   })
@@ -396,7 +403,7 @@ describe("storeOf is the host store; the VM's own atoms check guest names (re-re
     expect(r.result).toEqual({ same: true, deleted: true })
     expect(removed).toEqual(['k'])
   })
-  it('a 16,384-character name is refused through every store method the VM calls', async () => {
+  it('a name past the most is refused through every store method the VM calls', async () => {
     const seen: Array<[string, number]> = []
     const note = (m: string) => async (x: any) => {
       const name =
@@ -407,7 +414,7 @@ describe("storeOf is the host store; the VM's own atoms check guest names (re-re
     const store: any = {}
     for (const m of ['get', 'set', 'vectorSearch', 'queryPredicate'])
       store[m] = note(m)
-    const long = `'n'.repeat(${L + 1})`
+    const long = `'n'.repeat(${MOST + 1})`
     const calls = [
       `storeGet({ key: ${long} })`,
       `storeSet({ key: ${long}, value: 1 })`,
@@ -422,16 +429,37 @@ describe("storeOf is the host store; the VM's own atoms check guest names (re-re
   return { ok: 1 }
 }`).ast,
         {},
-        { fuel: 1e5, capabilities: { store } }
+        { fuel: 1e5, capabilities: { store }, maxKeyLength: MOST }
       )
       expect([call.slice(0, 22), String(r.error?.message)]).toEqual([
         call.slice(0, 22),
-        expect.stringMatching(/a key is a name/),
+        expect.stringMatching(/16001 characters, and 16000 is the most/),
       ])
     }
-    expect(seen.filter(([, n]) => n > L)).toEqual([])
+    expect(seen.filter(([, n]) => n > MOST)).toEqual([])
   })
-  it('a cache key is a name with its prefix: 16,377 characters is the longest', async () => {
+  it("a predicate's text is no key: a run's limit on those is not for it", async () => {
+    const seen: number[] = []
+    const store: any = {
+      get: async () => undefined,
+      set: async () => {},
+      queryPredicate: async (q: any) => {
+        seen.push(q.predicate.canonical.length)
+        return []
+      },
+    }
+    const r = await new AgentVM({}, { coreAtoms: 'all' }).run(
+      transpile(`function f() {
+  const v = storeQueryWhere({ collection: 'c', predicate: { key: 'k', canonical: 'n'.repeat(3000), ast: {}, entry: 'e' } })
+  return { ok: 1 }
+}`).ast,
+      {},
+      { fuel: 1e5, capabilities: { store } }
+    )
+    expect(r.error?.message).toBeUndefined()
+    expect(seen).toEqual([3000])
+  })
+  it('a cache key is as long as any other: its prefix is ours', async () => {
     const seen: number[] = []
     const store = {
       get: async (k: string) => (seen.push(k.length), undefined),
@@ -444,12 +472,12 @@ describe("storeOf is the host store; the VM's own atoms check guest names (re-re
   return { ok: 1 }
 }`).ast,
         {},
-        { fuel: 1e5, capabilities: { store } }
+        { fuel: 1e5, capabilities: { store }, maxKeyLength: MOST }
       )
-    expect((await run(L - 6)).error?.message).toBeUndefined()
-    const over = await run(L - 5)
-    expect(String(over.error?.message)).toMatch(/'cache'.*"cache:" prefix/)
-    expect(seen).toEqual([L])
+    expect((await run(MOST)).error?.message).toBeUndefined()
+    const over = await run(MOST + 1)
+    expect(String(over.error?.message)).toMatch(/'cache'.*16001 characters/)
+    expect(seen).toEqual([MOST + 6])
   })
 })
 

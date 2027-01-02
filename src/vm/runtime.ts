@@ -64,7 +64,7 @@ import {
   AST_VERSION_LEGACY,
 } from './ast-version'
 import { MAX_ARGUMENTS, MAX_NAME } from './program-limits'
-import { MAX_SCHEMA_DEPTH, MAX_SCHEMA_SIZE } from './admission'
+import { MAX_KEY_LENGTH, MAX_SCHEMA_DEPTH, MAX_SCHEMA_SIZE } from './admission'
 import { FORBIDDEN_KEYS_SET } from '../forbidden-keys'
 
 /**
@@ -496,6 +496,8 @@ export interface RuntimeContext {
   maxDepth?: number // Nested containers allowed at every door (default DEFAULT_MAX_DEPTH)
   maxSchemaSize?: number // Keys and items in one schema (default DEFAULT_MAX_SCHEMA_SIZE)
   maxSchemaDepth?: number // Schemas inside each other (default DEFAULT_MAX_SCHEMA_DEPTH)
+  maxKeyLength?: number // Characters in a key (default DEFAULT_MAX_KEY_LENGTH)
+  maxConsoleLength?: number // Characters of a console message that are kept (default DEFAULT_MAX_CONSOLE_LENGTH)
   maxHeapBytes?: number // Ceiling on bytes held live in guest scope (default MAX_HEAP_BYTES). Fuel bounds work; this bounds peak memory.
   /**
    * Running estimate of live guest-state bytes, held in a SHARED OBJECT rather than as a
@@ -855,6 +857,20 @@ const MEMBRANE_MAX_BYTES = 4 * 1024 * 1024 // 4MB — generous for data, cheap t
  * host (0.14.5 re-review 8, M-C). Real JSON rarely nests past ~100.
  */
 export const DEFAULT_MAX_DEPTH = 2000
+/** How long a key may be, in an object, a store or a cache (the `maxKeyLength` run option). */
+export const DEFAULT_MAX_KEY_LENGTH = 256
+/** How long a message to the console may be before it is cut (the `maxConsoleLength` run option). */
+export const DEFAULT_MAX_CONSOLE_LENGTH = 512
+
+/** What is wrong with a key this long, and what a host may do about it. */
+const longKey = (length: number, most: number): string =>
+  `${length} characters, and ${most} is the most: a longer text belongs in a value, or key it by its hash. ` +
+  (length <= MAX_KEY_LENGTH
+    ? `To allow more, the host sets a run option, such as vm.run(program, args, { maxKeyLength: ${Math.min(
+        Math.max(2 * most, length),
+        MAX_KEY_LENGTH
+      )} })`
+    : `No run may allow more than ${MAX_KEY_LENGTH}`)
 
 export type MembraneResult =
   | {
@@ -910,7 +926,8 @@ export function membraneValueFrom(
   maxDepth = DEFAULT_MAX_DEPTH,
   unshare = false,
   payable = Infinity,
-  hasRoom?: HasRoom
+  hasRoom?: HasRoom,
+  longestKey?: number
 ): MembraneResult {
   const r = membraneValue(
     value,
@@ -919,7 +936,8 @@ export function membraneValueFrom(
     maxDepth,
     unshare,
     payable,
-    hasRoom
+    hasRoom,
+    longestKey
   )
   return r.ok
     ? r
@@ -984,7 +1002,11 @@ class WalkMeter {
    * refused by the default 4 MB. Their fuel is in `work`, so that every refusal reports it.
    */
   tables = 0
-  constructor(readonly maxBytes: number, readonly payable: number) {}
+  constructor(
+    readonly maxBytes: number,
+    readonly payable: number,
+    readonly longestKey: number
+  ) {}
   slot(): void {
     this.work += WALK_SLOT_FUEL / FUEL_PER_ALLOCATED_BYTE
   }
@@ -1021,9 +1043,11 @@ export function membraneValue(
   unshare = false,
   /** What the run's fuel can pay for the bytes and the structure together, in bytes. */
   payable = Infinity,
-  hasRoom: HasRoom = () => true
+  hasRoom: HasRoom = () => true,
+  /** The most characters in a key (the `maxKeyLength` run option). */
+  longestKey = DEFAULT_MAX_KEY_LENGTH
 ): MembraneResult {
-  const meter = new WalkMeter(maxBytes, payable)
+  const meter = new WalkMeter(maxBytes, payable, longestKey)
   // Fast path: primitives are pure data with no reachable reference.
   if (value === null || value === undefined) return { ok: true, value }
   const t = typeof value
@@ -1964,7 +1988,12 @@ function readArrayData(
       NAMED_ARRAYS.add(copy)
     } else indexCount++
     const value = d ? d.value : undefined
-    const hazard = asIndex < 0 ? mergeHazard(k) : undefined
+    const hazard =
+      asIndex >= 0
+        ? undefined
+        : k.length > meter.longestKey
+        ? `a key of ${longKey(k.length, meter.longestKey)}`
+        : mergeHazard(k)
     if (hazard)
       return {
         ok: false,
@@ -2053,6 +2082,17 @@ function readOwnData(
     // a huge object first. Only the KEY bytes are counted here, so what is accepted is unchanged.
     if (meter.over(startBytes + bytes))
       return overBudget(meter, startBytes + Math.max(bytes, enumerated))
+    if (k.length > meter.longestKey)
+      return {
+        ok: false,
+        kind: 'limit',
+        walked: startBytes + Math.max(bytes, enumerated),
+        work: meter.work,
+        reason: `capability return has a key of ${longKey(
+          k.length,
+          meter.longestKey
+        )}`,
+      }
     entries.push([k, d ? d.value : undefined])
   }
   return { ok: true, entries, bytes, tables: indexKeysBytes(keys) }
@@ -3874,7 +3914,7 @@ function chargeWork(
 
 /**
  * A key or name a guest uses (a store key, a collection name, a memoize or cache key, a template
- * placeholder, an `omit` key) is at most V8_HASHED_LENGTH characters, and a longer one ENDS THE
+ * placeholder, an `omit` key) is at most `maxKeyLength` characters, and a longer one ENDS THE
  * RUN, as an outbound refusal does (0.14.5 re-review 8). V8 hashes a longer string by its length
  * alone, so equal-length long keys share one chain in every native Map that holds them, ours and
  * a host store's alike, and each lookup compares them all (guest-key-map.ts). A name never needs
@@ -3885,15 +3925,29 @@ export function admitName(
   ctx: RuntimeContext,
   name: unknown,
   what: string,
-  op: string
+  op: string,
+  most = ctx.maxKeyLength ?? DEFAULT_MAX_KEY_LENGTH
 ): void {
-  if (typeof name === 'string' && name.length > V8_HASHED_LENGTH)
+  if (typeof name !== 'string') return
+  // what the VM puts before a cache's key is not the program's
+  const length = name.startsWith(CACHE_PREFIX)
+    ? name.length - CACHE_PREFIX.length
+    : name.length
+  if (length > most)
     throw haltRun(
       ctx,
-      new AgentError(
-        `'${op}': ${what} is ${name.length} characters; a key is a name, at most ${V8_HASHED_LENGTH} (key long content by hash({ value }) instead)`,
-        op
-      )
+      new AgentError(`'${op}': ${what} is ${longKey(length, most)}`, op)
+    )
+}
+const CACHE_PREFIX = 'cache:'
+
+/** The same for a key of an object, wherever one comes to hold it. */
+function admitKey(ctx: RuntimeContext, key: string, op: string): void {
+  const most = ctx.maxKeyLength ?? DEFAULT_MAX_KEY_LENGTH
+  if (key.length > most)
+    throw haltRun(
+      ctx,
+      new AgentError(`A key of ${longKey(key.length, most)}`, op)
     )
 }
 
@@ -6485,6 +6539,12 @@ const isCrossedData = (v: unknown): boolean =>
     isPlainObject(v) ||
     v instanceof Date)
 
+/** A record of the names of a run's objects, which refuses one longer than a key may be. */
+const namesOf = (ctx: RuntimeContext): NameSequences =>
+  new NameSequences(ctx.maxKeyLength ?? DEFAULT_MAX_KEY_LENGTH, (name) =>
+    admitKey(ctx, name, 'bind')
+  )
+
 function estimateBytes(
   value: any,
   cap: number,
@@ -6547,6 +6607,7 @@ function estimateBytes(
       if (NAMED_ARRAYS.has(v))
         for (const k of Object.keys(v)) {
           if (isArrayIndex(k)) continue
+          if (sequences && k.length > sequences.longest) sequences.refuse(k)
           bytes += propertyBytes(k)
           stack.push((v as any)[k])
           if (bytes > cap) break
@@ -6581,6 +6642,9 @@ function estimateBytes(
       if (sequences && !scope && keys.length <= WIDE_KEYS)
         bytes += sequences.add(keys)
       for (const k of keys) {
+        // a name of the program's own may be longer, and no key
+        if (!scope && sequences && k.length > sequences.longest)
+          sequences.refuse(k)
         bytes += propertyBytes(k, slot)
         const d = Object.getOwnPropertyDescriptor(v, k)
         if (d && 'value' in d) {
@@ -6732,7 +6796,7 @@ function chargeInsertion(
     inserted,
     Math.max(0, cap - ctx.heapAccount.bytes) + LIST_BYTES,
     undefined,
-    (ctx.heapAccount.names ??= new NameSequences())
+    (ctx.heapAccount.names ??= namesOf(ctx))
   )
   if (!chargeHeapWalk(ctx, nodes, op)) return false
   // The list they were handed over in is not inserted: its bytes are taken off, so they were added to the
@@ -6826,7 +6890,10 @@ function chargeAssign(ctx: RuntimeContext, args: object[]): boolean {
     allocate(ctx, growth, 'expr.assign')
   } else if (WIDE_COUNTS.has(target)) {
     const added = namesAdded(target, sources)
-    for (const k of added) growth += propertyBytes(k, WIDE_SLOT_BYTES)
+    for (const k of added) {
+      admitKey(ctx, k, 'expr.assign')
+      growth += propertyBytes(k, WIDE_SLOT_BYTES)
+    }
     // (its table of number-like names is priced with all of them, once: from here it is not counted)
     growth += indexNamesBytes(added)
     countNames(target, added, WIDE_COUNTS.get(target)! + added.length)
@@ -6838,6 +6905,7 @@ function chargeAssign(ctx: RuntimeContext, args: object[]): boolean {
     for (const src of sources)
       for (const k of Object.keys(src))
         if (!seen.has(k)) {
+          admitKey(ctx, k, 'expr.assign')
           seen.add(k)
           names.push(k)
         }
@@ -7315,7 +7383,7 @@ function reconcileHeap(
   const counted = new WeakSet<object>()
   ctx.heapAccount.built = 0
   // the engines drop a sequence with the last object that has it, and so does this
-  const names = new NameSequences()
+  const names = namesOf(ctx)
   const [roots, handed, looked] = rootsOf(ctx)
   const own = estimateBytes([...roots, ...pending], cap, counted, names)
   const given = handed.length
@@ -7438,7 +7506,7 @@ function trackHeapWrite(
     appended ? value.slice(prevEntry!.witness) : value,
     headroom,
     undefined,
-    (ctx.heapAccount.names ??= new NameSequences())
+    (ctx.heapAccount.names ??= namesOf(ctx))
   )
   // Charge for the walk: every evaluation step charges fuel >= c*(work it performs)
   // (`cost-invariant.test.ts`). Measured before this existed: 500 re-binds of a 300k-element
@@ -8298,7 +8366,8 @@ export function egressValue(
       ctx.maxDepth,
       false,
       payable,
-      roomBeside(ctx, op, value)
+      roomBeside(ctx, op, value),
+      ctx.maxKeyLength
     )
   } catch (e) {
     // `allocate` refused the copy (the heap ceiling, or fuel): the walk happened either way
@@ -8388,7 +8457,8 @@ function ingressValue(
     ctx.maxDepth,
     true,
     Infinity,
-    roomBeside(ctx, op)
+    roomBeside(ctx, op),
+    ctx.maxKeyLength
   )
   // The bytes copied, and for the strings among them that are slow to copy (a lone surrogate, a
   // control character JSON writes as six: `slowToCopy`), what that copy takes. The second was
@@ -11644,7 +11714,7 @@ export function storeOf(
 
 /**
  * The store as the VM's own atoms reach it: a view of `storeOf(ctx)` whose methods refuse a key,
- * a collection name or a predicate's `canonical` longer than V8_HASHED_LENGTH (`admitName`), the
+ * a collection name or a predicate's `canonical` longer than `maxKeyLength` (`admitName`), the
  * names a guest chose. Every core atom that calls a store goes through here
  * (`capability-calls.probe.ts` recognizes it), so no guest name reaches any store, ours or a
  * host's, past V8's hashing length.
@@ -11656,10 +11726,10 @@ export function guestStoreOf(
   const raw: any = storeOf(ctx)
   if (!raw) return undefined
   // THE store funnel: every key and collection name reaching any store is a NAME, refused past
-  // V8_HASHED_LENGTH (admitName; re-review 8), so a host store keyed the way our docs show is
+  // `maxKeyLength` (admitName; re-review 8), so a host store keyed the way our docs show is
   // safe too. Only the methods the VM calls, each present only if the store has it.
-  const name = (n: unknown, what: string, op: string) => {
-    admitName(ctx, n, what, op)
+  const name = (n: unknown, what: string, op: string, most?: number) => {
+    admitName(ctx, n, what, op, most)
     return n
   }
   const view: any = {
@@ -11673,11 +11743,13 @@ export function guestStoreOf(
   if (typeof raw.queryPredicate === 'function')
     view.queryPredicate = (q: any, call?: unknown) => {
       name(q?.collection, 'the collection name', 'storeQueryWhere')
-      // a store caches on `canonical` (or its predicateKey): a name like any other
+      // a store caches on `canonical` (or its predicateKey), so it is held to what an engine hashes. It is a
+      // program's text, and longer than a key a program chooses
       name(
         q?.predicate?.canonical,
         "the predicate's canonical form",
-        'storeQueryWhere'
+        'storeQueryWhere',
+        MAX_KEY_LENGTH
       )
       return raw.queryPredicate(q, call)
     }
@@ -12564,8 +12636,6 @@ export const cache = defineAtom(
 
     // Check cache
     const cacheKey = `cache:${k}`
-    // the key the store sees, prefix included, is the name (re-review 9)
-    admitName(ctx, cacheKey, 'the cache key with its "cache:" prefix', 'cache')
     const hit = await cacheHit(ctx, store, cacheKey)
     if (hit) return hit.value
 
@@ -12803,14 +12873,117 @@ const { warnings, trace } = await vm.run(ast, args, { trace: true })
 
 Without them `log` and `warn` do nothing. They also do nothing inside a larger expression: write each as
 a statement of its own. Several arguments are reported as one list.
+
+What `log` and `warn` report is for a person to read, so one longer than 512 characters, as JSON if it isn't text, is
+cut there and says so. The host sets another length with the run option `maxConsoleLength`. `error` is not cut there:
+a program may read its message.
 */
+
+/**
+ * `JSON.stringify(value)` up to where it is longer than `most`, which is all that is read of it, and how many values
+ * and names were looked at. `pay` is told of them as it goes, since an object of a thousand `undefined`s is written as
+ * two characters. The value is a program's: an object, a list, or a date in one.
+ */
+export function jsonStart(
+  value: object,
+  most: number,
+  pay: (looked: number) => void = () => {}
+): { text: string; looked: number } {
+  let text = ''
+  let looked = 0
+  let paid = 0
+  const open: Array<{ holder: any; keys?: string[]; at: number }> = []
+  const spell = (x: string) => JSON.stringify(x.slice(0, most + 1))
+  const put = (x: unknown) => {
+    looked++
+    if (typeof x === 'string') text += spell(x)
+    else if (typeof x === 'number')
+      text += Number.isFinite(x) ? String(x) : 'null'
+    else if (typeof x === 'boolean') text += String(x)
+    else if (x === null || typeof x !== 'object') text += 'null'
+    else if (x instanceof Date) text += JSON.stringify(x)
+    else if (Array.isArray(x)) {
+      text += '['
+      open.push({ holder: x, at: 0 })
+    } else {
+      text += '{'
+      const keys = Object.keys(x)
+      looked += keys.length
+      pay(looked - paid)
+      paid = looked
+      open.push({ holder: x, keys, at: 0 })
+    }
+  }
+  put(value)
+  while (open.length > 0 && text.length <= most) {
+    const top = open[open.length - 1]
+    const { holder, keys } = top
+    const begun = text[text.length - 1] === (keys ? '{' : '[')
+    if (!keys) {
+      if (top.at === holder.length) {
+        text += ']'
+        open.pop()
+      } else {
+        if (top.at > 0) text += ','
+        put(holder[top.at++])
+      }
+      continue
+    }
+    let x: unknown
+    while (
+      top.at < keys.length &&
+      jsonOmitted((x = ownDataValue(holder, keys[top.at])))
+    )
+      top.at++
+    if (top.at === keys.length) {
+      text += '}'
+      open.pop()
+    } else {
+      text += `${begun ? '' : ','}${spell(keys[top.at++])}:`
+      put(x)
+    }
+  }
+  pay(looked - paid)
+  return { text, looked }
+}
+
+/** A message as the host is shown it, and as text. What is cut away is neither read nor held. */
+function consoleMessage(
+  ctx: RuntimeContext,
+  given: unknown,
+  op: string
+): { shown: unknown; text: string } {
+  const most = ctx.maxConsoleLength ?? DEFAULT_MAX_CONSOLE_LENGTH
+  let text: string
+  if (typeof given === 'string') text = given
+  else if (given === null || typeof given !== 'object')
+    text = stringifyInput(ctx, given, op)
+  else {
+    text = jsonStart(given, most, (looked) => {
+      if (!chargeHeapWalk(ctx, looked, op)) throw ctx.error
+    }).text
+    allocate(ctx, 2 * text.length, op)
+  }
+  if (text.length <= most) return { shown: given, text }
+  const last = text.charCodeAt(most - 1)
+  const next = text.charCodeAt(most)
+  const inTwo =
+    last >= 0xd800 && last <= 0xdbff && next >= 0xdc00 && next <= 0xdfff
+  const cut =
+    unshareString(text.slice(0, inTwo ? most - 1 : most)) +
+    `… (cut at ${most} characters: maxConsoleLength)`
+  allocate(ctx, 2 * cut.length, op)
+  return { shown: cut, text: cut }
+}
+
 export const consoleLog = defineAtom(
   'consoleLog',
   s.object({ message: s.any }),
   undefined,
   async ({ message }, ctx) => {
-    const msg = resolveValue(message, ctx)
+    const given = resolveValue(message, ctx)
     if (ctx.trace) {
+      const msg = consoleMessage(ctx, given, 'consoleLog').shown
       holdMessage(ctx, msg, 'consoleLog', TRACE_EVENT_BYTES)
       ctx.trace.push({
         op: 'console.log',
@@ -12831,9 +13004,12 @@ export const consoleWarn = defineAtom(
   s.object({ message: s.any }),
   undefined,
   async ({ message }, ctx) => {
-    const msg = resolveValue(message, ctx)
     const before = ctx.heapAccount.transient
-    const msgStr = stringifyInput(ctx, msg, 'console')
+    const { shown: msg, text: msgStr } = consoleMessage(
+      ctx,
+      resolveValue(message, ctx),
+      'consoleWarn'
+    )
     // Add to warnings summary: kept for the host until the run ends (a root), so charged
     if (!ctx.warnings) ctx.warnings = []
     const inFlight = ctx.heapAccount.transient - before

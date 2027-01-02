@@ -26,7 +26,9 @@ const PUBLIC = {
     'AgentVM',
     'DEFAULT_ARGS_MAX_BYTES',
     'DEFAULT_MAX_AST_SIZE',
+    'DEFAULT_MAX_CONSOLE_LENGTH',
     'DEFAULT_MAX_DEPTH',
+    'DEFAULT_MAX_KEY_LENGTH',
     'DEFAULT_MAX_PROCEDURES',
     'DEFAULT_MAX_SCHEMA_DEPTH',
     'DEFAULT_MAX_SCHEMA_SIZE',
@@ -156,7 +158,7 @@ describe("the VM's public surface", () => {
 
   it('the list is the size it was reviewed at', () => {
     // 161 before there was a list (tjs-lang). A number, so that growth is seen as growth.
-    expect(PUBLIC.values.length + PUBLIC.types.length).toBe(59)
+    expect(PUBLIC.values.length + PUBLIC.types.length).toBe(61)
     expect([...PUBLIC.values].sort()).toEqual(PUBLIC.values)
     expect([...PUBLIC.types].sort()).toEqual(PUBLIC.types)
   })

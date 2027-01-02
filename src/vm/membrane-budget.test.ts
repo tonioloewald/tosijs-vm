@@ -105,10 +105,10 @@ describe('array elements are not billed for their index names', () => {
 
 describe('non-index own properties keep their name charge', () => {
   it('a long property name on an array is billed', async () => {
-    // `structuredClone` does serialise this key, so the name is real bytes. 40k chars of
-    // name (80KB) against a 64KB budget.
+    // `structuredClone` does serialise these keys, so the names are real bytes. 40k chars of
+    // names (80KB) against a 64KB budget.
     const arr: any = [1, 2, 3]
-    arr['n'.repeat(40_000)] = 1
+    for (let i = 0; i < 200; i++) arr[String(i).padStart(200, 'n')] = 1
     expect(await cross(arr, 64 * 1024)).toMatch(/membrane budget/)
   })
 
@@ -133,7 +133,7 @@ describe('non-index own properties keep their name charge', () => {
 describe('object property names are unchanged', () => {
   it('a plain object with huge keys is still billed for them', async () => {
     const obj: Record<string, number> = {}
-    for (let i = 0; i < 40; i++) obj['k'.repeat(2000) + i] = 1
+    for (let i = 0; i < 400; i++) obj['k'.repeat(200) + i] = 1
     // 80k chars of key = 160KB against a 64KB budget.
     expect(await cross(obj, 64 * 1024)).toMatch(/membrane budget/)
   })

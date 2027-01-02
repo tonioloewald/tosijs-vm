@@ -131,7 +131,7 @@ const ALLOWED: Record<string, string> = {
     'the same probe: the keys are `key0`, `key1`…',
   'schema-work.probe.ts › workRows › Object.fromEntries':
     'the same probe: names it makes itself',
-  "schema-work.probe.ts › admissionCases › {['p'.repeat(20_000) + i]}":
+  "schema-work.probe.ts › admissionCases › {['p'.repeat(15_900) + i]}":
     'the same probe: twenty long names it makes itself',
   'schema-work.probe.ts › flat › JSON.parse':
     'the same probe: one string, flattened',

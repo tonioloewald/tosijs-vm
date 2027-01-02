@@ -53,6 +53,10 @@ const ASKS: Record<string, [n: number, why: string]> = {
   'jsonOf › allocate': [1, PAYS],
   'vmSchemaMethod › allocate': [1, PAYS],
   'chargeAssign › allocate': [1, 'a length, once the call was allowed'],
+  'consoleMessage › allocate': [
+    2,
+    'the length of a text already cut to the most a message may have',
+  ],
   'copyCharge › allocate': [1, 'a number its caller counted, before each copy'],
   'take › allocate': [
     1,

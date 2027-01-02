@@ -1035,13 +1035,13 @@ function hostilePool(formats: string[]): PoolItem[] {
     { scale: 1 / 40, arg: true }
   )
   obj(
-    'keys of 16,400 characters, equal but for the end',
-    'V8 hashes a long key by its length alone (ASSUMPTIONS S7)',
+    'keys of 16,000 characters, equal but for the end',
+    'the longest a run may allow (maxKeyLength): all of each is read to hash it',
     (n) => {
       const o: Record<string, number> = {}
-      const count = Math.max(2, Math.floor(n / 16400))
+      const count = Math.max(2, Math.floor(n / 16000))
       for (let i = 0; i < count; i++)
-        o['k'.repeat(16394) + String(100000 + i)] = i
+        o['k'.repeat(15994) + String(100000 + i)] = i
       return o
     },
     { scale: 16 }
@@ -1757,6 +1757,7 @@ async function sweep(
       fuel,
       maxHeapBytes: opts.maxHeapBytes,
       argsMaxBytes: opts.argsMaxBytes,
+      maxKeyLength: 16_000,
       timeoutMs: deadline,
       capabilities: capabilities[row.caps](),
     }
