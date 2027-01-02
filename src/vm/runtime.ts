@@ -6344,8 +6344,13 @@ function stepFuel(ctx: RuntimeContext, op: string): Charge {
   }
 }
 
-const ADMIT_PART_STEPS = 20
-/** A program started inside a run is looked at in the run's time: about 25 ns a part. */
+/**
+ * A program started inside a run is looked at in the run's time: 25 ns a part, and 38 a key in a process that has run
+ * much else, on Bun. This pays for 50.
+ */
+const ADMIT_PART_STEPS = 25
+
+/** The same, as a charge to a run. */
 function payToAdmit(ctx: RuntimeContext, op: string): (parts: number) => void {
   const pay = stepFuel(ctx, op)
   return (parts) => pay(parts * ADMIT_PART_STEPS)

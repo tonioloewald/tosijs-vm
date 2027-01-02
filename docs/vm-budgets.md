@@ -84,7 +84,7 @@ comes in: `vm.run`, `agentRun`, `runCode`, `storeProcedure` and a stored procedu
   stored. It takes the program, not its JSON text. Limits on schemas are a run's options, so they are not checked.
 - The compiler says all of this where you wrote it. It allows a name 500 characters, and keeps 12 for the number it may
   put after one.
-- A program started inside a run pays for the check: 0.0004 fuel a part.
+- A program started inside a run pays for the check: 0.0005 fuel a part.
 
 **A very large or strange schema belongs in a capability.** You can raise both limits, and every check then costs the
 program fuel for each key. If one case is that complex, give the program a function of yours that checks it: it is

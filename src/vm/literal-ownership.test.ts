@@ -224,8 +224,8 @@ describe('what a run costs is what fuel says (R1)', () => {
       ).fuelUsed
     const one = await fuelFor(1)
     const five = await fuelFor(5)
-    // Each is looked at twice where it comes in, at 0.0004 a part of its 40,000, and by nothing else.
-    expect(five - one).toBeLessThan(4 * 2 * 40_100 * 0.0004 + 8)
+    // Each is looked at twice where it comes in, at 0.0005 a part of its 40,000, and by nothing else.
+    expect(five - one).toBeLessThan(4 * 2 * 40_100 * 0.0005 + 8)
   })
 })
 
