@@ -10,6 +10,7 @@
  */
 import { describe, it, expect } from 'bun:test'
 import {
+  cpSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -89,6 +90,8 @@ describe('what we ship says only what is there', () => {
   for (const [module, moduleResolution] of [
     ['nodenext', 'nodenext'],
     ['esnext', 'bundler'],
+    // it reads no `exports`, and is what `module: commonjs` has unless told otherwise (tjs-lang, board #6363)
+    ['commonjs', 'node10'],
   ])
     it(`the types work under ${moduleResolution}`, () => {
       const dir = mkdtempSync(join(tmpdir(), 'tosijs-vm-types-'))
@@ -96,15 +99,32 @@ describe('what we ship says only what is there', () => {
         const at = join(dir, 'node_modules', 'tosijs-vm')
         mkdirSync(at, { recursive: true })
         writeFileSync(join(at, 'package.json'), read('package.json'))
-        symlinkSync(join(ROOT, 'dist'), join(at, 'dist'))
+        // a copy, as npm makes: through a link, `dist/` would find this repo's own package.json
+        cpSync(join(ROOT, 'dist'), join(at, 'dist'), {
+          recursive: true,
+          filter: (from) => !from.startsWith(join(ROOT, 'dist', 'test')),
+        })
+        symlinkSync(
+          join(ROOT, 'node_modules', 'tosijs-pattern'),
+          join(dir, 'node_modules', 'tosijs-pattern')
+        )
         writeFileSync(join(dir, 'package.json'), '{"type":"module"}')
         writeFileSync(
           join(dir, 'use.ts'),
-          `import { AgentVM, defineAtom, type RunResult } from 'tosijs-vm/ast'
-const r: RunResult = await new AgentVM().run({ op: 'seq', steps: [] } as any, {})
-// @ts-expect-error fuelUsed is a number: types that resolved to nothing would be any
-const s: string = r.fuelUsed
-export { defineAtom, s }
+          `import { Eval, type TranspileResult } from 'tosijs-vm'
+import { AgentVM, defineAtom, type RunResult } from 'tosijs-vm/ast'
+import { patternAtoms } from 'tosijs-vm/pattern'
+async function use() {
+  const r: RunResult = await new AgentVM().run({ op: 'seq', steps: [] } as any, {})
+  // @ts-expect-error fuelUsed is a number: types that resolved to nothing would be any
+  const s: string = r.fuelUsed
+  // @ts-expect-error the same for each entry
+  const e: string = Eval
+  // @ts-expect-error
+  const p: string = patternAtoms
+  return [s, e, p]
+}
+export { defineAtom, use, type TranspileResult }
 `
         )
         writeFileSync(
@@ -118,7 +138,8 @@ export { defineAtom, s }
               noEmit: true,
               types: [],
               lib: ['ESNext', 'DOM'],
-              skipLibCheck: true,
+              // tosijs-pattern's own types leave out the extensions this one asks for
+              skipLibCheck: moduleResolution === 'nodenext',
             },
             files: ['use.ts'],
           })

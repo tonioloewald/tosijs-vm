@@ -2,6 +2,11 @@
 
 # Changelog
 
+## [Unreleased]
+
+- **The types are found under TypeScript's older `moduleResolution: node10`**, which is what `module: commonjs` has
+  unless told otherwise. It reads no `exports`, and found none for any entry.
+
 ## [0.1.0]
 
 The first release. It is everything below under the release candidates, and, since rc.3:

@@ -23,6 +23,17 @@
       "default": "./dist/pattern.js"
     }
   },
+  "types": "./dist/index.d.ts",
+  "typesVersions": {
+    "*": {
+      "ast": [
+        "./dist/vm/ast.d.ts"
+      ],
+      "pattern": [
+        "./dist/pattern/index.d.ts"
+      ]
+    }
+  },
   "sideEffects": false,
   "engines": {
     "node": ">=20"
