@@ -305,6 +305,10 @@ const EXPRESSIONS: Record<string, string> = {
   'Schema.tuple of 8,000 strings': 'Schema.tuple(v)',
   'Schema.object of 8,000 keys': 'Schema.object(v)',
   'filter by a schema of 4,000 keys': 'filter({ s1: 1 }, v)',
+  // as long a message as a host may allow, of many small parts
+  'console.warn of 40,000 numbers': 'consoleWarn({ message: v })',
+  'console.warn of 10,000 objects': 'consoleWarn({ message: v })',
+  'console.warn of 8,000 keys': 'consoleWarn({ message: v })',
 }
 const EXPRESSION_MEASURE = `(async ({ AgentVM, ast }) => {
   const strings = (n) => Array.from({ length: n }, (_, i) => 's' + i)
@@ -321,15 +325,18 @@ const EXPRESSION_MEASURE = `(async ({ AgentVM, ast }) => {
     'Schema.tuple of 8,000 strings': strings(8000),
     'Schema.object of 8,000 keys': keyed(8000, 'x'),
     'filter by a schema of 4,000 keys': { type: 'object', properties: keyed(4000, { type: 'number' }) },
+    'console.warn of 40,000 numbers': Array.from({ length: 40000 }, () => 1),
+    'console.warn of 10,000 objects': Array.from({ length: 10000 }, () => ({ a: 1 })),
+    'console.warn of 8,000 keys': keyed(8000, 1),
   }
-  const vm = new AgentVM()
+  const vm = new AgentVM({}, { coreAtoms: 'all' })
   const out = {}
   for (const [name, program] of Object.entries(ast)) {
     const at = async (n) => {
       let ms = Infinity, r
       for (let i = 0; i < 5; i++) {
         const t = performance.now()
-        r = await vm.run(program, { v: VALUES[name], n }, { fuel: 1e8, argsMaxBytes: 1e8, maxHeapBytes: 1e9 })
+        r = await vm.run(program, { v: VALUES[name], n }, { fuel: 1e8, argsMaxBytes: 1e8, maxHeapBytes: 1e9, maxConsoleLength: 1e5 })
         ms = Math.min(ms, performance.now() - t)
       }
       return { ms, fuel: r.fuelUsed, error: r.error?.message }
@@ -353,7 +360,7 @@ describe(`printing at depth and wide schemas keep pace with their fuel${PACE_TAG
       transpile(`function f({ v, n }) {
         let k = 0
         let x = 0
-        while (k < n) { x = ${e}; k = k + 1 }
+        while (k < n) { ${e.startsWith('console') ? e : `x = ${e}`}; k = k + 1 }
         return { k }
       }`).ast,
     ])

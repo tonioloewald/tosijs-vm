@@ -116,11 +116,15 @@ const { result } = await Eval({
 A call takes at most 32 arguments, a name has at most 500 characters, and a chain of `+` at most about 990 terms. The
 rest is in [How big a program may be](vm-budgets.md#how-big-a-program-may-be).
 
+A key of an object or a store has at most 256 characters, unless the host allows more (`maxKeyLength`). To look
+something up by a longer text, such as a long web address, use `hash({ value: text })` as the key, or keep the texts
+in a `Set`.
+
 ## What differs from TypeScript
 
 - **What a `catch` gives is the error's message**, a string. `e.message` is that too; it has no `stack`. Put in an
   object or given to a helper, it is that string: pass `e.message` where that is what you mean.
-- **`==` converts nothing**: it is `===`.
+- **`==` converts nothing**: it is `===`, except that `null == undefined` is true, as it is in JavaScript.
 - **A `sort` comparison gives a number**: `(a, b) => a - b`, and not `a > b`. Without a comparison, `sort()` sorts as
   text, as JavaScript's does: 10 comes before 9.
 - A list has no empty places: after `const xs = []; xs[3] = 1`, `xs[0]` to `xs[2]` are there and are `undefined`, so

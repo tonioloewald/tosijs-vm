@@ -25,6 +25,9 @@
  */
 import { describe, it, expect } from 'bun:test'
 import { AgentVM } from './vm'
+import { defineAtom } from './runtime'
+import { s as schema } from './schema-kit'
+import { transpile } from '../index'
 
 const VM = new AgentVM({}, { coreAtoms: 'all' })
 
@@ -128,6 +131,29 @@ describe('non-index own properties keep their name charge', () => {
     const arr: any = [{ deep: { fn: () => 1 } }]
     expect(await cross(arr)).toMatch(/function/)
   })
+})
+
+it('a value refused for its depth is not said to be refused for the fuel that is left', async () => {
+  const take = defineAtom(
+    'take',
+    schema.object({ v: schema.any }),
+    schema.any,
+    async () => 1,
+    { effects: 'io' } as any
+  )
+  const vm = new AgentVM({ take })
+  const { ast } = transpile(
+    'function f({ v }) { const r = take({ v: [[[[v]]]] })\n return { r } }',
+    { atoms: vm.atoms } as any
+  ) as any
+  const why = async (v: unknown, options: object) =>
+    (await vm.run({ ...ast, inputSchema: undefined }, { v }, options as any))
+      .error?.message
+  expect(await why(1, { fuel: 30 })).toBeUndefined()
+  expect(await why(1, { fuel: 30, maxDepth: 3 })).toMatch(
+    /^'take': .*depth limit$/
+  )
+  expect(await why('x'.repeat(200_000), { fuel: 30 })).toMatch(/^Out of Fuel$/)
 })
 
 describe('object property names are unchanged', () => {

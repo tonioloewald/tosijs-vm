@@ -130,8 +130,16 @@ export function indexKeysBytes(keys: readonly string[]): number {
  * more than `limit` when it is. One pass, before `JSON.parse` makes any of them: one call can make
  * thousands. The text may be anything, so the pass keeps nothing for an object until it has such a
  * name: it kept a list for each `{`, and a text of those alone took half a gigabyte.
+ *
+ * `refuse` is given the length of a name longer than `longest`, and throws: before the parse, which hashes a very long
+ * one by its length alone.
  */
-export function jsonIndexBytes(text: string, limit: number): number {
+export function jsonIndexBytes(
+  text: string,
+  limit: number,
+  longest = Infinity,
+  refuse: (length: number) => void = () => {}
+): number {
   let total = 0
   let depth = 0
   // the names of the objects still open, one after another, and for each that has any, how deep it
@@ -153,14 +161,18 @@ export function jsonIndexBytes(text: string, limit: number): number {
       i = textEnd(text, start)
       // ten digits at most, each of them six characters if it is escaped
       const first = text.charCodeAt(start)
-      if (
-        i - start > 60 ||
-        !((first >= 0x30 && first <= 0x39) || first === 0x5c)
-      )
-        continue
+      const isLong = i - start > longest
+      const isIndex =
+        i - start <= 60 && ((first >= 0x30 && first <= 0x39) || first === 0x5c)
+      if (!isLong && !isIndex) continue
       let next = i + 1
       while (text.charCodeAt(next) <= 0x20) next++
       if (text.charCodeAt(next) !== 0x3a) continue
+      if (isLong) {
+        const length = spelledLength(text, start, i)
+        if (length > longest) refuse(length)
+      }
+      if (!isIndex) continue
       const name = digitsOf(text.slice(start, i))
       if (!isIndexText(name)) continue
       if (open.length === 0 || open[open.length - 2] !== depth)
@@ -183,6 +195,15 @@ function textEnd(text: string, from: number): number {
       slashes++
     if (slashes % 2 === 0) return at
   }
+}
+
+/** How long the text a JSON string stands for is: each escape in it is one character, whatever it takes here. */
+function spelledLength(text: string, from: number, to: number): number {
+  let length = 0
+  for (let i = from; i < to; i++, length++)
+    if (text.charCodeAt(i) === 0x5c)
+      i += text.charCodeAt(i + 1) === 0x75 ? 5 : 1
+  return length
 }
 
 /** A JSON string's digits: one may be written \u0031, and nothing else in a number is escaped. */

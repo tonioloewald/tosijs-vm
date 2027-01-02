@@ -10,12 +10,13 @@
 import { describe, it, expect } from 'bun:test'
 import {
   AgentVM,
+  createProcedureStore,
   DEFAULT_MAX_CONSOLE_LENGTH,
   DEFAULT_MAX_KEY_LENGTH,
 } from './public'
 import { jsonStart } from './runtime'
 import { transpile } from '../index'
-import { Eval } from '../ajs/eval'
+import { Eval, SafeFunction } from '../ajs/eval'
 import { defineAtom } from './runtime'
 import { s } from './schema-kit'
 
@@ -46,6 +47,15 @@ const run = async (body: string, args: object, options: object = {}) => {
   } as any)
 }
 const key = (n: number) => 'k'.repeat(n)
+const longestKeyIn = (x: unknown): number =>
+  x !== null && typeof x === 'object'
+    ? Math.max(
+        0,
+        ...Object.entries(x).map(([k, v]) =>
+          Math.max(k.length, longestKeyIn(v))
+        )
+      )
+    : 0
 
 describe('a key', () => {
   /** Each way a program comes by an object with a key it chose. */
@@ -88,6 +98,136 @@ describe('a key', () => {
         /no run may allow more/i
       )
     })
+
+  /** Each way an object comes to be with a key a program chose, or wrote. */
+  const MAKERS: Record<string, (k: string) => string> = {
+    'Object.fromEntries': () => 'Object.fromEntries([[k, 1]])',
+    'JSON.parse': () => 'JSON.parse(`{"${k}":1}`)',
+    'JSON.parse, deep in the text': () =>
+      'JSON.parse(`[{"a":[1,{"b" : "x", "${k}" \n: 1}]}]`)',
+    'JSON.parse, spelt with escapes': (k) =>
+      `JSON.parse(${JSON.stringify(`{"${k.replaceAll('k', '\\u006b')}":1}`)})`,
+    'written out': (k) => `{ ${k}: 1 }`,
+    'written out as text': (k) => `{ '${k}': 1 }`,
+  }
+  /** And what is done with it: no name need ever hold it. */
+  const USES: Record<string, (made: string) => string> = {
+    'returned in an object': (made) => `return { r: ${made} }`,
+    'returned in a list': (made) => `return { r: [1, ${made}] }`,
+    'in an expression': (made) =>
+      `return { r: Object.keys(${made}).length + JSON.stringify(${made}).length }`,
+    'given to a host': (made) =>
+      `const r = take({ k: ${made} })\n return { n: 1 }`,
+  }
+  for (const [maker, make] of Object.entries(MAKERS))
+    for (const [use, body] of Object.entries(USES))
+      it(`${maker}, ${use}: the same limit, traced or not`, async () => {
+        for (const trace of [true, false]) {
+          const at = async (n: number) =>
+            await run(body(make(key(n))), { k: key(n) }, { trace })
+          expect((await at(256)).error?.message).toBeUndefined()
+          const over = await at(257)
+          expect(over.error?.message).toMatch(
+            /257 characters.*256 is the most.*maxKeyLength: 512/
+          )
+          // and nothing the run made is given back with one (an event's `input` is the program's own text)
+          const made = over.trace?.map((e) => [e.result, e.stateDiff])
+          expect(longestKeyIn([over.result, made])).toBeLessThanOrEqual(256)
+        }
+      })
+
+  it('a low limit is a limit', async () => {
+    const at = async (n: number, k = key(n)) =>
+      (
+        await run(
+          'return { r: JSON.parse(x) }',
+          { x: `{"${k}":1}` },
+          { maxKeyLength: 3 }
+        )
+      ).error?.message
+    expect(await at(3)).toBeUndefined()
+    expect(await at(4)).toMatch(/4 characters, and 3 is the most/)
+    expect(await at(4, '1000')).toMatch(/4 characters, and 3 is the most/)
+  })
+
+  it('a stored program of version 1 is held to it too', async () => {
+    for (const trace of [true, false]) {
+      const at = async (n: number) =>
+        await vm.run(
+          {
+            op: 'seq',
+            steps: [
+              { op: 'jsonParse', str: `{"${key(n)}":1}`, result: 'x' },
+              { op: 'return', value: { $expr: 'ident', name: 'x' } },
+            ],
+          } as any,
+          {},
+          { trace }
+        )
+      expect((await at(256)).error?.message).toBeUndefined()
+      expect((await at(257)).error?.message).toMatch(/257 characters/)
+    }
+  })
+
+  it('a long text in a JSON text is a value, unless a colon follows it', async () => {
+    for (const text of [
+      `{"a":"${key(300)}"}`,
+      `["${key(300)}", ":"]`,
+      // six characters each in the text, and one in the key
+      `{"${'\\u006b'.repeat(200)}":1}`,
+      `{"${'\\"'.repeat(200)}":1}`,
+    ])
+      expect(
+        (await run('return { r: JSON.parse(x) }', { x: text })).result
+      ).toEqual({ r: JSON.parse(text) })
+  })
+
+  it("the trace's record of a long variable name is no key either", async () => {
+    const name = 'n'.repeat(480)
+    const { ast } = transpile(
+      `function f({ x }) { let ${name} = { a: x }\n for (let i = 0; i < 200; i++) { ${name} = { a: i, text: 'x'.repeat(1000) + i } }\n return { r: ${name}.a } }`
+    )
+    for (const trace of [false, true])
+      expect(
+        (await vm.run(ast, { x: 1 }, { trace, fuel: 1e5, maxHeapBytes: 2e6 }))
+          .result
+      ).toEqual({ r: 199 })
+  })
+
+  it('a program started by another is held to the same limits', async () => {
+    const long = `const o = {}\n o[k] = 1\n console.warn(k)\n return { n: 1 }`
+    const child = transpile(`function g({ k }) { ${long} }`, {
+      atoms: vm.atoms,
+    } as any).ast
+    for (const body of [
+      'const r = agentRun({ agentId: x, input: { k } })\n return r',
+      "const r = runCode({ code: 'x', args: { k } })\n return r",
+      'const t = storeProcedure({ ast: x })\n const r = agentRun({ agentId: t, input: { k } })\n return r',
+    ]) {
+      const at = (options: object) =>
+        run(
+          body,
+          { k: key(300), x: child },
+          {
+            fuel: 1e5,
+            capabilities: {
+              code: { transpile: () => child },
+              procedures: createProcedureStore(),
+            },
+            ...options,
+          }
+        )
+      expect([body, (await at({})).error?.message]).toEqual([
+        body,
+        expect.stringMatching(/300 characters.*maxKeyLength/),
+      ])
+      const r = await at({ maxKeyLength: 300, maxConsoleLength: 10 })
+      expect([body, r.result]).toEqual([body, { n: 1 }])
+      expect(r.warnings).toEqual([
+        'kkkkkkkkkk… (cut at 10 characters: maxConsoleLength)',
+      ])
+    }
+  })
 
   it("a run's arguments", async () => {
     const at = async (n: number, options?: object) =>
@@ -136,7 +276,12 @@ describe('a key', () => {
         )
       ).result
     expect(await after('const o = { [k]: 1 }')).not.toEqual({ n: 1 })
+    expect(await after('const o = Object.fromEntries([[k, 1]])')).not.toEqual({
+      n: 1,
+    })
     expect(await after('const r = give({ k })')).toEqual({ n: 1 })
+    // (nor for a text, which a server may have sent)
+    expect(await after('const o = JSON.parse(`{"${k}":1}`)')).toEqual({ n: 1 })
   })
 
   it('a long name of the program itself is no key', async () => {
@@ -173,6 +318,22 @@ describe('a key', () => {
       expect(
         (await run('return { n: 1 }', {}, { maxKeyLength: bad })).error?.message
       ).toMatch(/Invalid run option maxKeyLength/)
+  })
+
+  it('SafeFunction passes it on, and the other', async () => {
+    const at = async (options: object): Promise<any> =>
+      (
+        await SafeFunction({
+          body: 'return Object.keys({ [k]: 1 }).length',
+          params: ['k'],
+          ...options,
+        })
+      )(key(300))
+    expect((await at({})).error?.message).toMatch(/maxKeyLength: 512/)
+    expect((await at({ maxKeyLength: 300 })).result).toBe(1)
+    expect((await at({ maxConsoleLength: 0 })).error?.message).toMatch(
+      /Invalid run option maxConsoleLength/
+    )
   })
 
   it('Eval passes it on, and the other', async () => {

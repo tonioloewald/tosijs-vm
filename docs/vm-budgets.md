@@ -51,8 +51,8 @@ Every option is set per run, in the third argument to `vm.run`.
 | `maxDepth` | 2,000 (a whole number of at least 1, or Infinity) | **How deep one value may nest**, in nested containers, at every door: a capability's input and return, the run's arguments, result and trace (0.14.5). At the exits (a capability's input, the result, the trace) a shared subtree counts at every depth it appears. The default stays under what Node 22's serializers can follow (`JSON.stringify` ~6,844 levels, `structuredClone` ~2,889). |
 | `maxSchemaSize` | 10,000 (a whole number, at most 100,000) | **How large one schema may be**, in keys and list items, counted again wherever a part of it is used again: a program's `inputSchema` and `outputSchema`, and what it gives `filter`, `Schema` and a model. A form of 2,000 fields fits. Raise it if yours is larger. |
 | `maxSchemaDepth` | 32 (a whole number, at most 500) | **How deep schemas may nest** in each other. |
-| `maxKeyLength` | 256 characters (a whole number, at most 16,000) | **How long a key may be**: of an object, a store, `cache` or `memoize`, and the name of a collection. A longer one ends the run, and the error names this option. In what a capability returns, it is an error the program may catch. A long text belongs in a value, or use its hash as the key: `hash({ value: text })`. |
-| `maxConsoleLength` | 512 characters (a whole number, at most 100,000) | **How much of a console message is kept.** What `console.log` and `console.warn` report is cut there, and says so: a long message doesn't stop a program. One that isn't text is measured as JSON. `console.error` is not cut by this: it throws, and its message may have 8,192 characters. |
+| `maxKeyLength` | 256 characters (a whole number, at most 16,000) | **How long a key may be**: of an object, a store, `cache` or `memoize`, and the name of a collection. A longer one ends the run, and the error names this option. In what a capability returns, and in a text given to `JSON.parse`, it is an error the program may catch. A long text belongs in a value, or use its hash as the key: `hash({ value: text })`. |
+| `maxConsoleLength` | 512 characters (a whole number, at most 100,000) | **How much of a console message is kept.** What `console.log` and `console.warn` report is cut there, and says so: a long message doesn't stop a program. One that isn't text is measured as JSON. An object that is cut is text in the trace too. `console.error` is not cut by this: it ends the program, and the host gets the whole message. A program that catches it sees at most 8,192 characters. |
 | `argsMaxBytes` | 4MB | **The run's arguments**, copied in before the run starts. Fuel also bounds them: one unit of fuel pays for 8,000 bytes. |
 | `quotas` | none | **Calls per atom** (`{ llmPredict: 3 }`), for work outside the VM that fuel cannot see. An atom not listed is unlimited. |
 | `quotaUsed` | a fresh counter per run | **The counter `quotas` counts against.** A quota counts calls within one run, so an agent that can start a nested run gets a fresh allowance there. To hold a cap across nested runs, pass the same `quotaUsed` object to each. It is trusted host state: never build it from anything a guest can write. |
@@ -252,8 +252,7 @@ The rules:
   `[3, 1, 2].sort()` works, `[[3], [1]].sort()` is refused.
 
 Say what you mean instead: `arr.join(',')`, `JSON.stringify(obj)`, `n.toString()` or `` `${n}` ``
-for a number. (`String(n)` as a function call is not available in AJS; the `String` namespace,
-`String.fromCharCode`, is.)
+for a number. (`String(n)` works too.)
 
 ## Exact operand types
 
@@ -683,10 +682,8 @@ Each level holds ten references to the level below, so memory grows by ten point
 while the printed form grows tenfold. At depth 6 `join` would print 44 million characters (10⁶
 copies of the four-string row, 11 characters each with its comma; about 88MB), and the run returns
 `refused: 'Heap limit exceeded: …'` under the default 24MB ceiling. At depth 2 it returns `joined:
-4399`. Getting to the refusal costs about 3,000 fuel, more than
-`vm.run` gives by default: under
-`vm.run`'s default of 1,000 the run ends with `Out of Fuel` first, which is the other budget doing
-its job.
+4399`. Getting to the refusal costs about 1,140 fuel. `vm.run` gives 1,000
+by default, so there the run ends with `Out of Fuel` first, which is the other budget doing its job.
 
 **A method with no entry is not callable.** The list used to be "every method on these
 prototypes", which admitted amplifiers by default. Now a method is callable only once its bound is

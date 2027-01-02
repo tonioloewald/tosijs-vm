@@ -93,6 +93,7 @@ describe('a condition as text', () => {
     const warn = spyOn(console, 'warn').mockImplementation(() => {})
     try {
       parseCondition("item.price > 1 && a == 'nobody'", vars, ['item'])
+      parseCondition('a === undefined || a > -Infinity || a == NaN', vars)
       expect(warn).not.toHaveBeenCalled()
       parseCondition('nobody > 1 || constructor', vars)
       expect(String(warn.mock.calls[0]?.[0])).toContain('nobody, constructor')

@@ -81,6 +81,7 @@ const ALLOWED: Record<string, string> = {
   'runtime.ts › SIGS': TABLE,
   'runtime.ts › SCOPE_STATES': WEAK,
   'runtime.ts › STATE_LEDGERS': WEAK,
+  'runtime.ts › VARIABLES_OF': `${WEAK} (what one traced step changed)`,
   'runtime.ts › WIDE_COUNTS': `${WEAK} (an object of the program's: how many names it has)`,
   'runtime.ts › WRITES': `${WEAK} (a scope of a traced run)`,
   'runtime.ts › HOLDINGS': `${WEAK} (a list the VM made, for one step)`,

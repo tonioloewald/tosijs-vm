@@ -11,6 +11,8 @@ import {
   JSON_TOO_DEEP,
   JsonMeasure,
   DEFAULT_MAX_DEPTH,
+  DEFAULT_MAX_KEY_LENGTH,
+  longKey,
   MAX_HEAP_BYTES,
   mergeHazard,
   CONSTRUCTOR_HAZARD,
@@ -98,8 +100,10 @@ const MAX_VALIDATION_STEPS = 100_000_000
  * merges the result naively has Object.prototype polluted. Linear in the distinct objects. Guest
  * data is plain: reading it runs no host code. (The result's SIZE is `expandedBytes`, the one
  * measure every door from the VM to the host uses.)
+ *
+ * And a key longer than the run allows. Nothing makes one (`admitKey`): this is the second line.
  */
-function resultHazard(value: unknown): string | undefined {
+function resultHazard(value: unknown, longestKey: number): string | undefined {
   if (value === null || typeof value !== 'object') return undefined
   const seen = new Set<object>()
   const stack: object[] = [value as object]
@@ -119,7 +123,10 @@ function resultHazard(value: unknown): string | undefined {
     }
     for (const k of Object.keys(v)) {
       const x = (v as any)[k]
-      const hazard = mergeHazard(k)
+      const hazard =
+        k.length > longestKey
+          ? `a key of ${longKey(k.length, longestKey)}`
+          : mergeHazard(k)
       if (hazard) return hazard
       if (constructorHazard(k, x)) return CONSTRUCTOR_HAZARD
       visit(x)
@@ -954,7 +961,10 @@ export class AgentVM<M extends Record<string, Atom<any, any>>> {
       resultOut = 0
     }
     if (!ctx.error && ctx.output !== null && typeof ctx.output === 'object') {
-      const hazard = resultHazard(ctx.output)
+      const hazard = resultHazard(
+        ctx.output,
+        ctx.maxKeyLength ?? DEFAULT_MAX_KEY_LENGTH
+      )
       let verdict: string | undefined
       if (!hazard) {
         const measure = new JsonMeasure(distinctLimit, ctx.maxDepth)

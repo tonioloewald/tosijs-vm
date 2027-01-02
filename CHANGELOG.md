@@ -6,11 +6,14 @@
 
 - **BREAKING: a key has at most 256 characters**: of an object, a store, `cache` or `memoize`, in what a program makes,
   what you give it and what a capability returns. It was 16,383 for a store, and had no limit in an object. A longer one
-  ends the run, and the error says how to allow it: the run option `maxKeyLength` goes up to 16,000. To look something
-  up by a long text, use its hash as the key.
+  ends the run (in what a capability returns, or a text given to `JSON.parse`, it is an error the program may catch), and the error says how to allow it:
+  the run option `maxKeyLength` goes up to 16,000. To look something up by a long text, such as a long web address, use
+  `hash({ value: text })` as the key, or a `Set`. A store that has longer keys needs the option to read them, and
+  `checkProgram` doesn't look at keys: a stored program with a longer one written in it is refused when it gets there.
 - **BREAKING: what `console.log` and `console.warn` report is cut at 512 characters**, and says so. The run option
-  `maxConsoleLength` goes up to 100,000. `Eval` and `SafeFunction` take both options.
-- **BREAKING: a condition in the fluent builder means what it means in source.** `.if('u.profile?.email', …)` works: `?.`
+  `maxConsoleLength` goes up to 100,000. An object that is cut is text in the trace.
+- `Eval` and `SafeFunction` take `maxKeyLength`.
+- **BREAKING: a condition in the fluent builder (`vm.Agent`) means what it means in source.** `.if('u.profile?.email', …)` works: `?.`
   was refused. `===` is `===` and not `==`, `==` binds looser than `<`, and a path in `vars`
   (`{ count: 'counter.value' }`) is used. What it doesn't take is an error: it passed over characters it didn't know.
 - Two prices had too little room to spare. Reading a schema costs 0.00075 fuel for each key and item, and not 0.0005, and

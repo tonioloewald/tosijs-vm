@@ -863,7 +863,7 @@ export const DEFAULT_MAX_KEY_LENGTH = 256
 export const DEFAULT_MAX_CONSOLE_LENGTH = 512
 
 /** What is wrong with a key this long, and what a host may do about it. */
-const longKey = (length: number, most: number): string =>
+export const longKey = (length: number, most: number): string =>
   `${length} characters, and ${most} is the most: a longer text belongs in a value, or key it by its hash. ` +
   (length <= MAX_KEY_LENGTH
     ? `To allow more, the host sets a run option, such as vm.run(program, args, { maxKeyLength: ${Math.min(
@@ -909,6 +909,8 @@ export type MembraneResult =
        * depth to the host's side, and 20KB of nested JSON from a server halted any agent).
        */
       kind: 'limit' | 'shape'
+      /** It was too large: of the limits, the one that what is left to pay may have set. */
+      size?: true
     }
 
 /**
@@ -1785,10 +1787,12 @@ function overBudget(
   walked: number
   work: number
   kind: 'limit'
+  size: true
 } {
   return {
     ok: false,
     kind: 'limit',
+    size: true,
     // the bytes actually tallied when it stopped: one definition of `walked` on every path
     walked,
     work: meter.work,
@@ -1870,6 +1874,7 @@ function readArrayData(
       walked: number
       work: number
       kind: 'limit' | 'shape'
+      size?: true
     } {
   let bytes = startBytes
   /** Values queued for the walk. Each will cost at least 8: the early-bail lower bound. */
@@ -2060,6 +2065,7 @@ function readOwnData(
       walked: number
       work: number
       kind: 'limit' | 'shape'
+      size?: true
     } {
   const entries: Array<[string, unknown]> = []
   let bytes = 0
@@ -2753,6 +2759,9 @@ function ownRoots(child: RuntimeContext, ...roots: unknown[]): void {
   OWNED_ROOTS.set(child, owned)
 }
 
+/** What a traced step changed, each by its variable's name, which may be longer than a key (`MAX_NAME`). */
+const VARIABLES_OF = new WeakSet<object>()
+
 /**
  * Computes a shallow diff between two objects, returning the changes.
  */
@@ -2761,6 +2770,7 @@ function diffObjects(
   after: Record<string, any>
 ): Record<string, any> {
   const diff: Record<string, any> = {}
+  VARIABLES_OF.add(diff)
   // no Set of the names: V8 looks some up slowly in one (guest-key-map.ts), and not in an object
   const added = Object.keys(after).filter(
     (k) => !Object.prototype.hasOwnProperty.call(before, k)
@@ -2950,8 +2960,10 @@ export function resolveValue(val: any, ctx: RuntimeContext): any {
       const keys = Object.keys(val)
       copyCharge(ctx, keys.length, 'resolve', keys)
       const result: Record<string, any> = {}
-      for (const key of keys)
+      for (const key of keys) {
+        admitKey(ctx, key, 'expr.object')
         setGuestKey(result, key, resolveValue(ownDataValue(val, key), ctx))
+      }
       return result
     }
     return astData(val, ctx)
@@ -3941,7 +3953,7 @@ export function admitName(
 }
 const CACHE_PREFIX = 'cache:'
 
-/** The same for a key of an object, wherever one comes to hold it. */
+/** The same for a key of an object, where one is made and wherever one comes to hold it. */
 function admitKey(ctx: RuntimeContext, key: string, op: string): void {
   const most = ctx.maxKeyLength ?? DEFAULT_MAX_KEY_LENGTH
   if (key.length > most)
@@ -4112,7 +4124,14 @@ function parseBound(
   if (values > cap) return values
   if (ctx.fuel && (ctx.fuel.current -= text.length * STRING_FUEL_PER_CHAR) <= 0)
     throw new AgentError('Out of Fuel', 'expr.JSON.parse')
-  const tables = jsonIndexBytes(text, cap)
+  // The text may be a server's, so the program may catch this, as it may a text that isn't JSON: nothing is made yet.
+  const most = ctx.maxKeyLength ?? DEFAULT_MAX_KEY_LENGTH
+  const tables = jsonIndexBytes(text, cap, most, (length) => {
+    throw new AgentError(
+      `The text has a key of ${longKey(length, most)}`,
+      'expr.JSON.parse'
+    )
+  })
   if (part) part.tables += tables
   return values + tables
 }
@@ -4697,7 +4716,11 @@ const SIGS: Record<string, Record<string, Sig>> = {
     },
     fromEntries: {
       args: ['entries'],
-      bound: (_r, a, _ctx, part) => namedBytes(a[0], (e) => e[0], part) + 64,
+      bound: (_r, a, ctx, part) => {
+        for (const [k] of a[0])
+          if (typeof k === 'string') admitKey(ctx, k, 'expr.Object.fromEntries')
+        return namedBytes(a[0], (e) => e[0], part) + 64
+      },
       work: 'output: one property write per entry, each counted by the bound',
     },
     hasOwn: fixed(NONE_SIG('objOrArr', 'prim'), 'one property lookup'),
@@ -6649,10 +6672,11 @@ function estimateBytes(
       bytes += objectBytes(keys.length) - objectBytes(4) + indexKeysBytes(keys)
       if (sequences && !scope && keys.length <= WIDE_KEYS)
         bytes += sequences.add(keys)
+      // (a name of the program's own may be longer, and is no key)
+      const refuse =
+        sequences && !scope && !VARIABLES_OF.has(v) ? sequences : undefined
       for (const k of keys) {
-        // a name of the program's own may be longer, and no key
-        if (!scope && sequences && k.length > sequences.longest)
-          sequences.refuse(k)
+        if (refuse && k.length > refuse.longest) refuse.refuse(k)
         bytes += propertyBytes(k, slot)
         const d = Object.getOwnPropertyDescriptor(v, k)
         if (d && 'value' in d) {
@@ -8054,6 +8078,7 @@ function evaluateCallable(node: ExprNode, ctx: RuntimeContext): any {
       )
       const result: Record<string, any> = {}
       for (const prop of node.properties) {
+        admitKey(ctx, prop.key, 'expr.object')
         setGuestKey(result, prop.key, evaluateExpr(prop.value, ctx))
       }
       return result
@@ -8610,10 +8635,10 @@ function crossingBudget(
 
 /** A size refusal names the limit that bound it (round 40 always said "membrane budget"). */
 function boundReason(
-  crossed: { kind: 'limit' | 'shape'; reason: string },
+  crossed: { size?: true; reason: string },
   boundBy: string
 ): string {
-  return crossed.kind === 'limit' && boundBy !== 'membraneMaxBytes'
+  return crossed.size && boundBy !== 'membraneMaxBytes'
     ? `${crossed.reason}, set by ${boundBy}`
     : crossed.reason
 }
@@ -12900,7 +12925,13 @@ export function jsonStart(
   let text = ''
   let looked = 0
   let paid = 0
-  const open: Array<{ holder: any; keys?: string[]; at: number }> = []
+  /** `wrote`: it has one already, so the next is after a comma. (Asking `text` makes an engine copy it each time.) */
+  const open: Array<{
+    holder: any
+    keys?: string[]
+    at: number
+    wrote: boolean
+  }> = []
   const spell = (x: string) => JSON.stringify(x.slice(0, most + 1))
   const put = (x: unknown) => {
     looked++
@@ -12912,27 +12943,27 @@ export function jsonStart(
     else if (x instanceof Date) text += JSON.stringify(x)
     else if (Array.isArray(x)) {
       text += '['
-      open.push({ holder: x, at: 0 })
+      open.push({ holder: x, at: 0, wrote: false })
     } else {
       text += '{'
       const keys = Object.keys(x)
       looked += keys.length
       pay(looked - paid)
       paid = looked
-      open.push({ holder: x, keys, at: 0 })
+      open.push({ holder: x, keys, at: 0, wrote: false })
     }
   }
   put(value)
   while (open.length > 0 && text.length <= most) {
     const top = open[open.length - 1]
     const { holder, keys } = top
-    const begun = text[text.length - 1] === (keys ? '{' : '[')
     if (!keys) {
       if (top.at === holder.length) {
         text += ']'
         open.pop()
       } else {
-        if (top.at > 0) text += ','
+        if (top.wrote) text += ','
+        top.wrote = true
         put(holder[top.at++])
       }
       continue
@@ -12947,7 +12978,8 @@ export function jsonStart(
       text += '}'
       open.pop()
     } else {
-      text += `${begun ? '' : ','}${spell(keys[top.at++])}:`
+      text += `${top.wrote ? ',' : ''}${spell(keys[top.at++])}:`
+      top.wrote = true
       put(x)
     }
   }

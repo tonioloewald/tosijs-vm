@@ -39,6 +39,9 @@ const LITERALS: Record<string, unknown> = Object.freeze({
   null: null,
 })
 
+/** Names every program has, and nobody puts in `vars`. */
+const EVERYWHERE = ['undefined', 'NaN', 'Infinity']
+
 const ESCAPES: Record<string, string> = Object.freeze({
   __proto__: null,
   n: '\n',
@@ -130,7 +133,8 @@ export function parseCondition(
   const read = (name: string): ExprNode => {
     if (name in LITERALS) return { $expr: 'literal', value: LITERALS[name] }
     const given = Object.prototype.hasOwnProperty.call(vars, name)
-    if (!given && !known.includes(name)) missing.add(name)
+    if (!given && !known.includes(name) && !EVERYWHERE.includes(name))
+      missing.add(name)
     // (older code gives a reference such as Agent.args('x') here, which only says that the name is known)
     const path = given && typeof vars[name] === 'string' ? vars[name] : name
     const [first, ...rest] = path.split('.')

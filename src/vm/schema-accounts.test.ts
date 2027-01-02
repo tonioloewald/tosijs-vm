@@ -178,7 +178,7 @@ describe('a run refused while its schema is read says what that took', () => {
     )
     expect(r.error).toBeDefined()
     expect(r.error?.message).not.toBe('Out of Fuel')
-    // 48,000 names, 0.0005 each
+    // 48,000 names, 0.00075 each
     expect(r.fuelUsed).toBeGreaterThan(20)
   })
 
@@ -258,7 +258,7 @@ describe('what is read is paid once, and an ordinary check costs its estimate', 
       enum: Array.from({ length: n }, (_, i) => i),
     }))
     const rise = (await fuel(many)) - (await fuel(few))
-    // 0.0116 for each entry handed over and compared; not given back, reading it adds 0.0005.
+    // 0.0116 for each entry handed over and compared; not given back, reading it adds 0.00075.
     // Fuel is counted, not timed, so a margin this small is the same on every machine.
     expect(rise / 1_000).toBeLessThan(0.0118)
   })
@@ -273,8 +273,8 @@ describe('what is read is paid once, and an ordinary check costs its estimate', 
       { maxSchemaSize, fuel: 10_000 }
     )
     expect(r.result).toEqual({ n: 4_000 })
-    // 0.0147 each, 0.003 of it for the copy (105 microseconds a fuel on Node without it)
-    expect(r.fuelUsed / 4_000).toBeGreaterThan(0.014)
+    // 0.0159 each, 0.003 of it for the copy (105 microseconds a fuel on Node without it)
+    expect(r.fuelUsed / 4_000).toBeGreaterThan(0.0155)
   })
 
   it('each field of an example is paid for as it is read', async () => {
@@ -287,8 +287,8 @@ describe('what is read is paid once, and an ordinary check costs its estimate', 
       { maxSchemaSize, fuel: 10_000 }
     )
     expect(r.result).toEqual({ t: 'object' })
-    // 0.0306 each, 0.0005 of it for looking at the value
-    expect(r.fuelUsed / 4_000).toBeGreaterThan(0.0304)
+    // 0.0321 each, 0.00075 of it for looking at the value
+    expect(r.fuelUsed / 4_000).toBeGreaterThan(0.0318)
   })
 })
 
