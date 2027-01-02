@@ -21,6 +21,7 @@ Open work lives on the **Virta board**.
 This repo's work is on the virta board. Claude Code gets it through hooks;
 any other agent runs these itself:
 
+- Name a card to a person as a link: `[#n](https://virta.tosijs.net/?n)`. Commit subjects keep `(board #n)`.
 - When a session starts: `virta brief`.
 - Between steps, and before ending a turn: `virta brief --changes`. It
   prints only what changed on the board since you last looked, with who
