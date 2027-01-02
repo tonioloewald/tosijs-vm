@@ -238,9 +238,12 @@ describe('no guest-chosen pattern reaches the host regex engine', () => {
     const { validate } = await import('tosijs-schema')
     const seen = await observe(async () => {
       validate('aaa', { type: 'string', pattern: evil() })
-      validate('aaa', { type: 'string', pattern: [evil()] } as any)
+      // refused, and never compiled, since 1.17.0
+      expect(
+        validate('aaa', { type: 'string', pattern: [evil()] } as any)
+      ).toBe(false)
     })
-    expect(seen.length).toBe(2)
+    expect(seen.length).toBe(1)
   })
 
   it('the corpus is there, and every program in it transpiles (apparatus)', () => {

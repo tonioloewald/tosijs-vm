@@ -139,7 +139,7 @@
     "tjs-lang": "^0.14.11",
     "tosijs": "^1.11.0",
     "tosijs-pattern": "^0.1.1",
-    "tosijs-schema": "^1.16.2",
+    "tosijs-schema": "^1.17.0",
     "tosijs-ui": "^1.21.1",
     "typescript": "^5.9.0"
   },

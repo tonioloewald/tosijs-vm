@@ -16,7 +16,7 @@
         "tjs-lang": "^0.14.11",
         "tosijs": "^1.11.0",
         "tosijs-pattern": "^0.1.1",
-        "tosijs-schema": "^1.16.2",
+        "tosijs-schema": "^1.17.0",
         "tosijs-ui": "^1.21.1",
         "typescript": "^5.9.0",
       },
@@ -169,7 +169,7 @@
 
     "tosijs-pattern": ["tosijs-pattern@0.1.1", "", {}, "sha512-ooRpTeTWBhFFWHCm6IkTSAd4o82tt2OjqsbeWQnZxzoxTtdI3+1Sc6UJDaedCoI+VL8yPlZEgSkMREm16ogrBg=="],
 
-    "tosijs-schema": ["tosijs-schema@1.16.2", "", {}, "sha512-KfNOF/KUDvdgFkbyDOUqRvdri3aGrPmaz1Md31mNH/wRmIfaXWoZZnjHZJPZsNq8LwYH5mbnUI5Fz+cZ2S6gxw=="],
+    "tosijs-schema": ["tosijs-schema@1.17.0", "", {}, "sha512-UDEpH/7hqWFzS7nwVNLB3EyERLc8ZNiGf7MOY9J/NL7Gtx42lXMsIIwq1q7KpiXEyzCvEhktEW5iaYOvvD2eAQ=="],
 
     "tosijs-ui": ["tosijs-ui@1.21.1", "", { "dependencies": { "@codemirror/autocomplete": "^6.20.3", "@codemirror/commands": "^6.11.2", "@codemirror/lang-css": "^6.3.1", "@codemirror/lang-html": "^6.4.11", "@codemirror/lang-javascript": "^6.2.5", "@codemirror/lang-markdown": "^6.5.3", "@codemirror/language": "^6.12.4", "@codemirror/lint": "^6.9.8", "@codemirror/search": "^6.7.3", "@codemirror/state": "^6.7.6", "@codemirror/theme-one-dark": "^6.1.3", "@codemirror/view": "^6.44.2", "prismjs": "^1.30.0", "tosijs-kilpi": "^1.0.1" }, "peerDependencies": { "@resvg/resvg-js": "^2.6.2", "chokidar": "^4.0.3", "happy-dom": "^21.0.4", "marked": "^16.4.2 || ^17.0.0 || ^18.0.0", "tjs-lang": "^0.13.1 || ^0.14.0-rc.5", "tosijs": "^1.10.9", "tosijs-schema": "^1.8.0" }, "optionalPeers": ["@resvg/resvg-js", "chokidar", "happy-dom", "tjs-lang", "tosijs-schema"], "bin": { "tosijs-deploy": "bin/deploy-preview.ts", "tosijs-format": "bin/format.ts", "tosijs-tunnel": "bin/tunnel.ts", "tosijs-checklist": "bin/checklist.ts", "tosijs-dev-certs": "tls/create-dev-certs.sh", "tosijs-make-icons": "bin/make-icon-data.js", "tosijs-caddy-install": "bin/caddy-install.ts", "tosijs-release-notes": "bin/release-notes.ts" } }, "sha512-D+PPoaux/yIsnChBHAdBDHARTaeYUuDd7j1kZJYYHAumtsO0SO1LfbpmDARH8CguAKbVt7Twq6ovbnYyiMbMMQ=="],
 
